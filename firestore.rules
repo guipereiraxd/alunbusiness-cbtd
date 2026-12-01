@@ -145,6 +145,52 @@ service cloud.firestore {
       // antes de uma rodada real. Quem responde não apaga nada.
       allow delete: if request.auth != null;
     }
+
+    // Diagnóstico de prontidão do workshop do AI Day Caldeira
+    // (/caldeira/diagnostico/) — nome, e-mail e dez respostas fechadas.
+    // Quem responde não tem conta, então criar é aberto, mas só na forma
+    // exata do formulário: campos, tipos, tamanhos e a faixa de cada
+    // resposta (as mesmas de caldeira/assets/diagnostico-dados.js — mudou
+    // uma pergunta lá, muda aqui). Refazer o diagnóstico sobrescreve o
+    // registro do mesmo e-mail. O painel ao vivo (/caldeira/ao-vivo/) lê
+    // e exclui com login.
+    match /caldeira_diagnosticos/{docId} {
+
+      function resp(r, k, lo, hi) {
+        return r[k] is int && r[k] >= lo && r[k] <= hi;
+      }
+
+      function valido(d) {
+        return d.keys().hasOnly(['id','nome','email','optin','respostas','nivel',
+                                 'nivelDeclarado','versao','fonte','criado','ts'])
+            && d.keys().hasAll(['id','nome','email','optin','respostas','nivel',
+                                'nivelDeclarado','versao','fonte','criado','ts'])
+            && d.id == docId
+            && d.nome is string && d.nome.size() > 0 && d.nome.size() <= 120
+            && d.email is string && d.email.size() <= 180
+            && d.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]{2,}$')
+            && d.optin is bool
+            && d.respostas is map
+            && d.respostas.keys().hasOnly(['P1','D1','P2','P3','T1','T2','T5','T7','P9','P13'])
+            && d.respostas.keys().hasAll(['P1','D1','P2','P3','T1','T2','T5','T7','P9','P13'])
+            && resp(d.respostas, 'P1', 1, 4) && resp(d.respostas, 'D1', 0, 4)
+            && resp(d.respostas, 'P2', 1, 4) && resp(d.respostas, 'P3', 1, 4)
+            && resp(d.respostas, 'T1', 0, 4) && resp(d.respostas, 'T2', 0, 4)
+            && resp(d.respostas, 'T5', 0, 4) && resp(d.respostas, 'T7', 0, 4)
+            && resp(d.respostas, 'P9', 1, 4) && resp(d.respostas, 'P13', 1, 4)
+            && d.nivel is int && d.nivel >= 1 && d.nivel <= 4
+            && d.nivelDeclarado is int && d.nivelDeclarado >= 1 && d.nivelDeclarado <= 4
+            && d.versao is string && d.versao.size() <= 20
+            && d.fonte == 'caldeira-2026'
+            && d.criado is string && d.criado.size() <= 40
+            && d.ts == request.time;
+      }
+
+      allow create: if valido(request.resource.data);
+      allow update: if valido(request.resource.data)
+                    && request.resource.data.email == resource.data.email;
+      allow read, delete: if request.auth != null;
+    }
   }
 }
 

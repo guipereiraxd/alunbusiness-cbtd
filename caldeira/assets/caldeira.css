@@ -1,0 +1,92 @@
+/* AI Day Caldeira · base compartilhada do diagnóstico e do painel ao vivo.
+
+   Tokens, cabeçalho fixo e botão copiados de /caldeira/index.html, que
+   continua com o CSS embutido (é página de evento, não área). Mexeu na
+   identidade lá, repita aqui.
+
+   Coral: #FF8E6C só sobre fundo escuro (8,52:1). Sobre o claro, use
+   --coral-txt #C2410C (4,85:1) — o coral cheio dá 2,10:1 e reprova. */
+:root{
+  --claro:#F7F8F1; --claro-2:#EFF0E8;
+  --escuro:#0F0F0F; --painel:#161618; --painel-2:#1F1F22;
+  --tinta:#000000; --tinta-2:#1A1A17;
+  --rotulo:#6B6B65; --tx:#3A3A35; --tx-claro:#CFD2D8; --tx-claro-2:#8B8F9A;
+  --linha:rgba(0,0,0,.12); --linha-2:rgba(0,0,0,.22);
+  --coral:#FF8E6C; --coral-txt:#C2410C; --coral-claro:#FFA98C; --coral-fundo:#FBE7DE;
+  --ok:#2F6B3A; --erro:#A3261B; --erro-fundo:#FBE9E6;
+  --disp:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --corpo:'Space Grotesk','Inter',system-ui,-apple-system,sans-serif;
+  --max:900px;
+  color-scheme:light;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:116px}
+@media(max-width:700px){ html{scroll-padding-top:104px} }
+body{margin:0;background:var(--claro);color:var(--tx);
+  font:400 17px/1.62 var(--corpo);-webkit-font-smoothing:antialiased}
+
+/* .wrap divide o elemento com a classe da seção: dali para baixo só
+   padding longhand, senão o shorthand zera a goteira lateral. */
+.wrap{width:100%;max-width:var(--max);margin:0 auto;padding:0 20px}
+
+h1,h2,h3{margin:0;font-family:var(--disp);font-weight:800;color:var(--tinta);
+  letter-spacing:-.028em;line-height:1.1;text-wrap:balance}
+h1{font-size:clamp(30px,6.8vw,46px)}
+h2{font-size:clamp(23px,4.4vw,32px)}
+.coral{color:var(--coral-txt)}
+.rot{display:block;margin:0 0 16px;font-family:var(--disp);font-size:11px;
+  font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--rotulo)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ── cabeçalho fixo (o mesmo de /caldeira/) ───────────────────── */
+.cab{position:sticky;top:0;z-index:40}
+.cab-alto{background:var(--claro)}
+.cab-alto > .wrap{display:flex;align-items:center;justify-content:space-between;
+  flex-wrap:wrap;gap:8px 14px;padding-top:11px;padding-bottom:11px}
+.cab-marca{display:block;width:clamp(152px,47vw,215px);height:auto}
+.cab-alto a{display:block;line-height:0}
+.cab-alto a:focus-visible{outline:3px solid var(--tinta);outline-offset:3px}
+.selo{flex:none;padding:5px 12px;border:1px solid var(--coral-txt);
+  font-family:var(--disp);font-size:10.5px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--coral-txt);white-space:nowrap}
+.faixa{background:var(--escuro);border-bottom:1px solid rgba(255,255,255,.14)}
+.faixa > .wrap{display:flex;align-items:baseline;justify-content:space-between;
+  flex-wrap:wrap;gap:3px 14px;padding-top:10px;padding-bottom:10px}
+.faixa .lema{font-family:var(--disp);font-size:12px;font-weight:700;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--coral)}
+.faixa .onde{font-size:13px;color:var(--tx-claro-2)}
+@media(max-width:700px){
+  .cab-alto > .wrap{padding-top:9px;padding-bottom:9px}
+  .selo{font-size:9px;padding:4px 9px}
+  .faixa > .wrap{padding-top:8px;padding-bottom:8px}
+  .faixa .lema,.faixa .onde{font-size:10.5px;line-height:1.5}
+}
+@media(max-width:400px){ .selo .ano{display:none} }
+@media(max-width:460px){ .cab-alto > .wrap{column-gap:10px} }
+@media(max-height:460px){
+  .cab-alto > .wrap{padding-top:6px;padding-bottom:6px}
+  .cab-marca{width:clamp(152px,30vw,180px)}
+  .faixa > .wrap{padding-top:6px;padding-bottom:6px}
+  .faixa .lema,.faixa .onde{font-size:10.5px;line-height:1.45}
+}
+
+/* ── botões ───────────────────────────────────────────────────── */
+.bt{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;
+  margin-top:26px;padding:18px 26px;border:0;border-radius:0;background:var(--coral);color:var(--escuro);
+  font-family:var(--disp);font-size:16.5px;font-weight:700;letter-spacing:-.01em;line-height:1.3;
+  text-decoration:none;cursor:pointer;transition:background .18s ease}
+.bt::after{content:"→";font-weight:600}
+.bt:hover{background:var(--coral-claro)}
+.bt:focus-visible{outline:3px solid var(--tinta);outline-offset:3px}
+.bt[disabled]{opacity:.55;cursor:progress}
+@media(min-width:640px){ .bt{width:auto;display:inline-flex} }
+.bt-sec{display:inline-flex;align-items:center;gap:8px;padding:11px 16px;border:1px solid var(--linha-2);
+  background:transparent;color:var(--tinta);font-family:var(--disp);font-size:14px;font-weight:600;
+  text-decoration:none;cursor:pointer;border-radius:0}
+.bt-sec:hover{border-color:var(--tinta)}
+.bt-sec:focus-visible{outline:3px solid var(--tinta);outline-offset:2px}
+.lk{background:none;border:0;padding:0;color:var(--tinta);font:inherit;text-decoration:underline;
+  text-underline-offset:3px;cursor:pointer}
+.lk:focus-visible{outline:3px solid var(--tinta);outline-offset:2px}
+
+@media (prefers-reduced-motion:reduce){ *{transition:none !important;animation:none !important} }

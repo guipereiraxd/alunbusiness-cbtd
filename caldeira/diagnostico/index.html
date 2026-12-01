@@ -1,0 +1,541 @@
+---
+layout: none
+---
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+
+  <title>Diagnóstico de prontidão em IA · AI Day Caldeira 2026</title>
+  <meta name="description" content="Dez perguntas sobre como você usa IA no trabalho e, na hora, o seu nível entre quatro: Iniciante, Praticante, Autônomo e Construtor. Do workshop do AI Day Caldeira 2026.">
+  <link rel="canonical" href="https://alunbusiness.md/caldeira/diagnostico/">
+  <meta name="theme-color" content="#F7F8F1">
+
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Alun Business">
+  <meta property="og:title" content="Em que nível você está com a IA hoje? · AI Day Caldeira 2026">
+  <meta property="og:description" content="Dez perguntas, três minutos e o seu nível de prontidão em IA na hora. Do workshop do AI Day Caldeira.">
+  <meta property="og:url" content="https://alunbusiness.md/caldeira/diagnostico/">
+  <meta property="og:image" content="{{ '/caldeira/og.png' | absolute_url }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="icon" type="image/svg+xml" href="{{ '/caldeira/icon.svg' | relative_url }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ '/caldeira/favicon-32.png' | relative_url }}">
+  <link rel="apple-touch-icon" href="{{ '/caldeira/apple-touch-icon.png' | relative_url }}">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Space+Grotesk:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ '/caldeira/assets/caldeira.css' | relative_url }}">
+
+  <style>
+    main{min-height:60vh}
+    .etapa{padding-top:40px;padding-bottom:56px}
+    .lead{margin:18px 0 0;font-size:clamp(16.5px,2.2vw,18.5px);color:var(--tx);max-width:58ch}
+
+    /* os quatro níveis, de relance, antes de começar */
+    .niveis-mini{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;margin-top:26px;
+      background:var(--linha);border:1px solid var(--linha);max-width:640px}
+    .niveis-mini div{background:var(--claro);padding:10px 12px}
+    .niveis-mini b{display:block;font-family:var(--disp);font-size:10.5px;font-weight:700;
+      letter-spacing:.12em;text-transform:uppercase;color:var(--coral-txt)}
+    .niveis-mini span{display:block;margin-top:3px;font-family:var(--disp);font-size:14.5px;
+      font-weight:700;color:var(--tinta);letter-spacing:-.015em}
+    @media(max-width:520px){ .niveis-mini{grid-template-columns:1fr 1fr} }
+
+    /* ── cadastro ─────────────────────────────────────────────── */
+    .form{margin-top:34px;max-width:560px}
+    .campo{margin-top:16px}
+    .campo label{display:block;font-family:var(--disp);font-size:14px;font-weight:700;color:var(--tinta);
+      margin-bottom:6px}
+    .campo input{width:100%;padding:14px 15px;border:1px solid var(--linha-2);border-radius:0;
+      background:#fff;color:var(--tinta);font:400 17px/1.3 var(--corpo)}
+    .campo input:focus{outline:3px solid var(--tinta);outline-offset:1px;border-color:var(--tinta)}
+    .campo input[aria-invalid="true"]{border-color:var(--erro)}
+    .optin{display:grid;grid-template-columns:22px 1fr;gap:10px;align-items:start;margin-top:20px;
+      font-size:14.5px;line-height:1.5;color:var(--tx);cursor:pointer}
+    .optin input{width:19px;height:19px;margin:2px 0 0;accent-color:var(--coral-txt)}
+    .lgpd{margin:16px 0 0;font-size:13.5px;line-height:1.55;color:var(--rotulo)}
+    .lgpd a{color:var(--tx)}
+    .erro{margin-top:14px;padding:10px 13px;border-left:3px solid var(--erro);background:var(--erro-fundo);
+      font-size:14.5px;color:var(--erro)}
+    .erro:empty{display:none}
+
+    .ja{margin-top:30px;padding:18px 20px;border:1px solid var(--linha-2);background:#fff;max-width:560px}
+    .ja p{margin:0;font-size:15.5px;color:var(--tx)}
+    .ja .acoes{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+
+    /* ── pergunta ─────────────────────────────────────────────── */
+    .prog{display:flex;justify-content:space-between;align-items:baseline;gap:12px;
+      font-family:var(--disp);font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+    .prog .n{color:var(--tinta)}
+    .prog .b{color:var(--coral-txt)}
+    .barra{display:flex;gap:4px;margin-top:10px}
+    .barra i{flex:1;height:4px;background:var(--linha)}
+    .barra i.f{background:var(--tinta)}
+    .barra i.c{background:var(--coral-txt)}
+
+    fieldset{margin:26px 0 0;padding:0;border:0;min-width:0}
+    legend{padding:0;font-family:var(--disp);font-weight:800;color:var(--tinta);
+      font-size:clamp(21px,3.8vw,28px);letter-spacing:-.024em;line-height:1.2;text-wrap:balance}
+    legend:focus{outline:none}
+    .opts{display:grid;gap:9px;margin-top:22px}
+    .opt{position:relative;display:grid;grid-template-columns:22px 1fr;gap:13px;align-items:start;
+      padding:15px 16px;border:1px solid var(--linha-2);background:#fff;cursor:pointer;
+      transition:border-color .14s,background .14s}
+    .opt:hover{border-color:var(--tinta)}
+    .opt input{position:absolute;opacity:0;width:1px;height:1px}
+    .opt .rd{width:20px;height:20px;margin-top:2px;border-radius:50%;border:2px solid var(--linha-2);
+      display:grid;place-items:center}
+    .opt .rd::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--coral-txt);
+      transform:scale(0);transition:transform .15s}
+    .opt .tx{font-size:16px;line-height:1.45;color:var(--tx)}
+    .opt:has(input:checked){border-color:var(--coral-txt);background:var(--coral-fundo)}
+    .opt:has(input:checked) .rd{border-color:var(--coral-txt)}
+    .opt:has(input:checked) .rd::after{transform:scale(1)}
+    .opt:has(input:checked) .tx{color:var(--tinta);font-weight:500}
+    .opt:has(input:focus-visible){outline:3px solid var(--tinta);outline-offset:2px}
+    /* trava curta depois de trocar de pergunta: o segundo toque de quem
+       tocou duas vezes não responde a pergunta seguinte */
+    .opts.travado{pointer-events:none}
+    .nav{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:24px;min-height:46px}
+    .nav .bt{margin-top:0}
+
+    /* ── resultado ────────────────────────────────────────────── */
+    .res h1 .coral{display:block}
+    .res .desc{margin:16px 0 0;font-size:clamp(16.5px,2.2vw,19px);color:var(--tx);max-width:56ch}
+    .esc{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-items:end;margin-top:30px}
+    .esc > div{border:1px solid var(--linha);border-top:3px solid var(--linha-2);padding:13px 14px 15px;background:var(--claro)}
+    .esc > div:nth-child(1){min-height:92px}
+    .esc > div:nth-child(2){min-height:116px}
+    .esc > div:nth-child(3){min-height:140px}
+    .esc > div:nth-child(4){min-height:164px}
+    .esc .k{font-family:var(--disp);font-size:10.5px;font-weight:700;letter-spacing:.12em;
+      text-transform:uppercase;color:var(--rotulo)}
+    .esc b{display:block;margin-top:6px;font-family:var(--disp);font-size:16px;font-weight:800;
+      letter-spacing:-.02em;color:var(--tinta)}
+    .esc .voce{display:none;margin-top:6px;font-size:13px;color:var(--coral)}
+    .esc .agora{background:var(--painel);border-color:var(--painel);border-top-color:var(--coral)}
+    .esc .agora .k{color:var(--coral)}
+    .esc .agora b{color:#fff}
+    .esc .agora .voce{display:block}
+    @media(max-width:600px){
+      .esc{grid-template-columns:1fr;gap:6px;align-items:stretch}
+      .esc > div{min-height:0 !important;border-top-width:1px;border-left:3px solid var(--linha-2)}
+      .esc > div:nth-child(2){margin-left:14px}
+      .esc > div:nth-child(3){margin-left:28px}
+      .esc > div:nth-child(4){margin-left:42px}
+      .esc .agora{border-left-color:var(--coral)}
+      .esc > div{padding:9px 12px 10px}
+      .esc b{margin-top:2px;font-size:15px}
+      .esc .voce{margin-top:2px}
+    }
+
+    .aviso{margin-top:26px;padding:16px 18px;border-left:3px solid var(--coral-txt);background:#fff;
+      font-size:15.5px;line-height:1.55;color:var(--tx);max-width:62ch}
+    .aviso b{color:var(--tinta);font-family:var(--disp);font-weight:700}
+    .bloco{margin-top:34px;padding-top:26px;border-top:1px solid var(--linha);max-width:62ch}
+    .bloco p{margin:0;font-size:16.5px;color:var(--tx)}
+    .bloco .rot{margin-bottom:10px}
+    .tempo{margin-top:8px;font-family:var(--disp);font-size:20px;font-weight:800;letter-spacing:-.02em;color:var(--tinta)}
+    .curso{margin-top:34px;background:var(--painel);color:var(--tx-claro)}
+    .curso > div{padding-top:30px;padding-bottom:34px}
+    .curso .rot{color:var(--tx-claro-2)}
+    .curso p{margin:0;font-size:17px;color:var(--tx-claro);max-width:56ch}
+    .curso .sub{margin-top:12px;font-size:14px;color:var(--tx-claro-2)}
+    .status{margin-top:16px;font-size:14.5px;color:var(--rotulo)}
+    .status:empty{display:none}
+    .status.ok{color:var(--ok)}
+    .status.falha,.ja .falha{padding:12px 14px;border-left:3px solid var(--erro);background:var(--erro-fundo);color:var(--erro)}
+    .status .lk{color:var(--erro);font-weight:600}
+    .rodape-acoes{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:26px;font-size:15px}
+    .rodape-acoes a{color:var(--tinta)}
+
+    footer{padding-top:22px;padding-bottom:40px;font-size:13.5px;color:var(--rotulo);line-height:1.7;
+      border-top:1px solid var(--linha)}
+    footer b{color:var(--tinta-2);font-weight:500}
+    [hidden]{display:none !important}
+  </style>
+</head>
+<body>
+
+  <header class="cab">
+    <div class="cab-alto">
+      <div class="wrap">
+        <a href="{{ '/caldeira/' | relative_url }}" aria-label="Voltar para a página do workshop">
+          <img class="cab-marca" src="{{ '/assets/logo-alun-business-4marcas-preto.png' | relative_url }}"
+               alt="Alun Business — Alura, FIAP, PM3 e StartSe" width="560" height="107"></a>
+        <span class="selo">AI Day Caldeira<span class="ano">&nbsp;2026</span></span>
+      </div>
+    </div>
+    <div class="faixa">
+      <div class="wrap">
+        <span class="lema">Inteligência artificial na prática.</span>
+        <span class="onde">Instituto Caldeira · Navegantes, Porto Alegre · 01.12.26</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ── 1. abertura e cadastro ───────────────────────────────── -->
+    <section class="etapa" id="e-inicio">
+      <div class="wrap">
+        <span class="rot">Diagnóstico de prontidão em IA</span>
+        <h1>Em que nível você está <span class="coral">com a IA hoje?</span></h1>
+        <p class="lead">Dez perguntas sobre como você usa IA no trabalho — só sobre você, nada sobre
+          a sua empresa. Leva uns três minutos, e o resultado sai na hora.</p>
+
+        <div class="niveis-mini" aria-label="Os quatro níveis">
+          <div><b>Nível 1</b><span>Iniciante</span></div>
+          <div><b>Nível 2</b><span>Praticante</span></div>
+          <div><b>Nível 3</b><span>Autônomo</span></div>
+          <div><b>Nível 4</b><span>Construtor</span></div>
+        </div>
+
+        <div class="ja" id="ja" hidden>
+          <p id="ja-txt"></p>
+          <div class="acoes">
+            <button type="button" class="bt-sec" id="ja-ver">Ver meu resultado</button>
+            <button type="button" class="bt-sec" id="ja-refazer">Refazer o diagnóstico</button>
+            <button type="button" class="lk" id="ja-outro">Não é você?</button>
+          </div>
+        </div>
+
+        <form class="form" id="f-cadastro" novalidate onsubmit="return false">
+          <div class="erro" id="c-conexao" role="alert"></div>
+          <div class="campo">
+            <label for="c-nome">Seu nome</label>
+            <input id="c-nome" type="text" autocomplete="name" maxlength="120" required>
+          </div>
+          <div class="campo">
+            <label for="c-email">Seu e-mail</label>
+            <input id="c-email" type="email" autocomplete="email" inputmode="email"
+                   autocapitalize="off" spellcheck="false" maxlength="180" required>
+          </div>
+          <label class="optin">
+            <input type="checkbox" id="c-optin">
+            <span>Quero receber da Alun Business conteúdos e convites sobre IA. Opcional, e separado
+              do diagnóstico.</span>
+          </label>
+          <p class="lgpd">Usamos seu nome e e-mail para registrar o seu resultado na turma deste
+            workshop. Na tela do workshop aparece só o resultado da turma, sem nomes. Leia a
+            <a href="{{ '/privacy/' | relative_url }}" target="_blank" rel="noopener">política de
+            privacidade</a>.</p>
+          <div class="erro" id="c-erro" role="alert"></div>
+          <button class="bt" type="submit">Começar</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ── 2. perguntas, uma por tela ───────────────────────────── -->
+    <section class="etapa" id="e-pergunta" hidden>
+      <div class="wrap">
+        <div class="prog" aria-live="polite">
+          <span class="n" id="p-n"></span><span class="b" id="p-bloco"></span>
+        </div>
+        <div class="barra" id="p-barra" aria-hidden="true"></div>
+        <form id="f-pergunta" novalidate>
+          <fieldset>
+            <legend id="p-legend" tabindex="-1"></legend>
+            <div class="opts" id="p-opts"></div>
+          </fieldset>
+          <div class="nav">
+            <button type="button" class="lk" id="p-voltar">← Voltar</button>
+            <button type="submit" class="bt" id="p-prox" hidden>Próxima</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ── 3. resultado ─────────────────────────────────────────── -->
+    <section class="etapa res" id="e-resultado" hidden>
+      <div class="wrap">
+        <span class="rot" id="r-rot">Seu resultado</span>
+        <h1 id="r-titulo" tabindex="-1"></h1>
+        <p class="desc" id="r-desc"></p>
+        <div class="status" id="r-status" role="status"></div>
+
+        <div class="esc" id="r-escada" aria-hidden="true"></div>
+
+        <div class="aviso" id="r-aviso" hidden></div>
+
+        <div class="bloco">
+          <span class="rot">O próximo degrau</span>
+          <p id="r-proximo"></p>
+        </div>
+
+        <div class="bloco" id="r-tempo-bloco" hidden>
+          <span class="rot">O que a IA já te devolve, pela sua conta</span>
+          <div class="tempo" id="r-tempo"></div>
+        </div>
+
+      </div>
+
+      <div class="curso">
+        <div class="wrap">
+          <span class="rot">Por onde continuar</span>
+          <p id="r-curso"></p>
+          <a class="bt" href="https://ai-builder-camp.alura.com.br/caldeira">Curso de Agentes de IA na Prática</a>
+          <p class="sub">Complementar ao workshop · em até cinco horas · sem&nbsp;escrever&nbsp;código</p>
+        </div>
+      </div>
+
+      <div class="wrap">
+        <div class="rodape-acoes">
+          <a href="{{ '/caldeira/' | relative_url }}">As quatro ideias do workshop</a>
+          <button type="button" class="lk" id="r-refazer">Refazer o diagnóstico</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    Uma iniciativa da <b>Alun Business</b> — Alura, FIAP, PM3 e StartSe — em parceria com o
+    <b>Instituto Caldeira</b>.
+  </footer>
+
+<script src="{{ '/assets/firebase-config.js' | relative_url }}"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore-compat.js"></script>
+<script src="{{ '/caldeira/assets/diagnostico-dados.js' | relative_url }}"></script>
+<script src="{{ '/caldeira/assets/diagnostico-base.js' | relative_url }}"></script>
+<script>
+(function(){
+  var D = window.CALD_DIAG, B = window.CALD_BASE;
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); };
+  var calmo = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var P = D.perguntas, N = P.length;
+
+  /* Em produção, sem Firebase é falha de rede (gstatic.com bloqueado),
+     não modo local: a pessoa veria o resultado e nunca entraria na turma. */
+  var semBase = !B.ligado && !B.local;
+  if (semBase) $("c-conexao").innerHTML = "A conexão com a turma não carregou — a rede pode ter oscilado. "
+    + "<button type=\"button\" class=\"lk\" onclick=\"location.reload()\">Recarregue a página</button> antes de começar.";
+
+  /* Rascunho no localStorage, com validade: quem fecha a aba sem querer
+     (o voltar do Android fecha a aba aberta pelo QR) e escaneia de novo
+     continua de onde parou. Some quando o envio é confirmado. */
+  var K_RASC = "caldeira_diag_rascunho_v2", VALIDADE = 12 * 3600 * 1000;
+  var st = novoEstado();
+  try {
+    var r = JSON.parse(localStorage.getItem(K_RASC));
+    if (r && r.respostas && Date.now() - (r.salvoEm || 0) < VALIDADE) st = r;
+  } catch(e){}
+  function novoEstado(base){
+    base = base || {};
+    return { nome: base.nome || "", email: base.email || "", optin: !!base.optin, respostas:{}, i:0 };
+  }
+  function guardar(){ try { st.salvoEm = Date.now(); localStorage.setItem(K_RASC, JSON.stringify(st)); } catch(e){} }
+  function limparRascunho(){ try { localStorage.removeItem(K_RASC); } catch(e){} }
+
+  function mostrar(id){
+    ["e-inicio","e-pergunta","e-resultado"].forEach(function(e){ $(e).hidden = (e !== id); });
+    window.scrollTo(0, 0);
+  }
+
+  /* ── 1. abertura ─────────────────────────────────────────────── */
+  function completoEu(){ var e = B.eu(); return e && e.respostas && D.completo(e.respostas) ? e : null; }
+  function entradaDe(e){ return { nome:e.nome, email:e.email, optin:!!e.optin, respostas:e.respostas }; }
+
+  function caixaJa(){
+    var e = completoEu();
+    $("ja").hidden = !e;
+    if (!e) return;
+    $("ja-txt").innerHTML = "Você já fez o diagnóstico neste aparelho como <b>" + esc(e.nome) + "</b>."
+      + (!e.sincronizado && B.ligado ? " <span id=\"ja-sync\">Seu resultado ainda não tinha chegado à turma — enviando agora…</span>" : "");
+    /* envio que caiu na rede do auditório: refaz sozinho ao abrir a página */
+    if (!e.sincronizado && B.ligado) {
+      B.salvar(entradaDe(e)).then(function(r){
+        var el = $("ja-sync"); if (!el) return;
+        el.textContent = r.ok ? "Pronto: seu resultado entrou no painel da turma."
+                              : "Ainda não deu para enviar. Abra o resultado para tentar de novo.";
+      });
+    }
+  }
+  caixaJa();
+
+  $("ja-ver").onclick = function(){
+    var e = completoEu(); if (!e) { caixaJa(); return; }
+    if (!e.sincronizado && B.ligado) { resultado(e, "enviando"); enviar(entradaDe(e)); }
+    else resultado(e, e.sincronizado ? "ok" : (semBase ? "falha" : "local"), entradaDe(e));
+  };
+  /* Refazer volta ao formulário já preenchido: num celular passado de mão
+     em mão, a próxima pessoa vê de quem são os dados antes de responder. */
+  function refazer(){
+    var e = completoEu() || st;
+    st = novoEstado(e); guardar();
+    preencher(); mostrar("e-inicio"); $("ja").hidden = true;
+    $("c-nome").focus();
+  }
+  $("ja-refazer").onclick = refazer;
+  $("ja-outro").onclick = function(){
+    B.esquecer(); limparRascunho(); st = novoEstado(); preencher();
+    $("ja").hidden = true; $("c-nome").focus();
+  };
+
+  function preencher(){
+    $("c-nome").value = st.nome || ""; $("c-email").value = st.email || ""; $("c-optin").checked = !!st.optin;
+  }
+  preencher();
+
+  $("f-cadastro").addEventListener("submit", function(ev){
+    ev.preventDefault();
+    var nome = $("c-nome").value.trim(), email = $("c-email").value.trim();
+    var erro = "";
+    $("c-nome").removeAttribute("aria-invalid"); $("c-email").removeAttribute("aria-invalid");
+    if (!nome) { erro = "Escreva o seu nome."; $("c-nome").setAttribute("aria-invalid","true"); $("c-nome").focus(); }
+    else if (!B.valido(email)) { erro = "Confira o e-mail: ele precisa ter o formato nome@empresa.com."; $("c-email").setAttribute("aria-invalid","true"); $("c-email").focus(); }
+    $("c-erro").textContent = erro;
+    if (erro) return;
+    var mesmaPessoa = B.normEmail(email) === B.normEmail(st.email);
+    st.nome = nome; st.email = email; st.optin = $("c-optin").checked;
+    if (!mesmaPessoa) { st.respostas = {}; st.i = 0; }
+    guardar();
+    pergunta(primeiraSemResposta());
+  });
+
+  function primeiraSemResposta(){
+    for (var i=0;i<N;i++) if (typeof st.respostas[P[i].id] !== "number") return i;
+    return N-1;
+  }
+
+  /* ── 2. perguntas ────────────────────────────────────────────── */
+  var avancando = null, destravar = null;
+  function pergunta(i){
+    clearTimeout(avancando); clearTimeout(destravar);
+    st.i = i; guardar();
+    var p = P[i], bloco = D.blocos.filter(function(b){ return b.id === p.bloco; })[0];
+    $("p-n").textContent = "Pergunta " + (i+1) + " de " + N;
+    $("p-bloco").textContent = bloco ? bloco.nome : "";
+    var barra = "";
+    for (var k=0;k<N;k++) barra += '<i class="' + (k < i ? "f" : k === i ? "c" : "") + '"></i>';
+    $("p-barra").innerHTML = barra;
+    $("p-legend").textContent = p.enunciado;
+    var atual = st.respostas[p.id], html = "";
+    p.opcoes.forEach(function(o, j){
+      var v = p.min + j, idr = "o-" + p.id + "-" + v;
+      html += '<label class="opt" for="' + idr + '"><input type="radio" name="r" id="' + idr + '" value="' + v + '"'
+           + (atual === v ? " checked" : "") + '><span class="rd" aria-hidden="true"></span>'
+           + '<span class="tx">' + esc(o) + '</span></label>';
+    });
+    var opts = $("p-opts");
+    opts.innerHTML = html;
+    opts.classList.add("travado");
+    destravar = setTimeout(function(){ opts.classList.remove("travado"); }, 450);
+    $("p-voltar").textContent = i === 0 ? "← Seus dados" : "← Voltar";
+    $("p-prox").hidden = typeof atual !== "number";
+    $("p-prox").textContent = i === N-1 ? "Ver meu resultado" : "Próxima";
+    mostrar("e-pergunta");
+    $("p-legend").focus({ preventScroll:true });
+  }
+
+  $("p-opts").addEventListener("change", function(ev){
+    var t = ev.target; if (!t || t.name !== "r") return;
+    var p = P[st.i];
+    st.respostas[p.id] = Number(t.value); guardar();
+    $("p-prox").hidden = false;
+    /* avança sozinho, com uma pausa curta para a marcação aparecer;
+       quem navega pelo teclado troca de opção a cada seta, então ali o
+       avanço fica no botão (ou no Enter) */
+    var teclado = false; try { teclado = t.matches(":focus-visible"); } catch(e){}
+    if (teclado) return;
+    clearTimeout(avancando);
+    avancando = setTimeout(avancar, calmo ? 0 : 280);
+  });
+  $("f-pergunta").addEventListener("submit", function(ev){ ev.preventDefault(); avancar(); });
+  function avancar(){
+    clearTimeout(avancando);
+    if (typeof st.respostas[P[st.i].id] !== "number") return;
+    if (st.i < N-1) pergunta(st.i + 1); else concluir();
+  }
+  $("p-voltar").onclick = function(){
+    clearTimeout(avancando);
+    if (st.i === 0) { preencher(); mostrar("e-inicio"); $("c-nome").focus(); }
+    else pergunta(st.i - 1);
+  };
+
+  /* ── 3. resultado ────────────────────────────────────────────── */
+  var enviando = false, ultimo = null;
+  function concluir(){
+    if (!D.completo(st.respostas)) { pergunta(primeiraSemResposta()); return; }
+    var reg = { nome:st.nome, email:B.normEmail(st.email), optin:st.optin, respostas:st.respostas };
+    resultado(reg, "enviando");
+    enviar(reg);
+  }
+  function enviar(reg){
+    ultimo = reg;
+    if (enviando) return; enviando = true;
+    B.salvar(reg, function(){ statusEnvio("ok"); limparRascunho(); }).then(function(r){
+      enviando = false;
+      if (r.ok) { limparRascunho(); statusEnvio(r.modo === "remoto" ? "ok" : "local"); }
+      else statusEnvio("falha", reg);
+    });
+  }
+  function statusEnvio(s, reg){
+    var el = $("r-status");
+    el.className = "status" + (s === "ok" ? " ok" : s === "falha" ? " falha" : "");
+    if (s === "enviando") el.textContent = "Registrando o seu resultado na turma…";
+    else if (s === "ok") el.textContent = "Seu resultado entrou no painel da turma.";
+    else if (s === "local") el.textContent = "";
+    else if (s === "falha") {
+      reg = reg || ultimo;
+      el.innerHTML = semBase
+        ? "Seu resultado não chegou à turma: a conexão não carregou nesta página. Suas respostas ficam guardadas "
+          + "aqui — <button type=\"button\" class=\"lk\" onclick=\"location.reload()\">recarregue a página</button> e elas são enviadas sozinhas."
+        : "Seu resultado ainda não chegou à turma — a rede do auditório pode ter oscilado. Ele continua aqui. "
+          + "<button type=\"button\" class=\"lk\" id=\"r-tentar\">Tentar de novo</button>";
+      var bt = $("r-tentar");
+      if (bt && reg) bt.onclick = function(){ statusEnvio("enviando"); enviar(reg); };
+      el.scrollIntoView({ block:"center", behavior: calmo ? "auto" : "smooth" });
+    }
+  }
+
+  function resultado(reg, status, regParaReenvio){
+    if (regParaReenvio) ultimo = regParaReenvio;
+    var c = D.calcular(reg.respostas), n = c.nivel, perfil = c.perfil;
+    $("r-rot").textContent = "Seu resultado" + (reg.nome ? " · " + reg.nome.split(/\s+/)[0] : "");
+    $("r-titulo").innerHTML = "Você está no nível " + n + ": <span class=\"coral\">" + esc(perfil.nome) + ".</span>";
+    $("r-desc").textContent = perfil.desc;
+    $("r-escada").innerHTML = D.NIVEIS.map(function(x){
+      return '<div class="' + (x.nivel === n ? "agora" : "") + '"><span class="k">Nível ' + x.nivel + '</span>'
+        + '<b>' + esc(x.nome) + '</b><span class="voce">você está aqui</span></div>';
+    }).join("");
+
+    var aviso = "";
+    if (c.rebaixado) {
+      aviso = "<b>Você se descreveu como " + esc(c.declarado.nome) + ".</b> Mas esse nível se sustenta em duas "
+        + "práticas — como você pede e como você confere a resposta — e em pelo menos uma delas a sua resposta "
+        + "ainda é de " + esc(perfil.nome) + ". É a diferença mais comum entre percepção e prática, e a mais "
+        + "rápida de fechar.";
+    } else if (c.aCaminho && n < 4) {
+      var prox = D.NIVEIS[n].nome;
+      aviso = "<b>Você já tem um pé no nível " + (n+1) + ".</b> Em uma das duas perguntas que definem o nível, "
+        + "a sua resposta já é de " + esc(prox) + "; a outra ainda segura você no " + esc(perfil.nome) + ".";
+      /* do Praticante para o Autônomo também vale a porta da prática */
+      if (n === 2 && c.lastro < D.PORTA_TECNICA)
+        aviso += " E, para o " + esc(prox) + " valer, falta também a prática: pedir com objetivo e contexto e "
+          + "conferir a resposta em fonte confiável.";
+    }
+    $("r-aviso").innerHTML = aviso; $("r-aviso").hidden = !aviso;
+    $("r-proximo").textContent = perfil.proximo;
+    $("r-tempo-bloco").hidden = !c.horas;
+    if (c.horas) $("r-tempo").textContent = c.horas.rotulo;
+    $("r-curso").textContent = perfil.curso;
+    statusEnvio(status || "local", regParaReenvio);
+    mostrar("e-resultado");
+    $("r-titulo").focus({ preventScroll:true });
+  }
+  $("r-refazer").onclick = refazer;
+
+  /* quem recarregou (ou reabriu pelo QR) no meio volta para a pergunta em que estava */
+  if (st.nome && st.email && Object.keys(st.respostas).length && !D.completo(st.respostas)) pergunta(st.i || 0);
+})();
+</script>
+</body>
+</html>

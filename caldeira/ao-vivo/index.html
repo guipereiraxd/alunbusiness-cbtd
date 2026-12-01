@@ -1,0 +1,471 @@
+---
+layout: none
+---
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Ao vivo · Diagnóstico · AI Day Caldeira 2026</title>
+  <meta name="theme-color" content="#0F0F0F">
+  <link rel="icon" type="image/svg+xml" href="{{ '/caldeira/icon.svg' | relative_url }}">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ '/caldeira/favicon-32.png' | relative_url }}">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Space+Grotesk:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ '/caldeira/assets/caldeira.css' | relative_url }}">
+
+  <style>
+    /* Painel para projetar: a largura vai além da página de leitura e o
+       tipo cresce com a tela. Uma série por gráfico, então nenhum precisa
+       de legenda — o título diz o que é, e cada barra traz o número. */
+    :root{ --max:1240px }
+    /* no projetor o cabeçalho rola junto: a barra fixa comeria a altura
+       que o gráfico dos quatro níveis precisa na primeira tela */
+    .cab{position:static}
+    .faixa .ao{display:inline-flex;align-items:center;gap:8px}
+    .ponto{width:9px;height:9px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 0 rgba(255,142,108,.6);
+      animation:pulso 2s infinite}
+    .ponto.parado{background:var(--tx-claro-2);animation:none}
+    @keyframes pulso{0%{box-shadow:0 0 0 0 rgba(255,142,108,.55)}70%{box-shadow:0 0 0 9px rgba(255,142,108,0)}100%{box-shadow:0 0 0 0 rgba(255,142,108,0)}}
+
+    .barra-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;justify-content:space-between;
+      padding-top:16px;padding-bottom:16px;border-bottom:1px solid var(--linha)}
+    .barra-ctl .acoes{display:flex;flex-wrap:wrap;gap:8px}
+    .barra-ctl .quem{font-size:13.5px;color:var(--rotulo)}
+    .aviso{margin-top:16px;padding:12px 15px;border-left:3px solid var(--coral-txt);background:#fff;font-size:14.5px;color:var(--tx)}
+    .aviso.erro{border-left-color:var(--erro);background:var(--erro-fundo);color:var(--erro)}
+    .aviso code{font-size:13px}
+
+    .sec{padding-top:34px;padding-bottom:34px;border-top:1px solid var(--linha)}
+    .sec:first-of-type{border-top:0}
+    .sec h2{font-size:clamp(22px,2.6vw,32px)}
+    .sec .sub{margin:8px 0 0;font-size:15.5px;color:var(--rotulo);max-width:70ch}
+
+    /* ── a turma em quatro níveis ─────────────────────────────── */
+    .topo{display:grid;grid-template-columns:1fr auto;gap:28px;align-items:start}
+    @media(max-width:900px){ .topo{grid-template-columns:1fr} }
+    .total{display:flex;align-items:baseline;gap:12px;margin-top:6px}
+    .total b{font-family:var(--disp);font-weight:800;font-size:clamp(56px,7vw,96px);letter-spacing:-.04em;
+      line-height:1;color:var(--tinta)}
+    .total span{font-size:clamp(16px,1.6vw,20px);color:var(--tx)}
+    .entrar{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;padding:14px;
+      border:1px solid var(--linha-2);background:#fff;max-width:480px}
+    .entrar img{display:block;width:clamp(118px,17vh,220px);height:auto}
+    .entrar b{display:block;font-family:var(--disp);font-size:13px;font-weight:700;letter-spacing:.1em;
+      text-transform:uppercase;color:var(--rotulo)}
+    .entrar span{display:block;margin-top:6px;font-family:var(--disp);font-size:17px;font-weight:700;
+      color:var(--tinta);line-height:1.25;word-break:break-word}
+
+    /* colunas que sobem como a escada da página do workshop: a altura é a
+       parcela da turma; o número fica sempre fora da barra, em tinta */
+    .niveis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:30px;align-items:end}
+    .nv{display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+    .nv .val{font-family:var(--disp);font-weight:800;font-size:clamp(30px,4.2vw,58px);letter-spacing:-.035em;
+      line-height:1;color:var(--tinta)}
+    .nv .pct{margin-top:4px;font-size:clamp(14px,1.3vw,17px);color:var(--rotulo)}
+    .nv .trilho{height:clamp(90px,calc(100vh - 600px),260px);display:flex;align-items:flex-end;margin-top:10px;
+      border-bottom:2px solid var(--tinta)}
+    .nv .col{width:100%;min-height:0;background:var(--coral-txt);border-radius:4px 4px 0 0;
+      transition:height .5s cubic-bezier(.2,.7,.2,1)}
+    .nv .nome{margin-top:10px;font-family:var(--disp);font-size:clamp(16px,1.7vw,22px);font-weight:800;
+      letter-spacing:-.02em;color:var(--tinta)}
+    .nv .k{font-family:var(--disp);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+      color:var(--coral-txt)}
+    @media(max-width:560px){ .niveis{gap:8px} .nv .nome{font-size:14px} }
+
+    .lacuna{display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:center;margin-top:28px;
+      padding:18px 20px;background:var(--painel);color:var(--tx-claro)}
+    .lacuna b{font-family:var(--disp);font-weight:800;font-size:clamp(34px,3.6vw,52px);letter-spacing:-.035em;
+      line-height:1;color:var(--coral)}
+    .lacuna p{margin:0;font-size:clamp(15px,1.4vw,18px);line-height:1.5;max-width:70ch}
+    .lacuna strong{color:#fff;font-weight:600}
+
+    /* ── barras horizontais por pergunta ──────────────────────── */
+    .grade{display:grid;gap:30px 40px;margin-top:24px}
+    @media(min-width:900px){ .grade{grid-template-columns:1fr 1fr} }
+    .grade.uma{grid-template-columns:1fr}
+    .q h3{font-size:16px;font-weight:700;letter-spacing:-.01em;line-height:1.3}
+    .q .enun{margin:4px 0 0;font-size:13.5px;color:var(--rotulo);line-height:1.45}
+    .linhas{display:grid;gap:2px;margin-top:12px}
+    .ln{display:grid;grid-template-columns:minmax(120px,38%) 1fr 64px;gap:12px;align-items:center;min-height:30px}
+    .ln .r{font-size:14px;color:var(--tx);line-height:1.25}
+    .ln .t{height:16px;background:var(--claro-2)}
+    .ln .f{height:100%;background:var(--coral-txt);border-radius:0 4px 4px 0;transition:width .5s cubic-bezier(.2,.7,.2,1)}
+    .ln .n{font-family:var(--disp);font-size:14px;font-weight:700;color:var(--tinta);text-align:right;white-space:nowrap}
+    .ln .n small{font-weight:400;color:var(--rotulo)}
+    .grande .ln{min-height:40px}
+    .grande .ln .r{font-family:var(--disp);font-size:clamp(15px,1.4vw,19px);font-weight:700;color:var(--tinta)}
+    .grande .ln .t{height:24px}
+    .grande .ln .n{font-size:clamp(15px,1.4vw,19px)}
+
+    /* ── quem respondeu ───────────────────────────────────────── */
+    table{width:100%;border-collapse:collapse;margin-top:18px;font-size:14.5px}
+    th{text-align:left;font-family:var(--disp);font-size:11px;font-weight:700;letter-spacing:.1em;
+      text-transform:uppercase;color:var(--rotulo);padding:8px 10px;border-bottom:1px solid var(--linha-2)}
+    td{padding:9px 10px;border-bottom:1px solid var(--linha);vertical-align:top;color:var(--tx)}
+    td.nome{color:var(--tinta);font-weight:500}
+    td .seta{color:var(--coral-txt);font-size:12.5px}
+    .tabela{overflow-x:auto}
+    .mascara{letter-spacing:.2em;color:var(--rotulo)}
+    .vazio{margin-top:20px;padding:22px;border:1px dashed var(--linha-2);font-size:16px;color:var(--tx)}
+    .del{background:none;border:0;padding:2px 4px;color:var(--rotulo);font:inherit;font-size:13px;
+      text-decoration:underline;cursor:pointer}
+    .del:hover{color:var(--erro)}
+
+    /* ── login ────────────────────────────────────────────────── */
+    .login{max-width:420px;padding-top:56px;padding-bottom:70px}
+    .login h1{font-size:clamp(26px,4vw,34px)}
+    .login p{font-size:15.5px;color:var(--tx)}
+    .campo{margin-top:16px}
+    .campo label{display:block;font-family:var(--disp);font-size:14px;font-weight:700;color:var(--tinta);margin-bottom:6px}
+    .campo input{width:100%;padding:13px 14px;border:1px solid var(--linha-2);border-radius:0;background:#fff;
+      color:var(--tinta);font:400 16px/1.3 var(--corpo)}
+    .campo input:focus{outline:3px solid var(--tinta);outline-offset:1px}
+    .login .erro-txt{margin-top:12px;color:var(--erro);font-size:14.5px}
+    .login .erro-txt:empty{display:none}
+    .login .ft{margin-top:22px;font-size:13px;color:var(--rotulo)}
+    [hidden]{display:none !important}
+  </style>
+</head>
+<body>
+
+  <header class="cab">
+    <div class="cab-alto">
+      <div class="wrap">
+        <img class="cab-marca" src="{{ '/assets/logo-alun-business-4marcas-preto.png' | relative_url }}"
+             alt="Alun Business — Alura, FIAP, PM3 e StartSe" width="560" height="107">
+        <span class="selo">AI Day Caldeira<span class="ano">&nbsp;2026</span></span>
+      </div>
+    </div>
+    <div class="faixa">
+      <div class="wrap">
+        <span class="lema ao"><span class="ponto parado" id="ponto" aria-hidden="true"></span>Ao vivo · Diagnóstico de prontidão</span>
+        <span class="onde" id="estado">conectando…</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── login ─────────────────────────────────────────────────── -->
+  <main class="wrap login" id="v-login" hidden>
+    <span class="rot">Painel do facilitador</span>
+    <h1>Entrar</h1>
+    <p>As respostas têm nome e e-mail, então o painel pede login.</p>
+    <form id="f-login" novalidate>
+      <div class="campo"><label for="l-email">E-mail</label>
+        <input id="l-email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required></div>
+      <div class="campo"><label for="l-senha">Senha</label>
+        <input id="l-senha" type="password" autocomplete="current-password" required></div>
+      <div class="erro-txt" id="l-erro" role="alert"></div>
+      <button class="bt" type="submit" id="l-bt">Entrar</button>
+    </form>
+    <p class="ft">Conta criada no console do Firebase (Authentication). Nenhuma senha passa pelo site.</p>
+  </main>
+
+  <!-- ── painel ────────────────────────────────────────────────── -->
+  <main id="v-painel" hidden>
+    <div class="wrap">
+      <div class="barra-ctl">
+        <span class="quem" id="quem"></span>
+        <div class="acoes">
+          <button type="button" class="bt-sec" id="b-nomes" aria-pressed="false">Mostrar nomes</button>
+          <button type="button" class="bt-sec" id="b-csv">Exportar CSV</button>
+          <button type="button" class="bt-sec" id="b-sair">Sair</button>
+        </div>
+      </div>
+      <div id="avisos"></div>
+    </div>
+
+    <section class="sec">
+      <div class="wrap">
+        <div class="topo">
+          <div>
+            <span class="rot">A turma em quatro níveis</span>
+            <div class="total"><b id="t-n">0</b><span id="t-n-txt">pessoas responderam</span></div>
+          </div>
+          <div class="entrar">
+            <img src="{{ '/caldeira/assets/qr-diagnostico.svg' | relative_url }}" alt="QR code do diagnóstico" width="118" height="118">
+            <div><b>Para responder</b><span>alunbusiness.md/<wbr>caldeira/<wbr>diagnostico</span></div>
+          </div>
+        </div>
+        <div class="niveis" id="g-niveis" role="list"></div>
+        <div class="lacuna" id="g-lacuna" hidden><b id="lac-n"></b><p id="lac-txt"></p></div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="wrap">
+        <span class="rot">O degrau de cada um</span>
+        <h2>Em que degrau a sala está?</h2>
+        <p class="sub">Quando usa IA no trabalho, como costuma ser — perguntar, colaborar, delegar ou orquestrar.</p>
+        <div class="grade uma grande" id="g-degrau"></div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="wrap">
+        <span class="rot">Como a sala pratica</span>
+        <h2>Pedir, conferir, automatizar, proteger.</h2>
+        <div class="grade" id="g-pratica"></div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="wrap">
+        <span class="rot">Uso e retorno</span>
+        <h2>O hábito e o que ele já devolve.</h2>
+        <div class="grade" id="g-uso"></div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <div class="wrap">
+        <span class="rot">Quem respondeu</span>
+        <h2>Respostas, da mais recente para a mais antiga.</h2>
+        <p class="sub" id="lista-sub">Na projeção a lista fica fechada. "Mostrar nomes" abre nome, e-mail e a opção de excluir —
+          use fora da projeção.</p>
+        <div class="tabela" id="g-lista"></div>
+      </div>
+    </section>
+  </main>
+
+<script src="{{ '/assets/firebase-config.js' | relative_url }}"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth-compat.js"></script>
+<script src="{{ '/caldeira/assets/diagnostico-dados.js' | relative_url }}"></script>
+<script src="{{ '/caldeira/assets/diagnostico-base.js' | relative_url }}"></script>
+<script>
+(function(){
+  var D = window.CALD_DIAG, B = window.CALD_BASE;
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); };
+  var fmtPct = function(x){ return Math.round(x * 100) + "%"; };
+
+  var mostrarNomes = false, registros = [], cancelar = null, modo = B.ligado ? "remoto" : "local";
+
+  function estado(txt, vivo){ $("estado").textContent = txt; $("ponto").className = "ponto" + (vivo ? "" : " parado"); }
+  function aviso(html, tipo){ $("avisos").innerHTML = html ? '<div class="aviso ' + (tipo||"") + '">' + html + '</div>' : ""; }
+
+  /* ── entrada: login, modo local ou falha de carga ──────────── */
+  function abrirPainel(user){
+    $("v-login").hidden = true; $("v-painel").hidden = false;
+    $("quem").textContent = user ? "Conectado como " + user.email : "Modo local — sem login";
+    $("b-sair").hidden = !user;
+    if (cancelar) cancelar();
+    estado("conectando…", false);
+    cancelar = B.assinar(function(res){
+      if (res.erro) {
+        estado("sem leitura", false);
+        var negado = /permission/i.test(res.erro);
+        aviso(negado
+          ? "A base recusou a leitura (<code>" + esc(res.erro) + "</code>). As regras do Firestore com o bloco "
+            + "<code>caldeira_diagnosticos</code> já foram coladas e publicadas no console do Firebase?"
+          : "Não deu para ler a base agora (<code>" + esc(res.erro) + "</code>). Confira a rede e recarregue.", "erro");
+        return;
+      }
+      if (res.modo === "local" && !B.local) {
+        aviso("<b>O Firebase não carregou nesta página</b> (" + esc(B.motivo) + "). A rede pode estar bloqueando "
+          + "gstatic.com. Recarregue ou troque de rede — sem isso o painel não vê as respostas da turma.", "erro");
+      } else if (res.modo === "local") {
+        aviso("<b>Modo local.</b> Esta página não encontrou a configuração do Firebase, então mostra só as respostas "
+          + "feitas neste navegador. No site publicado isso não acontece.");
+      } else aviso("");
+      registros = res.registros || [];
+      if (res.modo === "local") estado("modo local", false);
+      else if (res.cache) estado("sem rede · reconectando…", false);
+      else estado("ao vivo · atualiza sozinho", true);
+      desenhar();
+    });
+  }
+
+  if (!B.ligado) abrirPainel(null);
+  else if (!B.temAuth) {
+    $("v-login").hidden = false;
+    $("l-erro").textContent = "O componente de login do Firebase não carregou. Recarregue a página; se continuar, "
+      + "a rede pode estar bloqueando gstatic.com.";
+    $("l-bt").disabled = true;
+    estado("sem login", false);
+  } else {
+    B.aoMudarLogin(function(u){
+      if (u) abrirPainel(u);
+      else {
+        if (cancelar) { cancelar(); cancelar = null; }
+        registros = []; mostrarNomes = false;
+        $("b-nomes").setAttribute("aria-pressed", "false"); $("b-nomes").textContent = "Mostrar nomes";
+        $("l-senha").value = "";
+        $("v-painel").hidden = true; $("v-login").hidden = false; estado("aguardando login", false);
+        $("l-email").focus();
+      }
+    });
+  }
+
+  $("f-login").addEventListener("submit", function(ev){
+    ev.preventDefault();
+    var bt = $("l-bt"); bt.disabled = true; $("l-erro").textContent = "";
+    B.entrar($("l-email").value, $("l-senha").value).catch(function(err){
+      var c = String(err && err.code || "");
+      $("l-erro").textContent =
+        /invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(c) ? "E-mail ou senha não conferem." :
+        /too-many-requests/.test(c) ? "Muitas tentativas seguidas. Espere um minuto e tente de novo." :
+        /network/.test(c) ? "Sem conexão com o Firebase. Confira a rede." :
+        /operation-not-allowed/.test(c) ? "O login por e-mail e senha não está habilitado no projeto Firebase." :
+        "Não deu para entrar (" + c + ").";
+    }).then(function(){ bt.disabled = false; $("l-senha").value = ""; });
+  });
+  $("b-sair").onclick = function(){ B.sair(); };
+  $("b-nomes").onclick = function(){
+    mostrarNomes = !mostrarNomes;
+    this.setAttribute("aria-pressed", String(mostrarNomes));
+    this.textContent = mostrarNomes ? "Ocultar nomes" : "Mostrar nomes";
+    desenharLista();
+  };
+  $("b-csv").onclick = exportar;
+
+  /* ── contas ────────────────────────────────────────────────── */
+  function validos(){
+    return registros.filter(function(r){ return r && r.respostas && D.completo(r.respostas); })
+      .map(function(r){ return Object.assign({}, r, { c: D.calcular(r.respostas) }); })
+      .sort(function(a, b){ return String(b.ts).localeCompare(String(a.ts)); });
+  }
+
+  function distribuicao(lista, p){
+    var cont = p.opcoes.map(function(){ return 0; });
+    lista.forEach(function(r){ var v = r.respostas[p.id] - p.min; if (v >= 0 && v < cont.length) cont[v]++; });
+    return cont;
+  }
+
+  function linhas(cont, rotulos, total){
+    var max = Math.max.apply(null, cont.concat([1]));
+    return '<div class="linhas" role="list">' + cont.map(function(n, i){
+      var pct = total ? n / total : 0;
+      return '<div class="ln" role="listitem" title="' + esc(rotulos[i]) + ': ' + n + ' (' + fmtPct(pct) + ')">'
+        + '<span class="r">' + esc(rotulos[i]) + '</span>'
+        + '<span class="t" aria-hidden="true"><span class="f" style="display:block;width:' + (n / max * 100) + '%"></span></span>'
+        + '<span class="n">' + n + ' <small>' + fmtPct(pct) + '</small></span></div>';
+    }).join("") + '</div>';
+  }
+
+  function blocoPergunta(lista, id, grande){
+    var p = D.porId(id);
+    return '<div class="q">' + (grande ? "" : '<h3>' + esc(p.titulo) + '</h3><p class="enun">' + esc(p.enunciado) + '</p>')
+      + linhas(distribuicao(lista, p), p.curtas, lista.length) + '</div>';
+  }
+
+  function desenhar(){
+    var L = validos(), n = L.length;
+    $("t-n").textContent = n;
+    $("t-n-txt").textContent = n === 1 ? "pessoa respondeu" : "pessoas responderam";
+
+    /* níveis */
+    var cont = [0,0,0,0];
+    L.forEach(function(r){ cont[r.c.nivel - 1]++; });
+    var max = Math.max.apply(null, cont.concat([1]));
+    $("g-niveis").innerHTML = D.NIVEIS.map(function(x, i){
+      var pct = n ? cont[i] / n : 0;
+      return '<div class="nv" role="listitem" title="' + esc(x.nome) + ': ' + cont[i] + ' (' + fmtPct(pct) + ')">'
+        + '<span class="val">' + cont[i] + '</span><span class="pct">' + fmtPct(pct) + '</span>'
+        + '<div class="trilho" aria-hidden="true"><div class="col" style="height:' + (cont[i] / max * 100) + '%"></div></div>'
+        + '<span class="k">Nível ' + x.nivel + '</span><span class="nome">' + esc(x.nome) + '</span></div>';
+    }).join("");
+
+    /* percepção × prática: quem se declara 3 ou 4 e não sustenta na prática */
+    var altos = L.filter(function(r){ return r.c.nivelDeclarado >= 3; });
+    var rebaixados = altos.filter(function(r){ return r.c.rebaixado; });
+    $("g-lacuna").hidden = !altos.length;
+    if (altos.length) {
+      $("lac-n").textContent = rebaixados.length + " de " + altos.length;
+      $("lac-txt").innerHTML = rebaixados.length
+        ? "<strong>se descrevem como Autônomo ou Construtor, mas ainda não sustentam isso na prática.</strong> "
+          + "Em pelo menos uma das duas perguntas que seguram o nível — como pedem ou como conferem a resposta — "
+          + "ficaram no básico. Por isso aparecem como Praticante."
+        : "<strong>se descrevem como Autônomo ou Construtor, e todos sustentam isso na prática</strong> — "
+          + "como pedem e como conferem a resposta.";
+    }
+
+    $("g-degrau").innerHTML = blocoPergunta(L, "D1", true);
+    $("g-pratica").innerHTML = ["T1","T2","T5","T7"].map(function(id){ return blocoPergunta(L, id); }).join("");
+    $("g-uso").innerHTML = ["P1","P2","P3","P9","P13"].map(function(id){ return blocoPergunta(L, id); }).join("");
+    desenharLista();
+  }
+
+  function hora(ts){
+    if (!ts) return "";
+    var d = new Date(ts); if (isNaN(d)) return "";
+    return d.toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" });
+  }
+
+  function desenharLista(){
+    var L = validos();
+    if (!L.length) {
+      $("g-lista").innerHTML = '<div class="vazio">Ninguém respondeu ainda. Projete o QR do slide ou passe o endereço: '
+        + '<b>alunbusiness.md/caldeira/diagnostico</b>.</div>';
+      return;
+    }
+    /* Projetada, uma linha por pessoa em ordem de chegada entrega quem
+       acabou de responder — e o nível dela. Fechada, mostra só a conta. */
+    if (!mostrarNomes) {
+      $("g-lista").innerHTML = '<div class="vazio">' + L.length + (L.length === 1 ? ' resposta' : ' respostas')
+        + ' na base. A lista com nomes abre em "Mostrar nomes", fora da projeção.</div>';
+      return;
+    }
+    var html = '<table><thead><tr><th>Hora</th><th>Nome</th><th>E-mail</th><th>Contato</th>'
+      + '<th>Nível</th><th>Se descreveu como</th><th><span class="vh">Ações</span></th></tr></thead><tbody>';
+    L.forEach(function(r){
+      var c = r.c;
+      html += '<tr><td>' + hora(r.ts) + '</td>'
+        + '<td class="nome">' + esc(r.nome) + '</td>'
+        + '<td>' + esc(r.email) + '</td><td>' + (r.optin ? "aceita contato" : "—") + '</td>'
+        + '<td>' + c.nivel + ' · ' + esc(c.perfil.nome) + '</td>'
+        + '<td>' + (c.rebaixado ? esc(c.declarado.nome) + ' <span class="seta">→ prática de ' + esc(c.perfil.nome) + '</span>' : '—') + '</td>'
+        + '<td><button type="button" class="del" data-id="' + esc(r.id) + '" data-nome="' + esc(r.nome) + '">excluir</button></td></tr>';
+    });
+    $("g-lista").innerHTML = html + '</tbody></table>';
+  }
+
+  $("g-lista").addEventListener("click", function(ev){
+    var b = ev.target.closest && ev.target.closest(".del"); if (!b) return;
+    if (!confirm("Excluir o registro de " + b.dataset.nome + "? Não dá para desfazer.")) return;
+    b.disabled = true;
+    B.excluir(b.dataset.id).then(function(r){
+      if (!r.ok) { alert("Não deu para excluir (" + r.erro + ")."); b.disabled = false; }
+      else if (modo === "local") { registros = registros.filter(function(x){ return x.id !== b.dataset.id; }); desenhar(); }
+    });
+  });
+
+  /* ── exportação ────────────────────────────────────────────── */
+  /* CSV com ";" e BOM: abre direto no Excel em português com acento certo.
+     Sai com nome e e-mail — é dado pessoal, trate o arquivo como tal. */
+  function exportar(){
+    var L = validos();
+    var cab = ["respondido_em","nome","email","aceita_contato","nivel","nivel_nome","se_descreveu_como","pratica_abaixo_do_declarado"]
+      .concat(D.perguntas.map(function(p){ return p.id + " " + p.titulo; }));
+    /* nome e e-mail vêm de formulário aberto: célula que começa com = + - @
+       vira fórmula no Excel. O apóstrofo na frente desarma. */
+    var cel = function(v){
+      v = String(v == null ? "" : v);
+      if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+      return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+    };
+    var linhasCsv = [cab.map(cel).join(";")];
+    L.forEach(function(r){
+      var c = r.c;
+      linhasCsv.push([r.ts, r.nome, r.email, r.optin ? "sim" : "não", c.nivel, c.perfil.nome, c.declarado.nome,
+        c.rebaixado ? "sim" : "não"].concat(D.perguntas.map(function(p){
+          var v = r.respostas[p.id]; return v + " · " + p.curtas[v - p.min];
+        })).map(cel).join(";"));
+    });
+    var blob = new Blob(["﻿" + linhasCsv.join("\r\n")], { type:"text/csv;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "caldeira-diagnostico-" + new Date().toISOString().slice(0,16).replace(/[:T]/g, "-") + ".csv";
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+})();
+</script>
+</body>
+</html>
