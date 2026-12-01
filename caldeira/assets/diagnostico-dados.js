@@ -1,17 +1,22 @@
 /* AI Day Caldeira · Diagnóstico de prontidão em IA — instrumento e regra.
 
    Recorte do assessment do /bbts/ (v6): só o indivíduo, nada sobre a
-   empresa, e no máximo dez perguntas. Nove vêm de lá com o texto
-   idêntico — inclusive as quatro que decidem o nível — para que os
-   quatro níveis signifiquem aqui exatamente o que significam lá. A
-   décima (D1, o degrau) é nova: liga o diagnóstico à primeira ideia do
-   workshop, perguntar → colaborar → delegar → orquestrar.
+   empresa, e no máximo dez perguntas. Nove vêm de lá. A décima (D1, o
+   degrau) é nova: liga o diagnóstico à primeira ideia do workshop,
+   perguntar → colaborar → delegar → orquestrar.
 
-   A regra do nível é a do /bbts/ (bbts/assets/assessment-data.js,
-   calcular): o degrau declarado é o MENOR entre P2 (para que usa) e P3
-   (autonomia), e o degrau 3 em diante só vale com lastro na prática —
-   T1 (como formula o pedido) e T2 (como confere a resposta) a partir
-   de 2. Mudou lá, muda aqui: as duas leituras precisam bater.
+   v2 (01/12/2026), DE PROPÓSITO MAIS EXIGENTE QUE O /bbts/: no teste com
+   o público do workshop, muita gente saiu Autônomo ou Construtor. Dois
+   ajustes leves, sem mudar ids nem escalas:
+   - P2 e P3, as duas perguntas que decidem o nível, descrevem os
+     degraus 3 e 4 por comportamento que dá para apontar ("colegas usam
+     no dia a dia", "colegas me procuram"), e o degrau 2 deixou de soar
+     como demérito, para quem está nele escolher sem constrangimento;
+   - a porta da prática ficou graduada: Autônomo pede T1 e T2 a partir
+     de 2 (como no /bbts/); Construtor pede os dois a partir de 3 —
+     pedir com formato e critério, conferir dados e vieses.
+   Os quatro níveis têm os mesmos nomes do /bbts/, mas aqui a régua é
+   mais alta: não compare as duas distribuições como se fossem uma.
 
    As regras do Firestore (firestore.rules, bloco caldeira_diagnosticos)
    validam ids e faixas destas perguntas. Acrescentar, tirar ou mudar a
@@ -19,7 +24,7 @@
    passa a ser recusada. */
 window.CALD_DIAG = (function(){
 
-  var VERSAO = "caldeira-v1";
+  var VERSAO = "caldeira-v2";
 
   var blocos = [
     { id:"uso",     nome:"Como você usa",    desc:"O hábito: o que você já faz com IA hoje." },
@@ -47,13 +52,19 @@ window.CALD_DIAG = (function(){
 
     { id:"P2", bloco:"uso", min:1, titulo:"Para que usa", nivel:true,
       enunciado:"Para que você usa IA no trabalho hoje? Marque a situação mais avançada.",
-      opcoes:["Não uso IA no trabalho","Uso para tirar dúvidas e pesquisar","Uso para fazer meu trabalho: escrever, resumir, analisar","Criei algo com IA que outras pessoas também usam"],
-      curtas:["Não usa","Dúvidas e pesquisa","Faz o trabalho","Criou algo usado"] },
+      opcoes:["Não uso IA no trabalho",
+              "Uso para tirar dúvidas, pesquisar e pedir ideias",
+              "Faço partes das minhas entregas com IA, toda semana: escrever, resumir, analisar",
+              "Criei com IA algo que colegas usam no dia a dia deles, como um assistente, um modelo ou uma automação"],
+      curtas:["Não usa","Dúvidas e ideias","Parte das entregas","Criou algo que o time usa"] },
 
     { id:"P3", bloco:"uso", min:1, titulo:"Autonomia", nivel:true,
       enunciado:"Quando você usa IA, consegue se virar sozinho?",
-      opcoes:["Não sei usar essas ferramentas","Consigo usar seguindo um exemplo pronto","Consigo usar sozinho e percebo quando a resposta não está boa","Consigo ensinar outras pessoas e corrigir o que não funciona"],
-      curtas:["Não sabe usar","Segue exemplo","Sozinho e crítico","Ensina e corrige"] },
+      opcoes:["Não sei usar essas ferramentas",
+              "Me viro bem no que já conheço; numa tarefa nova, preciso de um exemplo ou de ajuda",
+              "Resolvo sozinho também tarefas novas e sei apontar onde a resposta erra",
+              "Colegas me procuram para destravar o uso de IA, e eu corrijo o que não funciona"],
+      curtas:["Não sabe usar","Precisa de exemplo","Sozinho, até no novo","Referência do time"] },
 
     { id:"T1", bloco:"pratica", min:0, titulo:"Como você pede", nivel:true,
       enunciado:"Como você prepara uma solicitação para uma IA realizar uma tarefa do seu trabalho?",
@@ -113,20 +124,23 @@ window.CALD_DIAG = (function(){
       curso:"Comece pelo Ato I do curso: entender o que um agente faz antes de construir o seu." },
     { nivel:2, id:"praticante", nome:"Praticante",
       desc:"Usa no próprio trabalho, mas depende de exemplo pronto ou de alguém para destravar.",
-      proximo:"Se virar sozinho: dar objetivo e contexto no pedido e perceber quando a resposta não serve.",
+      proximo:"Resolver sozinho também o que é novo: dar objetivo e contexto no pedido, conferir em fonte confiável e apontar onde a resposta erra.",
       curso:"Os Atos I e II do curso são o seu trecho: entender o poder dos agentes e construir o primeiro." },
     { nivel:3, id:"autonomo", nome:"Autônomo",
       desc:"Resolve sozinho e reconhece quando a resposta não serve — é o que separa usar de depender.",
-      proximo:"Fazer o que você faz com IA servir a outras pessoas: algo que o time usa, ou ensinar quem está começando.",
+      proximo:"Fazer o que você faz com IA servir a outras pessoas, algo que o time use no dia a dia, e subir o rigor: pedir com formato e critério, conferir dados e vieses.",
       curso:"Vá direto aos Atos II e III: construir o seu agente e conectá-lo ao mundo real." },
     { nivel:4, id:"construtor", nome:"Construtor",
-      desc:"O que faz com IA serve a outras pessoas: criou algo que o time usa, ou ensina e corrige.",
+      desc:"O que faz com IA serve a outras pessoas: criou algo que o time usa e é quem os colegas procuram para destravar.",
       proximo:"Orquestrar, o quarto degrau do workshop: delegar a agentes com permissões, critério de pronto e você na posição certa do loop.",
       curso:"O Ato III e as missões complementares do Ato IV são o seu terreno." }
   ];
 
-  /* lastro mínimo em T1 e T2 para alguém sustentar o degrau de autonomia (= /bbts/) */
-  var PORTA_TECNICA = 2;
+  /* Porta da prática: o mínimo em T1 (como pede) e T2 (como confere)
+     para o nível declarado valer. Autônomo = /bbts/; Construtor é mais
+     alto aqui (v2). PORTA_TECNICA fica exportado como a porta do 3. */
+  var PORTA = { 3:2, 4:3 };
+  var PORTA_TECNICA = PORTA[3];
 
   var HORAS_FAIXA = {
     1:{ rotulo:"Sem ganho percebido", min:0, max:0 },
@@ -150,8 +164,10 @@ window.CALD_DIAG = (function(){
     var v = function(id){ return Number(r[id]) || 0; };
     var eloDeclarado = Math.min(v("P2") || 1, v("P3") || 1);
     var lastro = Math.min(v("T1"), v("T2"));
-    var rebaixado = eloDeclarado >= 3 && lastro < PORTA_TECNICA;
-    var elo = rebaixado ? 2 : eloDeclarado;
+    /* desce até o nível cuja porta a prática sustenta (o 2 não tem porta) */
+    var elo = eloDeclarado;
+    while (elo >= 3 && lastro < PORTA[elo]) elo--;
+    var rebaixado = elo < eloDeclarado;
     var aCaminho = !rebaixado && Math.max(v("P2"), v("P3")) > elo;
     return {
       nivel: elo,
@@ -166,6 +182,6 @@ window.CALD_DIAG = (function(){
   }
 
   return { versao:VERSAO, fonte:"caldeira-2026", blocos:blocos, perguntas:perguntas,
-           NIVEIS:NIVEIS, PORTA_TECNICA:PORTA_TECNICA, HORAS_FAIXA:HORAS_FAIXA,
+           NIVEIS:NIVEIS, PORTA:PORTA, PORTA_TECNICA:PORTA_TECNICA, HORAS_FAIXA:HORAS_FAIXA,
            porId:porId, completo:completo, calcular:calcular };
 })();

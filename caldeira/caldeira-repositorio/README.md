@@ -53,17 +53,26 @@ Duas saídas, que se somam:
 ## Como funciona
 
 - **Dez perguntas, só sobre o indivíduo.** Nove vêm do assessment da
-  BBTS com o mesmo texto. A décima, o degrau, liga o diagnóstico à
-  primeira ideia do workshop. Instrumento e regra ficam em
+  BBTS. A décima, o degrau, liga o diagnóstico à primeira ideia do
+  workshop. Instrumento e regra ficam em
   `caldeira/assets/diagnostico-dados.js`.
-- **Os quatro níveis são os da BBTS** (Iniciante, Praticante, Autônomo,
-  Construtor), com a mesma regra:
+- **Os quatro níveis têm os nomes da BBTS** (Iniciante, Praticante,
+  Autônomo, Construtor), com uma régua mais alta desde a v2:
   - o nível declarado é o menor entre "para que usa" (P2) e
-    "autonomia" (P3);
-  - do Autônomo para cima, ele só vale se a pessoa também souber pedir
-    (T1) e conferir (T2) com pelo menos 2.
-  Quem não sustenta na prática aparece como Praticante, e o painel conta
-  essa diferença entre percepção e prática.
+    "autonomia" (P3), que descrevem os degraus 3 e 4 por comportamento
+    observável ("colegas usam no dia a dia", "colegas me procuram");
+  - o Autônomo só vale se a pessoa também souber pedir (T1) e conferir
+    (T2) com pelo menos 2, como na BBTS;
+  - o Construtor pede os dois com pelo menos 3: pedido com formato e
+    critério, conferência de dados e vieses.
+  Quem não sustenta na prática desce até o nível que sustenta, e o
+  painel conta essa diferença entre percepção e prática.
+- **v1 → v2 (01/12/2026).** No teste, muita gente saiu Autônomo ou
+  Construtor, e a v2 apertou a régua de leve, sem mudar ids nem escalas
+  (as regras do Firestore continuam as mesmas). O painel recalcula o
+  nível a partir das respostas, então registros da v1 aparecem pela
+  regra nova, mas com respostas dadas ao texto antigo: exclua os testes
+  antes do workshop.
 - **O e-mail identifica a pessoa.** O documento é o hash do e-mail, então
   quem refaz o diagnóstico atualiza o próprio registro.
 - **Na tela vai só o agregado.** O painel abre com os nomes ocultos; o

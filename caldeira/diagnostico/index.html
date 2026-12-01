@@ -517,10 +517,12 @@ layout: none
       var prox = D.NIVEIS[n].nome;
       aviso = "<b>Você já tem um pé no nível " + (n+1) + ".</b> Em uma das duas perguntas que definem o nível, "
         + "a sua resposta já é de " + esc(prox) + "; a outra ainda segura você no " + esc(perfil.nome) + ".";
-      /* do Praticante para o Autônomo também vale a porta da prática */
-      if (n === 2 && c.lastro < D.PORTA_TECNICA)
-        aviso += " E, para o " + esc(prox) + " valer, falta também a prática: pedir com objetivo e contexto e "
-          + "conferir a resposta em fonte confiável.";
+      /* subir para o Autônomo ou para o Construtor também passa pela porta da prática */
+      var porta = D.PORTA[n + 1];
+      if (porta && c.lastro < porta)
+        aviso += " E, para o " + esc(prox) + " valer, falta também a prática: " + (n === 2
+          ? "pedir com objetivo e contexto e conferir a resposta em fonte confiável."
+          : "pedir com formato e critério e conferir dados e vieses na resposta.");
     }
     $("r-aviso").innerHTML = aviso; $("r-aviso").hidden = !aviso;
     $("r-proximo").textContent = perfil.proximo;
