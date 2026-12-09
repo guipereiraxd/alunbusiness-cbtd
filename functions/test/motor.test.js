@@ -202,7 +202,7 @@ describe("conteúdo versionado", () => {
       "Aprendizado Ágil",
     ]);
     assert.equal(FUNDAMENTOS.length, 5);
-    assert.equal(AVISO_PRIVACIDADE.versao, "aviso-v5");
+    assert.equal(AVISO_PRIVACIDADE.versao, "aviso-v6");
     assert.match(AVISO_PRIVACIDADE.curto, /única pessoa/);
     assert.ok(Object.isFrozen(V2.perguntas[0].opcoes[0]));
   });

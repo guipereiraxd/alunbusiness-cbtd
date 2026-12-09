@@ -51,9 +51,9 @@ function hashesDaCsp(html) {
   return [...meta[1].matchAll(/'sha256-([A-Za-z0-9+/=]+)'/g)].map((x) => x[1]);
 }
 
-test("aviso: versão v5 igual no servidor, na página de privacidade e no fallback do cadastro", () => {
+test("aviso: versão v6 igual no servidor, na página de privacidade e no fallback do cadastro", () => {
   const v = AVISO_PRIVACIDADE.versao;
-  assert.equal(v, "aviso-v5");
+  assert.equal(v, "aviso-v6");
   assert.ok(PRIVACIDADE.includes(`Versão ${v}, dezembro de 2026.`), "subtítulo");
   assert.ok(PRIVACIDADE.includes(`Aviso de privacidade · versão ${v}`), "rodapé");
   const padrao = DIAGNOSTICO.match(/var AVISO_PADRAO = \{ versao: "([^"]+)", curto: "([^"]+)" \};/);
@@ -61,7 +61,7 @@ test("aviso: versão v5 igual no servidor, na página de privacidade e no fallba
   assert.equal(padrao[1], v);
   assert.equal(padrao[2], AVISO_PRIVACIDADE.curto);
   for (const [nome, html] of [["privacidade", PRIVACIDADE], ["diagnostico", DIAGNOSTICO]]) {
-    assert.doesNotMatch(html, /aviso-v[1234]\b/, nome);
+    assert.doesNotMatch(html, /aviso-v[12345]\b/, nome);
   }
 });
 
@@ -87,7 +87,7 @@ test("aviso: sem promessa de número mínimo por escola; diz que uma escola pode
   assert.match(textoDe(ENTRADA), /podem refletir as percepções de uma única pessoa/);
 });
 
-test("aviso v5: sem pendência institucional e com os dados oficiais do Grupo Alun", () => {
+test("aviso: sem pendência institucional e com os dados oficiais do Grupo Alun", () => {
   // A v5 tirou os seis "[a confirmar…]" e a faixa "em validação". Os dados
   // do controlador e o canal vêm da Política de Privacidade do Grupo Alun
   // (v1.0, 24/03/2026); a base legal é decisão deste projeto.
@@ -105,6 +105,28 @@ test("aviso v5: sem pendência institucional e com os dados oficiais do Grupo Al
   // A política geral do grupo é complementar e não amplia este aviso.
   assert.match(texto, /se houver diferença entre os dois, prevalece este aviso/);
   assert.ok(PRIVACIDADE.includes('href="https://www.fiap.com.br/politica-de-privacidade/"'));
+});
+
+test("aviso v6: não promete mais do que o sistema faz", () => {
+  // Correções da revisão da v5. Cada uma amarra o texto a um fato do código
+  // ou da infraestrutura; se o fato mudar, mude o texto e suba a versão.
+  const texto = textoDe(PRIVACIDADE);
+  // retencao.js só tira o vínculo das submissões: elas ficam, sem prazo.
+  assert.match(texto, /Respostas individuais, já sem nome, e-mail nem vínculo com você \(escola, respostas e data de envio\)/);
+  assert.match(texto, /sem prazo definido, para comparação entre edições/);
+  // A rotina só apaga o Firestore: provedor de e-mail e logs ficam de fora,
+  // e "no Brasil" vale só para o banco.
+  assert.doesNotMatch(texto, /os dados guardados ficam no Brasil/);
+  assert.match(texto, /o banco de dados desta atividade fica no Brasil/);
+  assert.match(texto, /Os prazos abaixo valem para o banco de dados desta atividade/);
+  assert.match(texto, /Cópias guardadas pelo provedor de e-mail e registros técnicos de acesso seguem a política desses fornecedores e não são apagados por esta rotina/);
+  // As páginas são servidas pelo GitHub Pages.
+  assert.match(texto, /Hospedagem das páginas: GitHub Pages/);
+  // As cópias em `mail` (envios.js) levam nome, e-mail e anexo em claro.
+  assert.doesNotMatch(texto, /(^|\. )Nome e e-mail são guardados cifrados/);
+  assert.match(texto, /A exceção são as cópias das comunicações enviadas por e-mail \(seção 08\)/);
+  // A política geral do grupo não amplia finalidades nem compartilhamento.
+  assert.match(texto, /que não amplia as finalidades da seção 03 nem o uso compartilhado descrito na seção 06/);
 });
 
 test("CSP: o hash do script inline de /caixa/ e /caixa/diagnostico/ confere", () => {

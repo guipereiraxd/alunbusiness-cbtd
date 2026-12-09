@@ -668,7 +668,8 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
 - **Remetente institucional**: domínio com SPF, DKIM e DMARC configurados,
   remetente autorizado, cota diária compatível com o público (ver Operação)
   e envio de teste aprovado antes do go-live.
-- **Aviso LGPD (`aviso-v5`, 09/12/2026)**: sem trechos "a confirmar". O
+- **Aviso LGPD (`aviso-v6`, 09/12/2026)**: sem trechos "a confirmar" desde
+  a `aviso-v5`. O
   controlador (AOVS Sistemas de Informática S.A., do Grupo Alun, com CNPJ e
   sede) e o canal do titular e do encarregado (`privacidade@alura.com.br`)
   vêm da Política de Privacidade do Grupo Alun, v1.0 de 24/03/2026, que é o
@@ -680,18 +681,32 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   - a base legal (legítimo interesse, art. 7º, IX). A ciência do cadastro
     continua não sendo consentimento;
   - a cláusula de que, no que divergirem, este aviso prevalece sobre a
-    política geral. A política geral prevê marketing com consentimento e
-    compartilhamento com parceiros, e este aviso promete menos (seção 03);
+    política geral, que também não amplia as finalidades nem o uso
+    compartilhado. A política geral prevê marketing com consentimento e
+    compartilhamento com parceiros para publicidade, e este aviso promete
+    menos (seção 03);
   - a linha sobre o papel da Caixa, que acompanha os resultados como diz a
     seção 04.
 
-  Se a área jurídica do grupo ou a Caixa pedirem outra redação, mude a
-  página e suba para `aviso-v6`. A região do banco foi conferida nos
-  metadados do Firestore em 09/12/2026: `(default)` em
+  A `aviso-v6` corrigiu, logo depois da publicação da v5, o que uma
+  revisão independente achou de promessa maior que o sistema: as respostas
+  individuais sem vínculo ficam sem prazo (a retenção só tira o
+  `participanteId`); as cópias no provedor de e-mail e os registros
+  técnicos de acesso ficam fora da rotina e podem estar fora do país
+  ("no Brasil" vale só para o banco); o GitHub Pages hospeda as páginas; e
+  as cópias em `mail` guardam nome, e-mail e anexo em texto aberto até
+  serem apagadas. O teste "aviso v6" em
+  `functions/test/privacidade-paginas.test.js` amarra cada frase a esses
+  fatos. Se a área jurídica do grupo ou a Caixa pedirem outra redação, ou
+  se um desses fatos mudar (por exemplo, uma regra que apague os enviados
+  da conta SMTP), mude a página e suba para `aviso-v7`. A região do banco
+  foi conferida nos metadados do Firestore em 09/12/2026: `(default)` em
   `southamerica-east1`. O prazo de 90 dias para dados pessoais é aplicado
   pela manutenção diária (ver Operação); quem mudar `retencaoPiiDias` muda
-  o aviso junto. Backups e cópias em fornecedores (SMTP) ficam fora da
-  rotina e precisam de política própria. A regra de publicação vale para
+  o aviso junto. Cópias em fornecedores (SMTP) continuam fora da rotina e
+  precisam de política própria; o aviso diz isso ao titular. Backups do
+  banco, se forem criados, também ficam fora da rotina e exigem rever o
+  aviso. A regra de publicação vale para
   as próximas versões: nunca com sessão aberta, primeiro o site e logo
   depois as funções. Com sessão aberta, o cadastro recusa a versão antiga
   do aviso, e quem estiver com a página aberta precisa recarregar. Na v5 a

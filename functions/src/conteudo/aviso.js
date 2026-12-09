@@ -5,7 +5,7 @@
 // + aviso completo (/caixa/privacidade/, que mostra a mesma versão no
 // subtítulo e no rodapé).
 // Se qualquer um dos dois textos mudar, suba a versão (a próxima é
-// "aviso-v6") nos três lugares — aqui, na página do aviso e no AVISO_PADRAO
+// "aviso-v7") nos três lugares — aqui, na página do aviso e no AVISO_PADRAO
 // de /caixa/diagnostico/ (recalcule o hash da CSP) — para saber exatamente
 // qual texto cada pessoa viu.
 //
@@ -40,13 +40,24 @@
 // que o controlador agora é o Grupo Alun), a transferência internacional,
 // a retenção sem "prazos propostos", a oposição (art. 18, § 2º) e a
 // petição à ANPD. O aviso curto não mudou.
+// aviso-v6 (09/12/2026): correções de uma revisão independente feita logo
+// depois da publicação da v5, para o aviso não prometer mais do que o
+// sistema faz. Entraram: as respostas individuais sem vínculo, que a
+// retenção mantém sem prazo (antes só se falava em agregados); as cópias
+// guardadas pelo provedor de e-mail e os registros técnicos de acesso, fora
+// da rotina de exclusão e possivelmente fora do país (a frase "os dados
+// guardados ficam no Brasil" passou a valer só para o banco da atividade);
+// o GitHub Pages como hospedagem das páginas; a exceção das cópias em
+// `mail`, em texto aberto, na seção 07; e, na remissão à política do grupo,
+// que ela não amplia as finalidades nem o uso compartilhado. O aviso curto
+// não mudou.
 //
 // Este texto vai para a página pública: ele explica as finalidades
 // (inclusive comunicações e materiais relacionados à atividade) sem
 // antecipar nada além disso.
 
 const AVISO_PRIVACIDADE = Object.freeze({
-  versao: "aviso-v5",
+  versao: "aviso-v6",
   curto:
     "Seus dados serão utilizados para registrar sua participação, consolidar percepções sobre educação corporativa e viabilizar comunicações e materiais relacionados à atividade. Os resultados apresentados serão agregados por escola; em escolas com poucas respostas, podem refletir as percepções de uma única pessoa. Consulte o aviso de privacidade.",
 });
