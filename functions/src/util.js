@@ -26,7 +26,12 @@ function fs() {
 function db() {
   if (_db) return _db;
   const { getApps, initializeApp } = require("firebase-admin/app");
-  if (!getApps().length) initializeApp();
+  // Confere o app PADRÃO, não "algum app": para validar o login das
+  // chamadas autenticadas (admin, telão), o firebase-functions cria um app
+  // nomeado ("__FIREBASE_FUNCTIONS_SDK__") quando o padrão ainda não existe,
+  // e getFirestore() sem argumento exige o padrão. No emulador esse app
+  // nomeado não aparece (ver test/app-padrao.test.js).
+  if (!getApps().some((a) => a.name === "[DEFAULT]")) initializeApp();
   _db = fs().getFirestore();
   return _db;
 }
