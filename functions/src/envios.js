@@ -13,7 +13,8 @@
  *   scheduled|retry_wait → processing → generated → sending → accepted
  *   sending → bounced (erro permanente) | retry_wait (transitório) | failed
  *          | unknown_delivery (30 min sem retorno: para e espera decisão humana)
- *   qualquer pendente → cancelled (admin/suporte ou titular excluído)
+ *   qualquer pendente → cancelled (admin/suporte, titular excluído ou
+ *          demonstração com o certificado pendente)
  *   failed|bounced|unknown_delivery|accepted → scheduled (reenvio manual)
  * `delivered` só existiria com webhook do provedor; com SMTP pela extensão o
  * fim do caminho feliz é `accepted` (aceito pelo servidor SMTP ≠ entregue).
@@ -31,6 +32,7 @@ const cripto = require("./cripto");
 // Saudação: a mesma regra testada em pdf/email.js ("MARIA" → "Maria"). O
 // módulo não tem dependências, então não carrega pdf-lib.
 const { primeiroNome } = require("./pdf/email");
+const { pendenciasEnvioDemo, NOTA_DEMO_PENDENTE } = require("./prontidao");
 
 const ESTADOS = [
   "scheduled",
@@ -310,7 +312,22 @@ function marcaPendenteEmSessaoReal(sessao) {
 const MSG_MARCA_PENDENTE =
   "Arquivo oficial da marca Caixa ausente no deploy (functions/assets/marca/caixa-oficial.png): o certificado de sessão real não sai com o marcador.";
 
-/** Gera PDF + mensagem para uma pessoa. Reutilizado pelo envio de teste. */
+/**
+ * Nota do cancelamento de um envio de demonstração com o certificado
+ * pendente, ou null se nada falta (ou se a sessão é real). Sem dado pessoal:
+ * só os nomes dos itens que faltam.
+ */
+function notaDemoPendente(sessao) {
+  const faltam = pendenciasEnvioDemo(sessao, marcaCaixaDisponivel());
+  return faltam.length ? `${NOTA_DEMO_PENDENTE} (falta: ${faltam.join(", ")})` : null;
+}
+
+/**
+ * Gera PDF + mensagem para uma pessoa. Reutilizado pelo envio de teste, que
+ * por isso não passa pela trava da demonstração: é o envio de teste que
+ * cumpre o item "Certificado configurado e testado". A trava fica no worker
+ * (processarReivindicado).
+ */
 async function prepararMensagem({ sessao, nome, email, codigo, deps }) {
   if (marcaPendenteEmSessaoReal(sessao)) throw new Error(MSG_MARCA_PENDENTE);
   const d = deps || depsPadrao();
@@ -386,7 +403,12 @@ async function falharProcessamento(ref, leaseId, mensagem, agoraMs) {
   });
 }
 
-async function cancelarPorAusencia(ref, leaseId, agoraMs, nota) {
+/**
+ * Cancela um envio reivindicado por este worker (lease dele, ainda pendente)
+ * antes de existir doc de `mail`: sessão ou titular ausente, ou certificado
+ * de demonstração com pendência.
+ */
+async function cancelarReivindicado(ref, leaseId, agoraMs, nota) {
   return db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) return;
@@ -406,6 +428,7 @@ async function processarReivindicado(envio, agoraMs, deps, cacheSessoes) {
   const ref = banco.collection(COL.envios).doc(envio.id);
   try {
     let sessao = cacheSessoes.get(envio.sessaoId);
+    const doCache = !!sessao;
     if (!sessao) {
       sessao = await lerSessao(envio.sessaoId);
       cacheSessoes.set(envio.sessaoId, sessao);
@@ -413,12 +436,34 @@ async function processarReivindicado(envio, agoraMs, deps, cacheSessoes) {
     // Sessão em exclusão (sessoes.excluir) conta como inexistente: o envio
     // não sai e a cascata da exclusão apaga o item em seguida.
     if (!sessao || sessao.status === "excluindo") {
-      return cancelarPorAusencia(ref, envio.leaseId, agoraMs, sessao ? "sessão em exclusão" : "sessão inexistente");
+      return cancelarReivindicado(ref, envio.leaseId, agoraMs, sessao ? "sessão em exclusão" : "sessão inexistente");
     }
+    // Demonstração (decisão de 09/12/2026): a sessão abre e a A15 aceita
+    // salvar com o certificado pendente, e o worker gera o PDF com a
+    // configuração do momento do envio. Se, desde a conclusão, a sessão
+    // passou a ter pendência (teste zerado, marca desaprovada, assunto
+    // apagado), o envio é cancelado aqui, antes de decifrar o contato e de
+    // gerar o PDF. Sessão real não passa por isto: lá a A15 já recusa.
+    let pendenteDemo = notaDemoPendente(sessao);
+    if (pendenteDemo && doCache) {
+      // O cancelamento é definitivo (cancelled não é reenviável), e o cache
+      // é da rodada inteira: o admin pode ter cumprido o item (refeito o
+      // envio de teste) depois que outro envio desta sessão o preencheu. Só
+      // cancela se a pendência continuar numa leitura fresca. O sentido
+      // contrário (cache sem pendência, banco com) a transação do e-mail
+      // pega, porque relê a sessão.
+      sessao = await lerSessao(envio.sessaoId);
+      cacheSessoes.set(envio.sessaoId, sessao);
+      if (!sessao || sessao.status === "excluindo") {
+        return cancelarReivindicado(ref, envio.leaseId, agoraMs, sessao ? "sessão em exclusão" : "sessão inexistente");
+      }
+      pendenteDemo = notaDemoPendente(sessao);
+    }
+    if (pendenteDemo) return cancelarReivindicado(ref, envio.leaseId, agoraMs, pendenteDemo);
     const partSnap = envio.participanteId
       ? await banco.collection(COL.sessoes).doc(envio.sessaoId).collection("participantes").doc(envio.participanteId).get()
       : null;
-    if (!partSnap || !partSnap.exists) return cancelarPorAusencia(ref, envio.leaseId, agoraMs, "titular excluído ou ausente");
+    if (!partSnap || !partSnap.exists) return cancelarReivindicado(ref, envio.leaseId, agoraMs, "titular excluído ou ausente");
     const part = partSnap.data();
     const nome = cripto.decifrar(part.nome);
     const email = cripto.decifrar(part.email);
@@ -460,14 +505,21 @@ async function processarReivindicado(envio, agoraMs, deps, cacheSessoes) {
       // rodada pode ser de antes da marcação de exclusão (sessoes.excluir), e
       // um doc de `mail` criado depois dela escaparia da cascata, que já
       // passou pelos e-mails. Sessão apagada ou em exclusão: nada de e-mail.
+      // A mesma releitura pega a demonstração que passou a ter pendência
+      // enquanto o PDF era gerado: o PDF fica só na memória e some.
       const sSnap = await tx.get(banco.collection(COL.sessoes).doc(envio.sessaoId));
       const m = await tx.get(mailRef);
-      if (!sSnap.exists || sSnap.get("status") === "excluindo") {
+      const notaCancela = !sSnap.exists
+        ? "sessão inexistente"
+        : sSnap.get("status") === "excluindo"
+          ? "sessão em exclusão"
+          : notaDemoPendente(sSnap.data());
+      if (notaCancela) {
         tx.update(ref, {
           status: "cancelled",
           leaseAte: null,
           leaseId: null,
-          historico: comHistorico(e.historico, itemHistorico(agoraMs, "generated", "cancelled", sSnap.exists ? "sessão em exclusão" : "sessão inexistente")),
+          historico: comHistorico(e.historico, itemHistorico(agoraMs, "generated", "cancelled", notaCancela)),
         });
         return null;
       }

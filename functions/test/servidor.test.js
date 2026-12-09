@@ -27,6 +27,7 @@ const publico = require("../src/publico");
 const adminMod = require("../src/admin");
 const auditoria = require("../src/auditoria");
 const config = require("../src/config");
+const prontidao = require("../src/prontidao");
 const conteudoQ = require("../src/conteudo/questionario");
 const { AVISO_PRIVACIDADE } = require("../src/conteudo/aviso");
 
@@ -2153,7 +2154,7 @@ test("A15 (servidor): com o envio ligado, retirar a aprovação das marcas ou mu
   );
 });
 
-test("A15 (servidor): caminho feliz — certificado pronto liga o envio em sessão aberta ou encerrada; demo dispensa só o arquivo da marca", async () => {
+test("A15 (servidor): caminho feliz — certificado pronto liga o envio em sessão aberta ou encerrada; demo não exige o arquivo da marca", async () => {
   for (const status of ["aberta", "encerrada"]) {
     await comMemDb({ [SES_A15]: sessaoA15(status, { ativo: false, suspensoMotivo: "Aguardando aprovação da marca" }) }, (banco) =>
       comMarcaNoDeploy(async () => {
@@ -2167,15 +2168,16 @@ test("A15 (servidor): caminho feliz — certificado pronto liga o envio em sess�
     );
   }
 
-  // Demonstração: sem exigir o arquivo oficial (o PDF pode sair com o
-  // marcador), mas com marca aprovada e envio de teste, como no checklist.
+  // Demonstração com o item cumprido, num deploy sem o arquivo oficial (o
+  // PDF pode sair com o marcador): liga e nada falta para o envio sair. Com
+  // pendência, a A15 também não recusa em demonstração (teste próprio abaixo).
   const demo = (cert) => sessaoA15("aberta", { ativo: false, ...cert }, { demo: true });
-  await comMemDb({ [SES_A15]: demo({}) }, async (banco) => {
-    await salvarA15({ certificado: { ativo: true } });
-    assert.equal(banco.ler(SES_A15).certificado.ativo, true);
-  });
-  await comMemDb({ [SES_A15]: demo({ testeEnviadoEm: null }) }, () =>
-    assert.rejects(salvarA15({ certificado: { ativo: true } }), recusaCertificado(["envio de teste"]))
+  await semMarcaNoDeploy(() =>
+    comMemDb({ [SES_A15]: demo({}) }, async (banco) => {
+      await salvarA15({ certificado: { ativo: true } });
+      assert.equal(banco.ler(SES_A15).certificado.ativo, true);
+      assert.deepEqual(prontidao.pendenciasEnvioDemo(banco.ler(SES_A15), config.marcaCaixaDisponivel()), []);
+    })
   );
 
   // Rascunho: quem barra é o checklist de abertura, não o salvar.
@@ -2208,6 +2210,368 @@ test("A15/A04 (servidor): envio de teste feito em outra aba durante o salvar nã
       assert.equal(banco.ler(SES_A15).certificado.ativo, true);
     })
   );
+});
+
+// ---------------------------------------------------------------------------
+// Demonstração sem a trava do certificado (decisão de 09/12/2026: "tira a
+// trava nas sessões de demonstração"). A demonstração abre com o certificado
+// pendente; a trava passa para o envio (conclusão e worker). Sessão real
+// continua com todas as travas.
+// ---------------------------------------------------------------------------
+
+const SID_RASC = "ses_rascunhoaa";
+const SES_RASC = `caixa_sessoes/${SID_RASC}`;
+const ESC_REAL = "esc_aaaa1111";
+const BASE_ABRIR = { [`caixa_escolas/${ESC_REAL}`]: { nome: "Escola Real Um", ativo: true, ficticia: false, ordem: 1 } };
+const ITENS_CERT = ["Certificado configurado e testado", "Assunto do e-mail", "Certificado suspenso com motivo registrado"];
+/** Rascunho que cumpre tudo para abrir, menos o que `cert`/`extra` deixarem pendente. */
+const rascunhoParaAbrir = (demo, cert = {}, extra = {}) => sessaoA15("rascunho", cert, { demo, ...extra });
+const abrirRasc = () => chamarAdmin("sessoes.transicionar", { sessaoId: SID_RASC, transicao: "abrir" });
+
+test("demonstração: abre com o certificado pendente (ligado ou desligado sem motivo); o item segue pendente, marcado como não bloqueante", async () => {
+  const casos = [
+    { nome: "envio ligado sem marca nem teste", cert: { marcaAprovada: false, testeEnviadoEm: null }, item: ITENS_CERT[0], falta: /^Falta: aprovação de uso das marcas, envio de teste · Em demonstração, isso não impede abrir a sessão, mas nenhum certificado sai \(nem para os destinatários de teste\) enquanto este item não estiver cumprido\.$/ },
+    { nome: "envio ligado sem assunto", cert: {}, extra: { email: {} }, item: ITENS_CERT[1], falta: /^Defina o assunto\. · Em demonstração, isso não impede abrir a sessão, mas nenhum certificado sai enquanto faltar o assunto\.$/ },
+    { nome: "envio desligado sem motivo", cert: { ativo: false, marcaAprovada: false, testeEnviadoEm: null }, item: ITENS_CERT[2], falta: /^Informe o motivo da suspensão\. · Em demonstração, a falta do motivo não impede abrir a sessão\./ },
+  ];
+  for (const c of casos) {
+    await comMemDb({ ...BASE_ABRIR, [SES_RASC]: rascunhoParaAbrir(true, c.cert, c.extra) }, (banco) =>
+      comMarcaNoDeploy(async () => {
+        await chamarAdmin("sementes.garantir", {});
+        const ck = await chamarAdmin("sessoes.checklist", { sessaoId: SID_RASC });
+        const pend = ck.filter((i) => !i.ok);
+        assert.deepEqual(pend.map((i) => i.item), [c.item], c.nome);
+        // Pendente continua pendente (o admin mostra o que falta, não um
+        // "cumprido" falso); só deixa de bloquear.
+        assert.deepEqual([pend[0].ok, pend[0].bloqueia], [false, false], c.nome);
+        assert.match(pend[0].detalhe, c.falta, c.nome);
+        assert.ok(ck.filter((i) => !ITENS_CERT.includes(i.item)).every((i) => i.bloqueia === true), "os outros itens seguem bloqueantes");
+
+        const r = await abrirRasc();
+        assert.equal(r.status, "aberta", c.nome);
+        assert.equal(banco.ler(SES_RASC).status, "aberta");
+        const aud = banco.listar("caixa_auditoria").find((a) => a.acao === "sessoes.transicionar");
+        assert.deepEqual(aud.detalhes.pendenciasNaoBloqueantes, [c.item], "a auditoria registra que abriu com pendência");
+      })
+    );
+  }
+
+  // Item cumprido em demonstração: ok, sem a nota, e a abertura não registra pendência.
+  await comMemDb({ ...BASE_ABRIR, [SES_RASC]: rascunhoParaAbrir(true) }, (banco) =>
+    comMarcaNoDeploy(async () => {
+      await chamarAdmin("sementes.garantir", {});
+      const ck = await chamarAdmin("sessoes.checklist", { sessaoId: SID_RASC });
+      const item = ck.find((i) => i.item === ITENS_CERT[0]);
+      assert.deepEqual([item.ok, item.bloqueia, item.detalhe], [true, false, "OK"]);
+      assert.ok(ck.every((i) => i.ok), JSON.stringify(ck.filter((i) => !i.ok)));
+      await abrirRasc();
+      const aud = banco.listar("caixa_auditoria").find((a) => a.acao === "sessoes.transicionar");
+      assert.equal("pendenciasNaoBloqueantes" in aud.detalhes, false);
+    })
+  );
+
+  // Só os itens de certificado e e-mail deixam de bloquear: demonstração sem
+  // escola continua sem abrir.
+  await comMemDb({ ...BASE_ABRIR, [SES_RASC]: rascunhoParaAbrir(true, { marcaAprovada: false }, { escolas: [], escolaIds: [] }) }, (banco) =>
+    comMarcaNoDeploy(async () => {
+      await chamarAdmin("sementes.garantir", {});
+      await assert.rejects(abrirRasc(), (e) => {
+        assert.ok(recusa("checklist")(e));
+        const pend = e.details.checklist.filter((i) => !i.ok).map((i) => [i.item, i.bloqueia]);
+        assert.deepEqual(pend, [["Ao menos uma escola", true], [ITENS_CERT[0], false]]);
+        return true;
+      });
+      assert.equal(banco.ler(SES_RASC).status, "rascunho");
+    })
+  );
+});
+
+test("sessão real: certificado pendente com o envio ligado, ou desligado sem motivo, continua impedindo a abertura", async () => {
+  const casos = [
+    [{ marcaAprovada: false, testeEnviadoEm: null }, {}, ITENS_CERT[0]],
+    [{}, { email: {} }, ITENS_CERT[1]],
+    [{ ativo: false, marcaAprovada: false, testeEnviadoEm: null }, {}, ITENS_CERT[2]],
+  ];
+  for (const [cert, extra, item] of casos) {
+    await comMemDb({ ...BASE_ABRIR, [SES_RASC]: rascunhoParaAbrir(false, cert, extra) }, (banco) =>
+      comMarcaNoDeploy(async () => {
+        await chamarAdmin("sementes.garantir", {});
+        const pend = (await chamarAdmin("sessoes.checklist", { sessaoId: SID_RASC })).filter((i) => !i.ok);
+        assert.deepEqual(pend.map((i) => [i.item, i.bloqueia]), [[item, true]]);
+        assert.doesNotMatch(pend[0].detalhe, /demonstração/);
+        await assert.rejects(abrirRasc(), (e) => {
+          assert.ok(recusa("checklist")(e), `${e.code} ${e.message}`);
+          assert.deepEqual(e.details.checklist.filter((i) => !i.ok).map((i) => i.item), [item]);
+          return true;
+        });
+        assert.equal(banco.ler(SES_RASC).status, "rascunho");
+        assert.equal(banco.listar("caixa_auditoria").filter((a) => a.acao === "sessoes.transicionar").length, 0);
+      })
+    );
+  }
+});
+
+test("A15 em demonstração: não recusa ligar com pendência, retirar a marca nem mudar o conteúdo testado; o envio de teste segue como antes; sessão real continua recusando", async () => {
+  const demoAberta = sessaoA15("aberta", { ativo: false, marcaAprovada: false, testeEnviadoEm: null }, { demo: true });
+  await comMemDb({ [SES_A15]: demoAberta }, (banco) =>
+    comMarcaNoDeploy(async () => {
+      const cert = () => banco.ler(SES_A15).certificado;
+      const faltam = () => prontidao.pendenciasEnvioDemo(banco.ler(SES_A15), config.marcaCaixaDisponivel());
+      await salvarA15({ certificado: { ativo: true } }, { motivo: "testar a demonstração" });
+      assert.equal(cert().ativo, true, "liga com pendência");
+      assert.equal(auditoriasSalvar(banco).at(-1).detalhes.envioCertificado, "ligado");
+      assert.deepEqual(faltam(), ["aprovação de uso das marcas", "envio de teste"]);
+
+      // Com o envio ligado: aprovar a marca e fazer o envio de teste cumpre o item.
+      await salvarA15({ certificado: { marcaAprovada: true } });
+      await chamarAdmin("envios.teste", { sessaoId: "ses_abertaaaaa", nome: "Pessoa Teste", email: "autorizado@example.com" });
+      assert.ok(cert().testeEnviadoEm, "o envio de teste marca testeEnviadoEm, como antes");
+      assert.equal(banco.listar("mail").filter((m) => m.origem === "caixa_teste").length, 1);
+      assert.deepEqual(faltam(), []);
+
+      // Mudar o conteúdo testado com o envio ligado passa e zera o teste (A04).
+      await salvarA15({ certificado: { signatario: "Outra Pessoa" } });
+      assert.deepEqual([cert().signatario, cert().testeEnviadoEm, cert().ativo], ["Outra Pessoa", null, true]);
+      await salvarA15({ email: { assunto: "Outro assunto" } });
+      assert.equal(banco.ler(SES_A15).email.assunto, "Outro assunto");
+      // Retirar a aprovação das marcas com o envio ligado também passa.
+      await salvarA15({ certificado: { marcaAprovada: false } });
+      assert.deepEqual([cert().marcaAprovada, cert().ativo], [false, true]);
+      assert.deepEqual(faltam(), ["aprovação de uso das marcas", "envio de teste"], "a proteção passa a ser o envio");
+    })
+  );
+
+  // Sessão real, nos mesmos casos: recusa como sempre.
+  await comMemDb({ [SES_A15]: sessaoA15("aberta", { ativo: false, marcaAprovada: false, testeEnviadoEm: null }) }, (banco) =>
+    comMarcaNoDeploy(async () => {
+      await assert.rejects(salvarA15({ certificado: { ativo: true } }), recusaCertificado(["aprovação de uso das marcas", "envio de teste"]));
+      assert.equal(banco.ler(SES_A15).certificado.ativo, false);
+    })
+  );
+  await comMemDb({ [SES_A15]: sessaoA15("aberta", {}) }, (banco) =>
+    comMarcaNoDeploy(async () => {
+      await assert.rejects(salvarA15({ certificado: { marcaAprovada: false } }), recusaCertificado(["aprovação de uso das marcas", "envio de teste"]));
+      await assert.rejects(salvarA15({ certificado: { signatario: "Outra Pessoa" } }), recusaCertificado(["envio de teste"]));
+      assert.deepEqual([banco.ler(SES_A15).certificado.marcaAprovada, banco.ler(SES_A15).certificado.signatario], [true, "Guilherme"]);
+    })
+  );
+});
+
+/**
+ * Roda `fn` com um "salvar em outra aba" (`durante`) disparado enquanto o
+ * PDF do envio de teste é gerado: entre a leitura de envios.teste e a
+ * transação que grava testeEnviadoEm.
+ */
+async function comSalvarDuranteOTeste(durante, fn) {
+  const original = envios.prepararMensagem;
+  envios.prepararMensagem = async (args) => {
+    await durante();
+    return original(args);
+  };
+  try {
+    return await fn();
+  } finally {
+    envios.prepararMensagem = original;
+  }
+}
+
+test("envio de teste: não fica registrado se o conteúdo testado mudou enquanto o PDF era gerado (demonstração aberta com o envio ligado e rascunho)", async () => {
+  const testar = (sid) => chamarAdmin("envios.teste", { sessaoId: sid, nome: "Pessoa Teste", email: "autorizado@example.com" });
+  const mailsDeTeste = (banco) => banco.listar("mail").filter((m) => m.origem === "caixa_teste").length;
+
+  // Demonstração aberta, envio ligado, teste zerado: sem a A15, a aba 2 salva
+  // o título C enquanto a aba 1 gera o PDF com o título B.
+  await comMemDb({ [SES_A15]: sessaoA15("aberta", { titulo: "Título B", testeEnviadoEm: null }, { demo: true }) }, (banco) =>
+    comMarcaNoDeploy(async () => {
+      const cert = () => banco.ler(SES_A15).certificado;
+      await comSalvarDuranteOTeste(
+        () => salvarA15({ certificado: { titulo: "Título C" } }),
+        () => assert.rejects(testar("ses_abertaaaaa"), recusa("teste_desatualizado", "aborted"))
+      );
+      assert.deepEqual([cert().titulo, cert().testeEnviadoEm, cert().ativo], ["Título C", null, true], "o teste não vale para o título C");
+      assert.equal(mailsDeTeste(banco), 0, "nem o e-mail de teste (com o título B) sai");
+      assert.deepEqual(prontidao.pendenciasEnvioDemo(banco.ler(SES_A15), config.marcaCaixaDisponivel()), ["envio de teste"]);
+
+      // Mudança em campo que o teste não confere não atrapalha.
+      await comSalvarDuranteOTeste(
+        () => salvarA15({ palestrante: "Outra Pessoa" }),
+        () => testar("ses_abertaaaaa")
+      );
+      assert.ok(cert().testeEnviadoEm);
+      assert.equal(mailsDeTeste(banco), 1);
+      assert.deepEqual(prontidao.pendenciasEnvioDemo(banco.ler(SES_A15), config.marcaCaixaDisponivel()), []);
+    })
+  );
+
+  // Rascunho de sessão real: a mesma brecha (já existia) fica fechada.
+  await comMemDb({ [SES_A15]: sessaoA15("rascunho", { testeEnviadoEm: null }) }, (banco) =>
+    comMarcaNoDeploy(async () => {
+      await comSalvarDuranteOTeste(
+        () => salvarA15({ email: { assunto: "Assunto novo" } }),
+        () => assert.rejects(testar("ses_abertaaaaa"), recusa("teste_desatualizado", "aborted"))
+      );
+      assert.equal(banco.ler(SES_A15).certificado.testeEnviadoEm, null);
+      assert.equal(mailsDeTeste(banco), 0);
+    })
+  );
+});
+
+/**
+ * Conclusão pelo caminho público (rascunho com todas as respostas + envio),
+ * na escola ESC_REAL. Devolve o HMAC do e-mail (id do participante).
+ */
+async function concluirPeloPublico(banco, sessaoId, email) {
+  const rawRequest = { headers: { "x-forwarded-for": "198.51.100.77" } };
+  const r = await publico.rascunhoCriar({
+    data: { sessaoId, nome: "Pessoa Teste", email, escolaId: ESC_REAL, avisoVersao: AVISO_PRIVACIDADE.versao, ciencia: true },
+    rawRequest,
+  });
+  const caminho = `caixa_rascunhos/${cripto.hashToken(r.token)}`;
+  const opcoes = conteudoQ.opcoesPorPergunta(VERSOES_ABERTA.questionario);
+  const selecoes = Object.fromEntries(Object.entries(opcoes).map(([codigo, ids]) => [codigo, ids[0]]));
+  banco._dados.set(caminho, { ...banco._dados.get(caminho), selecoes });
+  const e = await publico.enviar({ data: { token: r.token, chave: `chave-${email}` }, rawRequest });
+  assert.equal(e.concluido, true);
+  return cripto.hmacEmail(email);
+}
+
+test("conclusão em demonstração: só cria envio para destinatário de teste e com o item do certificado cumprido; sessão real como antes", async () => {
+  const sid = "ses_abertaaaaa";
+  const AUTORIZADO = "autorizado@example.com";
+  const teste = { destinatariosHmac: [cripto.hmacEmail(AUTORIZADO)], destinatariosMascarados: ["a•••@example.com"] };
+  const enviosDe = (banco, hmac) => banco.listar("caixa_envios").filter((x) => x.participanteId === hmac);
+  const cenario = async (sessao, fn) =>
+    comMemDb({ [`caixa_sessoes/${sid}`]: sessao }, (banco) => comMarcaNoDeploy(() => fn(banco)));
+
+  // Pendente (sem marca e sem teste): nem o destinatário de teste ganha envio.
+  await cenario(sessaoA15("aberta", { marcaAprovada: false, testeEnviadoEm: null }, { demo: true, teste }), async (banco) => {
+    const h1 = await concluirPeloPublico(banco, sid, AUTORIZADO);
+    const h2 = await concluirPeloPublico(banco, sid, "pessoa.real@example.com");
+    assert.equal(enviosDe(banco, h1).length, 0, "destinatário de teste sem envio enquanto houver pendência");
+    assert.equal(enviosDe(banco, h2).length, 0);
+    assert.equal(banco.listar(`caixa_sessoes/${sid}/submissoes`).length, 2, "a conclusão vale; só o envio não nasce");
+  });
+  // Só o assunto do e-mail faltando também segura.
+  await cenario(sessaoA15("aberta", {}, { demo: true, teste, email: {} }), async (banco) => {
+    assert.equal(enviosDe(banco, await concluirPeloPublico(banco, sid, AUTORIZADO)).length, 0);
+  });
+  // Item cumprido: como hoje, só o destinatário de teste.
+  await cenario(sessaoA15("aberta", {}, { demo: true, teste }), async (banco) => {
+    const h1 = await concluirPeloPublico(banco, sid, AUTORIZADO);
+    const h2 = await concluirPeloPublico(banco, sid, "pessoa.real@example.com");
+    const e1 = enviosDe(banco, h1);
+    assert.equal(e1.length, 1);
+    assert.equal(e1[0].status, "scheduled");
+    assert.equal(enviosDe(banco, h2).length, 0, "quem não é destinatário de teste nunca ganha envio em demonstração");
+  });
+  // Sessão real: a conclusão não confere a prontidão (quem barra é o
+  // checklist e a A15), então segue criando o envio como antes.
+  await cenario(sessaoA15("aberta", { marcaAprovada: false, testeEnviadoEm: null }), async (banco) => {
+    assert.equal(enviosDe(banco, await concluirPeloPublico(banco, sid, "pessoa.real@example.com")).length, 1);
+  });
+});
+
+test("worker: envio de demonstração sai com o item cumprido e é cancelado, sem PDF nem e-mail, quando a sessão passou a ter pendência (relida antes de cancelar pelo cache da rodada)", async () => {
+  const T0 = Date.parse("2026-12-09T15:00:00Z");
+  const D_OK = "ses_demookaaaa";
+  const D_PEND = "ses_demopendaa";
+  const D_MEIO = "ses_demomeioaa";
+  const REAL = "ses_realpendaa";
+  const pessoa = (sid, p) => ({ [`caixa_sessoes/${sid}/participantes/${p}`]: { nome: cripto.cifrar("Pessoa Teste"), email: cripto.cifrar("autorizado@example.com") } });
+  const devido = (sub, sid, p) => ({ [`caixa_envios/${sub}`]: envioBase(sub, sid, p, { filaVence: util.ts(T0 - MIN) }) });
+  await comMemDb(
+    {
+      [`caixa_sessoes/${D_OK}`]: sessaoA15("aberta", { titulo: "Demo ok" }, { demo: true }),
+      ...pessoa(D_OK, "p1"),
+      ...devido("sub_demook01", D_OK, "p1"),
+      // Depois da conclusão, o signatário mudou com o envio ligado: a A15
+      // aceitou (demonstração) e a A04 zerou o teste.
+      [`caixa_sessoes/${D_PEND}`]: sessaoA15("aberta", { titulo: "Demo pendente", testeEnviadoEm: null }, { demo: true }),
+      ...pessoa(D_PEND, "p2"),
+      ...devido("sub_demopend1", D_PEND, "p2"),
+      // A aprovação das marcas sai enquanto o PDF é gerado.
+      [`caixa_sessoes/${D_MEIO}`]: sessaoA15("aberta", { titulo: "Demo meio" }, { demo: true }),
+      ...pessoa(D_MEIO, "p3"),
+      ...devido("sub_demomeio1", D_MEIO, "p3"),
+      // Sessão real com a mesma pendência: segue como antes (quem barra é a A15).
+      [`caixa_sessoes/${REAL}`]: sessaoA15("aberta", { titulo: "Real", testeEnviadoEm: null }),
+      ...pessoa(REAL, "p4"),
+      ...devido("sub_realpend1", REAL, "p4"),
+    },
+    (banco) =>
+      comMarcaNoDeploy(async () => {
+        const pdfs = [];
+        const deps = {
+          ...DEPS_FALSAS,
+          gerarCertificado: async (d) => {
+            pdfs.push(d.titulo);
+            if (d.titulo === "Demo meio") banco._dados.get(`caixa_sessoes/${D_MEIO}`).certificado.marcaAprovada = false;
+            return new Uint8Array([37, 80, 68, 70, 45]);
+          },
+        };
+        const st = await envios.processarFila({ agora: new Date(T0), deps });
+        assert.equal(st.reivindicados, 4);
+        assert.equal(st.enviados, 2);
+        const ler = (id) => banco.ler(`caixa_envios/${id}`);
+        const ultimo = (id) => ler(id).historico.at(-1);
+        const existeMail = (id) => banco.ler(`mail/caixa_${id}_t1`) !== undefined;
+
+        assert.equal(ler("sub_demook01").status, "sending");
+        assert.ok(existeMail("sub_demook01"));
+        assert.equal(ler("sub_realpend1").status, "sending", "sessão real não passa pela trava da demonstração");
+        assert.ok(existeMail("sub_realpend1"));
+
+        // Pendência já na reivindicação: cancela antes do PDF e do e-mail.
+        assert.equal(ler("sub_demopend1").status, "cancelled");
+        assert.deepEqual([ultimo("sub_demopend1").de, ultimo("sub_demopend1").nota], ["processing", "certificado de demonstração sem configuração testada (falta: envio de teste)"]);
+        assert.equal(existeMail("sub_demopend1"), false);
+        assert.equal(pdfs.includes("Demo pendente"), false, "nem gera o PDF");
+        assert.equal(ler("sub_demopend1").leaseId, null);
+
+        // Pendência no meio: a releitura na transação do e-mail cancela.
+        assert.equal(ler("sub_demomeio1").status, "cancelled");
+        assert.deepEqual([ultimo("sub_demomeio1").de, ultimo("sub_demomeio1").nota], ["generated", "certificado de demonstração sem configuração testada (falta: aprovação de uso das marcas)"]);
+        assert.equal(existeMail("sub_demomeio1"), false, "o PDF fica só na memória");
+        assert.equal(banco.listar("mail").length, 2);
+
+        // Cancelado é final: a rodada seguinte não pega de novo.
+        const st2 = await envios.processarFila({ agora: new Date(T0 + MIN), deps });
+        assert.equal(st2.reivindicados, 0);
+      })
+  );
+
+  // O cache de sessões da rodada não cancela por pendência que já foi
+  // resolvida: o envio 1 preenche o cache com a sessão pendente e é
+  // cancelado; o admin refaz o envio de teste; o envio 2 da mesma sessão,
+  // na mesma rodada, relê a sessão antes de cancelar e sai.
+  const D_CACHE = "ses_democachea";
+  await comMemDb(
+    {
+      [`caixa_sessoes/${D_CACHE}`]: sessaoA15("aberta", { titulo: "Demo cache", testeEnviadoEm: null }, { demo: true }),
+      ...pessoa(D_CACHE, "p5"),
+      ...pessoa(D_CACHE, "p6"),
+      [`caixa_envios/sub_cache0001`]: envioBase("sub_cache0001", D_CACHE, "p5", { filaVence: util.ts(T0 - 2 * MIN) }),
+      [`caixa_envios/sub_cache0002`]: envioBase("sub_cache0002", D_CACHE, "p6", { filaVence: util.ts(T0 - MIN) }),
+    },
+    (banco) =>
+      comMarcaNoDeploy(async () => {
+        banco.aoGravar((ops) => {
+          const cancelou1 = ops.some((o) => o.ref.path === "caixa_envios/sub_cache0001" && o.v && o.v.status === "cancelled");
+          if (cancelou1) banco._dados.get(`caixa_sessoes/${D_CACHE}`).certificado.testeEnviadoEm = util.ts(T0); // envios.teste
+        });
+        const st = await envios.processarFila({ agora: new Date(T0), deps: DEPS_FALSAS, limites: { concorrencia: 1 } });
+        assert.equal(st.reivindicados, 2);
+        assert.equal(banco.ler("caixa_envios/sub_cache0001").status, "cancelled", "pendente quando foi processado");
+        assert.equal(banco.ler("caixa_envios/sub_cache0002").status, "sending", "o cache velho não cancela de vez um envio já liberado");
+        assert.ok(banco.ler("mail/caixa_sub_cache0002_t1"));
+      })
+  );
+
+  // Regra pura: sessão real nunca tem "pendência de demonstração".
+  const vazia = { certificado: {}, email: {} };
+  assert.deepEqual(prontidao.pendenciasEnvioDemo({ ...vazia, demo: false }, false), []);
+  assert.deepEqual(prontidao.pendenciasEnvioDemo({ ...vazia, demo: true }, false), ["título", "data por extenso", "aprovação de uso das marcas", "envio de teste", "assunto do e-mail"]);
+  assert.equal(adminMod.pendenciasCertificado, prontidao.pendenciasCertificado, "admin e worker usam a mesma função");
 });
 
 // ---------------------------------------------------------------------------

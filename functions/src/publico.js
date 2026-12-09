@@ -13,7 +13,7 @@
  */
 
 const logger = require("firebase-functions/logger");
-const { COL, POLITICA } = require("./config");
+const { COL, POLITICA, marcaCaixaDisponivel } = require("./config");
 const {
   db,
   erro,
@@ -34,6 +34,7 @@ const {
 const cripto = require("./cripto");
 const { exigirLimiteIp, exigirLimiteIpCadastro, exigirLimiteToken } = require("./seguranca");
 const { TEMPLATE_CERTIFICADO } = require("./config");
+const { pendenciasEnvioDemo } = require("./prontidao");
 
 const conteudoQ = require("./conteudo/questionario");
 const { AVISO_PRIVACIDADE } = require("./conteudo/aviso");
@@ -431,8 +432,13 @@ async function enviar(request) {
     const cert = sessao.certificado || {};
     const teste = (sessao.teste && sessao.teste.destinatariosHmac) || [];
     // Sessão demo só gera entrega para destinatários de teste autorizados:
-    // dado de teste nunca chega a uma pessoa real por acidente.
-    const geraEnvio = cert.ativo === true && (sessao.demo !== true || teste.includes(hmac));
+    // dado de teste nunca chega a uma pessoa real por acidente. E só com o
+    // item "Certificado configurado e testado" (e o assunto) cumprido: desde
+    // 09/12/2026 a demonstração abre sem ele, e a trava fica aqui e no
+    // worker (mesma regra do checklist, em src/prontidao.js). Sem envio
+    // criado, quem concluiu não recebe depois, como com o envio desligado.
+    const demoLiberada = teste.includes(hmac) && pendenciasEnvioDemo(sessao, marcaCaixaDisponivel()).length === 0;
+    const geraEnvio = cert.ativo === true && (sessao.demo !== true || demoLiberada);
     if (geraEnvio) {
       const atraso = Number.isFinite(cert.atrasoMinutos) ? cert.atrasoMinutos : 30;
       const vence = ts(ms(agora) + atraso * 60 * 1000);

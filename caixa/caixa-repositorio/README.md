@@ -314,7 +314,9 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   checklist completo (título, data, escolas reais em sessão não-demo, versões,
   benchmarks publicados, chaves de criptografia válidas, configuração do
   envio pós-conclusão), sorteia os códigos anônimos das escolas e congela
-  as versões. Mudança de metodologia depois disso = duplicar a sessão.
+  as versões. Em sessão de demonstração, os itens de certificado e e-mail
+  não impedem abrir (ver "Demonstração sem a trava do certificado"). Mudança
+  de metodologia depois disso = duplicar a sessão.
   Reabrir uma sessão encerrada só vale dentro do prazo de retenção (90 dias
   após o encerramento, ver Retenção automática); depois disso o servidor
   recusa e o caminho é duplicar a sessão.
@@ -348,9 +350,35 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   oficial da marca no deploy (Deploy, passo 4). Mudar título, data por extenso, signatário,
   aprovação das marcas ou os campos do e-mail (assunto, assinatura,
   remetente, `from`, `replyTo`) invalida o teste. Com o envio desligado, o
-  item pede só o motivo da suspensão.
-- **Envio com a sessão aberta ou encerrada**: o checklist não roda mais, e
-  quem barra é o servidor (`sessoes.salvar`). Ele recusa ligar o envio, ou
+  item pede só o motivo da suspensão. Cada item do checklist traz `ok`
+  (cumprido) e `bloqueia` (impede abrir); a sessão abre com todos os itens
+  bloqueantes cumpridos.
+- **Demonstração sem a trava do certificado** (decisão de 09/12/2026): em
+  sessão de demonstração, os itens "Certificado configurado e testado",
+  "Assunto do e-mail" e "Certificado suspenso com motivo registrado"
+  continuam no checklist com o que falta, mas chegam com `bloqueia: false`
+  (o admin os mostra como aviso, nem erro nem cumprido) e não impedem
+  abrir; a abertura com pendência fica na auditoria
+  (`pendenciasNaoBloqueantes`). A trava passa para o envio, com a mesma
+  regra do checklist (`functions/src/prontidao.js`): a conclusão não cria
+  envio de demonstração enquanto o item ou o assunto estiver pendente, nem
+  para destinatário de teste (e quem concluiu assim não recebe depois); e
+  o worker, no momento do envio, cancela o envio de demonstração cuja
+  sessão passou a ter pendência, sem gerar PDF nem doc de `mail`, com a
+  nota "certificado de demonstração sem configuração testada (falta: …)".
+  O cancelamento é definitivo, então o worker só cancela depois de reler a
+  sessão: o cache da rodada pode ser de antes de o admin cumprir o item.
+  A regra de `sessoes.salvar` do item abaixo não recusa nada em
+  demonstração: lá, mudar o conteúdo testado com o envio ligado é aceito,
+  anula o teste e segura os certificados até o novo teste. O envio de teste
+  (`envios.teste`) funciona como antes, e é ele que cumpre o item. Ele
+  confere, no mesmo commit que registra o teste, se o conteúdo testado
+  mudou enquanto o PDF era gerado (um salvar em outra aba); se mudou, não
+  registra nem envia o teste e pede para refazê-lo, porque senão o item
+  ficaria cumprido para um conteúdo que ninguém testou (vale também no
+  rascunho). Sessão real fica com todas as travas.
+- **Envio com a sessão aberta ou encerrada** (sessão real): o checklist não
+  roda mais, e quem barra é o servidor (`sessoes.salvar`). Ele recusa ligar o envio, ou
   salvar com o envio ligado, quando o resultado deixa de cumprir o item
   acima: sem marca aprovada, sem o arquivo oficial (sessão real), sem teste
   válido ou sem assunto. Desligar o envio sempre passa. Por isso, mudar no
@@ -441,7 +469,9 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   nominal e grava o documento em `mail`; a extensão Trigger Email entrega por
   SMTP e o worker concilia o estado (aceito, nova tentativa com espera
   crescente, devolvido, falha ou entrega incerta). Em sessão de demonstração,
-  só destinatários de teste recebem. A aba **Envios** do admin mostra a fila
+  só destinatários de teste recebem, e só com o item "Certificado
+  configurado e testado" cumprido (na conclusão e no momento do envio). A
+  aba **Envios** do admin mostra a fila
   com dados mascarados e permite cancelar, reenviar com motivo, pausar tudo,
   enviar um teste e buscar um participante para suporte.
 - **Vazão do worker**: uma instância por vez, a cada minuto. Ela reivindica

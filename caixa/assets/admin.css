@@ -331,6 +331,12 @@
 .cxa-check-lista .ok .cxa-check-ic { background: var(--cxa-ok); }
 .cxa-check-lista .pendente .cxa-check-ic { background: var(--cxa-erro); }
 .cxa-check-lista .pendente { border-left: 3px solid var(--cxa-erro); }
+/* Pendente que não impede abrir (certificado e e-mail em demonstração):
+   aviso, nem erro nem cumprido. O "!" no círculo e o texto oculto dizem o
+   mesmo sem depender da cor. Classe própria, não .aviso: a .aviso global de
+   caixa.css (carregada antes) mudaria cor, fonte e entrelinha do item. */
+.cxa-check-lista .cxa-check-aviso .cxa-check-ic { background: var(--cxa-aviso); }
+.cxa-check-lista .cxa-check-aviso { border-left: 3px solid var(--cxa-aviso); }
 
 /* ── listas chave/valor genéricas (histórico, detalhes de auditoria) ───── */
 .cxa-kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 13.5px; }

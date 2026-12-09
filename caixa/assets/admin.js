@@ -50,6 +50,9 @@
     filtroSessoes: "ativas",
     ultimaSessao: "",
     sessaoAtual: null,
+    // Itens do checklist pendentes que não impedem abrir (certificado e
+    // e-mail em demonstração): o diálogo de abertura os lembra.
+    checklistAvisos: [],
     // Resultado da exclusão de uma sessão: a página dela some, então o
     // resumo vai para a lista, que o mostra uma vez (o aviso passageiro some em 5 s).
     avisoSessoes: "",
@@ -187,7 +190,9 @@
     var t = m || ERROS[e.codigo] || "Não foi possível concluir.";
     var d = e.detalhes;
     if (d && typeof d === "object") {
-      var pend = lista(d, ["pendencias", "itens", "checklist"]).filter(function (i) { return i && i.ok === false; });
+      // Item pendente que não bloqueia (certificado em demonstração) não é o
+      // motivo da recusa: fica fora da lista.
+      var pend = lista(d, ["pendencias", "itens", "checklist"]).filter(function (i) { return i && i.ok === false && i.bloqueia !== false; });
       if (pend.length) t += " Pendências: " + pend.map(function (i) { return i.item || i.id || "?"; }).join("; ") + ".";
       // Recusa com lista simples do que falta (ex.: ligar o certificado numa
       // sessão aberta sem marcas aprovadas ou sem envio de teste).
@@ -739,7 +744,7 @@
           campo({ id: "ns-data", rotulo: "Data da sessão", tipo: "date", obrig: true }) +
           campo({ id: "ns-palestrante", rotulo: "Palestrante", max: 120 }) +
           campo({ id: "ns-demo", rotulo: "Sessão de demonstração/teste", tipo: "checkbox",
-                  ajuda: "Não pode ser mudado depois. Em demonstração, e-mails só saem para destinatários de teste cadastrados." }) +
+                  ajuda: "Não pode ser mudado depois. Em demonstração, a sessão abre mesmo com o certificado pendente, e o certificado só sai para destinatários de teste cadastrados, com o item “Certificado configurado e testado” cumprido." }) +
         "</div>" +
         '<div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Criar sessão</button>' +
         '<a class="cxa-bt cxa-bt--sec" href="#/sessoes">Cancelar</a></div>' +
@@ -827,7 +832,11 @@
     if (pode(["admin", "palestrante"])) h += '<a class="cxa-bt cxa-bt--sec" href="#/painel/' + encodeURIComponent(s.id) + '">Painel da sessão</a>';
     if (pode(["admin", "suporte"])) h += '<a class="cxa-bt cxa-bt--sec" href="#/envios/' + encodeURIComponent(s.id) + '">Envios</a>';
     h += "</div>";
-    if (adm && st === "rascunho") h += '<p class="cxa-nota" id="abrir-nota">O botão “Abrir sessão” só fica ativo com o checklist completo.</p>';
+    if (adm && st === "rascunho") {
+      h += '<p class="cxa-nota" id="abrir-nota">' + (s.demo
+        ? "O botão “Abrir sessão” só fica ativo com os itens obrigatórios do checklist cumpridos. Em demonstração, certificado e e-mail pendentes não impedem abrir."
+        : "O botão “Abrir sessão” só fica ativo com o checklist completo.") + "</p>";
+    }
 
     if (adm && st === "rascunho") {
       h += '<section class="cxa-sec" aria-labelledby="h-check"><h2 id="h-check">Checklist de abertura</h2>' +
@@ -935,17 +944,63 @@
   };
 
   /* --- checklist --- */
+  /* Cada item traz ok (cumprido) e bloqueia (impede abrir). Em demonstração,
+     os itens de certificado e e-mail chegam com bloqueia: false (decisão de
+     09/12/2026): pendentes, aparecem como aviso, nem erro nem cumprido, e não
+     seguram o botão. O certificado da demonstração só sai com o item
+     cumprido (o servidor segura o envio). Servidor antigo, sem o campo:
+     todo item bloqueia, como antes. */
+  function itemBloqueia(i) { return i.bloqueia !== false; }
+  /* Avisos que seguram o certificado da demonstração enquanto pendentes. O
+     "Certificado suspenso com motivo registrado" fica de fora: com o envio
+     desligado nenhum certificado sai, com ou sem o motivo, e registrá-lo não
+     libera nada (o detalhe que o servidor manda no item diz o mesmo). */
+  var AVISOS_SEGURAM_CERT = ["Certificado configurado e testado", "Assunto do e-mail"];
+  var ITEM_SUSPENSO = "Certificado suspenso com motivo registrado";
+  function avisoSeguraCert(nome) { return AVISOS_SEGURAM_CERT.indexOf(nome) >= 0; }
+  /* Resumo dos avisos (pendentes que não impedem abrir), escolhido pelo nome
+     do item: só os que seguram o certificado prometem que ele sai ao serem
+     cumpridos. */
+  function frasesAvisos(nomes) {
+    var seguram = nomes.filter(avisoSeguraCert).length;
+    var f = [];
+    if (seguram) {
+      f.push((seguram === 1 ? "Um item de certificado/e-mail está pendente" : seguram + " itens de certificado/e-mail estão pendentes") +
+        " (aviso): em demonstração isso não impede abrir, mas nenhum certificado sai enquanto " +
+        (seguram === 1 ? "ele não for cumprido." : "eles não forem cumpridos."));
+    }
+    if (nomes.indexOf(ITEM_SUSPENSO) >= 0) {
+      f.push("O motivo da suspensão do certificado está pendente (aviso) e, em demonstração, não impede abrir. Com o envio desligado, nenhum certificado sai, com ou sem o motivo.");
+    }
+    var outros = nomes.filter(function (n) { return !avisoSeguraCert(n) && n !== ITEM_SUSPENSO; }).length;
+    if (outros) f.push(outros === 1 ? "Outro item pendente (aviso) não impede abrir." : outros + " outros itens pendentes (aviso) não impedem abrir.");
+    return f.join(" ");
+  }
   function carregarChecklist(id, g) {
+    ST.checklistAvisos = [];
     admin("sessoes.checklist", { sessaoId: id }).then(function (r) {
       if (!vivo(g) || !$("sessao-checklist")) return;
       var itens = lista(r, ["itens", "checklist", "lista"]);
-      var ok = r && typeof r.ok === "boolean" ? r.ok : itens.length > 0 && itens.every(function (i) { return i.ok; });
-      var pend = itens.filter(function (i) { return !i.ok; }).length;
-      var h = '<p class="cxa-alerta ' + (ok ? "cxa-alerta--ok" : "cxa-alerta--aviso") + '">' +
-        (ok ? "Tudo certo: a sessão pode ser aberta." : pend + (pend === 1 ? " pendência impede" : " pendências impedem") + " a abertura.") + "</p>" +
+      var ok = r && typeof r.ok === "boolean" ? r.ok
+        : itens.length > 0 && itens.every(function (i) { return i.ok || !itemBloqueia(i); });
+      var pend = itens.filter(function (i) { return !i.ok && itemBloqueia(i); }).length;
+      var avisos = itens.filter(function (i) { return !i.ok && !itemBloqueia(i); });
+      ST.checklistAvisos = avisos.map(function (i) { return i.item || i.id || ""; });
+      var nAv = avisos.length;
+      var resumo = !ok ? pend + (pend === 1 ? " pendência impede" : " pendências impedem") + " a abertura." +
+                         (nAv ? " " + nAv + (nAv === 1 ? " outra, marcada como aviso, não impede." : " outras, marcadas como aviso, não impedem.") : "")
+        : nAv ? "A sessão pode ser aberta. " + frasesAvisos(ST.checklistAvisos)
+        : "Tudo certo: a sessão pode ser aberta.";
+      var h = '<p class="cxa-alerta ' + (ok && !nAv ? "cxa-alerta--ok" : "cxa-alerta--aviso") + '">' + esc(resumo) + "</p>" +
         '<ul class="cxa-check-lista">' + itens.map(function (i) {
-          return '<li class="' + (i.ok ? "ok" : "pendente") + '"><span class="cxa-check-ic" aria-hidden="true">' + (i.ok ? "✓" : "✕") + "</span>" +
-            '<span><b>' + esc(i.item || i.id || "") + '</b> <span class="vh">' + (i.ok ? "(ok)" : "(pendente)") + "</span>" +
+          var estado = i.ok ? "ok" : itemBloqueia(i) ? "pendente" : "aviso";
+          // Classe própria para o aviso: a .aviso global de caixa.css (que o
+          // admin também carrega) pintaria o item de laranja e com outra fonte.
+          var cls = { ok: "ok", pendente: "pendente", aviso: "cxa-check-aviso" }[estado];
+          var ic = { ok: "✓", pendente: "✕", aviso: "!" }[estado];
+          var lido = { ok: "(ok)", pendente: "(pendente)", aviso: "(pendente, não impede abrir)" }[estado];
+          return '<li class="' + cls + '"><span class="cxa-check-ic" aria-hidden="true">' + ic + "</span>" +
+            '<span><b>' + esc(i.item || i.id || "") + '</b> <span class="vh">' + lido + "</span>" +
             (i.detalhe ? '<small>' + esc(i.detalhe) + "</small>" : "") + "</span></li>";
         }).join("") + "</ul>" + btn("recarregarChecklist", "Conferir de novo");
       $("sessao-checklist").innerHTML = h;
@@ -967,12 +1022,19 @@
   function textosTransicao(t, s) {
     var real = !s.demo;
     var cert = s.certificado || {};
+    var avisos = (!real && ST.checklistAvisos) || [];
     return {
       abrir: { titulo: "Abrir a sessão para respostas?", ok: "Abrir sessão", perigo: false, motivo: false,
         texto: ["Ao abrir, os códigos anônimos das escolas (Escola A, B…) são sorteados e as versões de questionário, pontuação, práticas, recomendação, benchmarks e ROI ficam congeladas.",
                 "A lista de escolas e a permissão do modo nominal deixam de ser editáveis. Para mudar a metodologia depois, será preciso duplicar a sessão.",
                 real && cert.ativo ? "Sessão real com certificado ativo: cada conclusão agenda o e-mail de agradecimento com o certificado para 30 minutos depois." :
-                real ? "Sessão real com o envio de certificado suspenso." : "Sessão de demonstração: e-mails só saem para os destinatários de teste."] },
+                real ? "Sessão real com o envio de certificado suspenso." :
+                cert.ativo ? "Sessão de demonstração: o certificado só sai para os destinatários de teste, e só com o item “Certificado configurado e testado” do checklist cumprido." :
+                "Sessão de demonstração com o envio do certificado desligado: nenhum certificado sai."]
+                // Só os avisos que seguram o certificado falam de quem fica
+                // sem ele; o motivo da suspensão pendente não muda nada no envio.
+                .concat(avisos.length ? ["Pendente agora (não impede abrir): " + avisos.join("; ") + "." +
+                  (avisos.some(avisoSeguraCert) ? " Quem concluir enquanto isso não recebe o certificado depois, nem sendo destinatário de teste." : "")] : []) },
       encerrar: { titulo: "Encerrar a coleta?", ok: "Encerrar coleta", perigo: true, motivo: false,
         texto: ["Ninguém mais consegue concluir o diagnóstico nesta sessão; quem estiver com rascunho aberto verá que a edição foi encerrada.",
                 "Resultados continuam no painel. Encerrar não cancela os envios já agendados."] },
@@ -1173,26 +1235,38 @@
 
     // A15: com a sessão aberta ou encerrada e o envio ligado, o servidor
     // recusa mudar o que o envio de teste conferiu. O aviso fica à vista
-    // junto dos campos (nada é desabilitado) e reaparece ao salvar.
-    var envioLigado = (st === "aberta" || st === "encerrada") && cert.ativo === true;
+    // junto dos campos (nada é desabilitado) e reaparece ao salvar. Em
+    // demonstração o servidor não recusa (decisão de 09/12/2026): o quadro
+    // explica que a mudança anula o teste e segura os certificados.
+    var foraRasc = st === "aberta" || st === "encerrada";
+    var envioLigado = foraRasc && cert.ativo === true && !s.demo;
+    var demoLigado = foraRasc && cert.ativo === true && !!s.demo;
+    var ajudaAtivo = "Sai " + (cert.atrasoMinutos || 30) + " minutos depois de cada conclusão válida.";
+    if (s.demo) {
+      ajudaAtivo += " Em demonstração, só para os destinatários de teste e só com o item “Certificado configurado e testado” do checklist cumprido: com ele pendente, a sessão abre e o envio pode ficar ligado, mas nenhum certificado sai." +
+        (rasc ? "" : " Vale só para quem concluir com o envio ligado e o item cumprido: quem concluiu antes não recebe depois.");
+    } else if (!rasc) {
+      ajudaAtivo += " Com a sessão " + rotuloStatus(st).toLowerCase() + ", ligar o envio exige o mesmo do checklist de abertura (título, data por extenso, marcas aprovadas e envio de teste) e vale só para quem concluir depois: quem concluiu com o envio desligado não recebe.";
+    }
     h += '<fieldset class="cxa-fs"><legend>Certificado (surpresa: nunca aparece para o participante)</legend>' +
-      (envioLigado ? htmlNotaA15(s) : "") + '<div class="cxa-grade">' +
+      (envioLigado ? htmlNotaA15(s) : demoLigado ? htmlNotaDemoLigado(s) : "") + '<div class="cxa-grade">' +
       campo({ id: "cf-cert-ativo", rotulo: "Enviar certificado por e-mail após a conclusão", tipo: "checkbox", valor: !!cert.ativo, desab: !op, muda: "a15",
-              ajuda: "Sai " + (cert.atrasoMinutos || 30) + " minutos depois de cada conclusão válida." +
-                (rasc ? "" : " Com a sessão " + rotuloStatus(st).toLowerCase() + ", ligar o envio exige o mesmo do checklist de abertura (título, data por extenso, marcas aprovadas e envio de teste) e vale só para quem concluir depois: quem concluiu com o envio desligado não recebe.") }) +
+              ajuda: ajudaAtivo }) +
       campo({ id: "cf-cert-titulo", rotulo: "Título da palestra no certificado", valor: cert.titulo, desab: !op, max: 180, largo: true, entrada: "a15" }) +
       campo({ id: "cf-cert-data", rotulo: "Data por extenso", valor: cert.dataTexto, desab: !op, max: 60, ajuda: "Ex.: 8 de dezembro de 2026", entrada: "a15" }) +
       campo({ id: "cf-cert-sig", rotulo: "Signatário (só se aprovado)", valor: cert.signatario, desab: !op, max: 120, entrada: "a15" }) +
       campo({ id: "cf-cert-marca", rotulo: "Uso das marcas Caixa e Alun Business aprovado para o certificado", tipo: "checkbox",
               valor: !!cert.marcaAprovada, desab: !op, muda: "a15" }) +
       campo({ id: "cf-cert-susp", rotulo: "Motivo da suspensão (se o envio ficar desligado)", tipo: "textarea", valor: cert.suspensoMotivo, desab: !op, max: 300, largo: true,
-              ajuda: "Com o envio desligado, o checklist exige este motivo." }) +
+              ajuda: s.demo ? "Com o envio desligado, o checklist pede este motivo; em demonstração, a falta dele não impede abrir."
+                            : "Com o envio desligado, o checklist exige este motivo." }) +
       '<p class="cxa-nota cxa-campo--largo">Último envio de teste: <b>' + esc(cert.testeEnviadoEm ? fmtDataHora(cert.testeEnviadoEm) : "nenhum") +
       '</b>. O teste é feito na aba <a class="cxa-lk" href="#/envios/' + encodeURIComponent(s.id) + '">Envios</a>.</p>' +
       "</div></fieldset>";
 
     h += '<fieldset class="cxa-fs"><legend>E-mail de agradecimento</legend>' +
-      (envioLigado ? '<p class="cxa-alerta cxa-alerta--aviso">Com o envio do certificado ligado, o servidor também recusa mudar assunto, assinatura e remetente (nome, from e reply-to), conferidos no envio de teste. O caminho para mudar está no quadro “Envio ligado”, no certificado acima.</p>' : "") +
+      (envioLigado ? '<p class="cxa-alerta cxa-alerta--aviso">Com o envio do certificado ligado, o servidor também recusa mudar assunto, assinatura e remetente (nome, from e reply-to), conferidos no envio de teste. O caminho para mudar está no quadro “Envio ligado”, no certificado acima.</p>' :
+       demoLigado ? '<p class="cxa-alerta cxa-alerta--aviso">Em demonstração, mudar assunto, assinatura ou remetente (nome, from e reply-to) anula o envio de teste: veja o quadro “Envio ligado em demonstração”, no certificado acima.</p>' : "") +
       '<div class="cxa-grade">' +
       campo({ id: "cf-em-assunto", rotulo: "Assunto", valor: em.assunto, obrig: true, desab: !op, max: 200, largo: true, entrada: "a15" }) +
       campo({ id: "cf-em-assinatura", rotulo: "Assinatura", tipo: "textarea", valor: em.assinatura, desab: !op, max: 500, entrada: "a15" }) +
@@ -1323,7 +1397,9 @@
      estado que fica depois de salvar. Aberta ou encerrada, a sessão não passa
      mais pelo checklist: sem esta conferência, ligar o envio no meio da
      dinâmica (ou tirar a aprovação das marcas com ele ligado) mandaria o
-     certificado sem teste ou com o marcador "marca oficial pendente".
+     certificado sem teste ou com o marcador "marca oficial pendente". Em
+     sessão real isto barra o salvar; em demonstração só alimenta o aviso
+     (pendenciasDemoDepois), porque lá quem segura é o envio.
      Cada item: [texto, id do campo a focar ou null]. */
   function pendenciasCertificado(cert) {
     var f = [];
@@ -1331,6 +1407,29 @@
     if (!(valor("cf-cert-data") || cert.dataTexto)) f.push(["data por extenso", "cf-cert-data"]);
     if (!marcado("cf-cert-marca")) f.push(["aprovação de uso das marcas", "cf-cert-marca"]);
     if (!cert.testeEnviadoEm) f.push(["envio de teste (feito na aba Envios)", null]);
+    return f;
+  }
+  /* Demonstração: o que fica faltando depois deste salvar. O servidor aceita
+     (sem a A15 em demonstração, decisão de 09/12/2026), mas o certificado só
+     sai com o item cumprido; a lista vai só para o aviso do diálogo. Mudança
+     em campo testado anula o teste atual (A04). O assunto não entra: o
+     formulário já recusa salvar sem ele. */
+  /* Demonstração: o que falta AGORA, no estado salvo, para o certificado
+     sair (a mesma lista de pendenciasEnvioDemo em functions/src/prontidao.js,
+     que dispensa o arquivo oficial da marca em demonstração). Lê só a sessão,
+     não o formulário: serve para montar a tela antes de os campos existirem. */
+  function pendenciasDemoSalvas(s) {
+    var c = s.certificado || {}, e = s.email || {}, f = [];
+    if (!c.titulo) f.push("título do certificado");
+    if (!c.dataTexto) f.push("data por extenso");
+    if (c.marcaAprovada !== true) f.push("aprovação de uso das marcas");
+    if (!c.testeEnviadoEm) f.push("envio de teste (feito na aba Envios)");
+    if (!e.assunto) f.push("assunto do e-mail");
+    return f;
+  }
+  function pendenciasDemoDepois(cert) {
+    var f = pendenciasCertificado(cert).map(function (x) { return x[0]; });
+    if (cert.testeEnviadoEm && testadosAlterados().length) f.push("envio de teste (este salvar anula o atual)");
     return f;
   }
 
@@ -1369,10 +1468,11 @@
     }).map(function (c) { return c[1]; });
   }
   // null se o servidor aceitaria; senão { alterados, ligando } (ligando: o
-  // envio estava desligado e foi marcado neste mesmo salvar).
+  // envio estava desligado e foi marcado neste mesmo salvar). Em
+  // demonstração o servidor não recusa (decisão de 09/12/2026).
   function recusaA15() {
     var s = ST.sessaoAtual;
-    if (!s || (s.status !== "aberta" && s.status !== "encerrada") || !marcado("cf-cert-ativo")) return null;
+    if (!s || s.demo || (s.status !== "aberta" && s.status !== "encerrada") || !marcado("cf-cert-ativo")) return null;
     var alt = testadosAlterados();
     return alt.length ? { alterados: alt, ligando: (s.certificado || {}).ativo !== true } : null;
   }
@@ -1394,6 +1494,27 @@
       "data por extenso, signatário ou aprovação das marcas do certificado, e em assunto, assinatura ou remetente do e-mail: o certificado " +
       "passaria a sair sem teste, inclusive para quem já está na fila.</p><p>Para mudar algum deles:</p>" + passosA15(s, false) +
       "<p>Enquanto o envio estiver desligado, quem concluir não recebe o certificado.</p></div>";
+  }
+  /* Demonstração com o envio ligado: o servidor aceita a mudança (sem a A15)
+     e a A04 anula o teste. A trava fica no envio: com o item pendente, a
+     conclusão não cria envio e o worker cancela os que vencerem. Fora do
+     rascunho o checklist não aparece, e com pendência a aba Envios fica
+     vazia: este quadro é o único lugar que diz que os certificados estão
+     retidos agora, e por quê. */
+  function htmlNotaDemoLigado(s) {
+    var faltam = pendenciasDemoSalvas(s);
+    var campos = "título, data por extenso, signatário ou aprovação das marcas do certificado, ou assunto, assinatura ou remetente do e-mail";
+    if (faltam.length) {
+      return '<div class="cxa-alerta cxa-alerta--aviso cxa-a15" id="cf-demo-nota">' +
+        "<p><b>Envio ligado em demonstração, com os certificados retidos.</b> Agora falta: " + esc(juntarE(faltam)) + ". " +
+        "Nenhum certificado desta demonstração sai, e quem concluir enquanto isso fica sem envio (não recebe depois, nem sendo destinatário de teste). " +
+        "Envios agendados antes que vencerem nesse intervalo são cancelados (para segurá-los, pause a fila na " + linkEnvios(s) + ").</p>" +
+        "<p>Depois de cumprido o item, mudar " + campos + " anula o envio de teste e volta a reter os certificados até um novo teste.</p></div>";
+    }
+    return '<div class="cxa-alerta cxa-alerta--aviso cxa-a15" id="cf-demo-nota">' +
+      "<p><b>Envio ligado em demonstração.</b> Mudar " + campos + " anula o envio de teste. Enquanto o item “Certificado configurado e testado” " +
+      "não estiver cumprido de novo, nenhum certificado da demonstração sai: quem concluir nesse intervalo fica sem envio, e os envios " +
+      "agendados que vencerem são cancelados (para segurá-los, pause a fila na " + linkEnvios(s) + " antes de mudar e retome depois do novo teste).</p></div>";
   }
   function textoRecusaA15(x) {
     return x.ligando
@@ -1452,14 +1573,17 @@
     // Relê a sessão: o envio de teste pode ter sido feito em outra aba, e a
     // contagem de conclusões anda a cada minuto durante a dinâmica.
     var precisaLer = ligado && (antes.ativo !== true || pendenciasCertificado(antes).length > 0);
-    var atual = s, n = null, comEnvio = null;
+    var atual = s, n = null, comEnvio = null, faltamDemo = [];
     ocupado(bt, true, "Conferindo…");
     (precisaLer ? admin("sessoes.obter", { sessaoId: s.id }).catch(nada) : Promise.resolve(null)).then(function (r) {
       if (!vivo(g)) return null;
       atual = normSessao((r && r.sessao) || r) || s;
       if (!atual.id) atual = s;
       var cert = atual.certificado || {};
-      if (ligado) {
+      // Demonstração: o servidor aceita salvar com o envio ligado e o item
+      // pendente (decisão de 09/12/2026); o diálogo só avisa o que falta.
+      if (ligado && atual.demo) faltamDemo = pendenciasDemoDepois(cert);
+      if (ligado && !atual.demo) {
         var faltam = pendenciasCertificado(cert);
         if (faltam.length) {
           ocupado(bt, false);
@@ -1494,9 +1618,14 @@
       if (ligando) {
         texto.push(st === "encerrada"
           ? "Coleta encerrada: ninguém conclui enquanto ela não for reaberta, então ligar o envio agora não gera certificado para ninguém."
-          : "Ligar o envio agenda o certificado só para quem concluir daqui em diante, " + (cert.atrasoMinutos || 30) + " minutos depois de cada conclusão.");
+          : "Ligar o envio agenda o certificado só para " + (atual.demo ? "os destinatários de teste que concluírem" : "quem concluir") + " daqui em diante, " +
+            (cert.atrasoMinutos || 30) + " minutos depois de cada conclusão" +
+            (atual.demo ? ", e só com o item “Certificado configurado e testado” cumprido." : "."));
         if (n === 0) {
-          texto.push("Ninguém concluiu ainda nesta sessão: ninguém fica sem o certificado.");
+          // Demonstração com pendência: quem concluir antes de cumprir o item
+          // fica sem envio (aviso de faltamDemo, abaixo); "ninguém fica sem"
+          // o contradiria.
+          texto.push(atual.demo && faltamDemo.length ? "Ninguém concluiu ainda nesta sessão." : "Ninguém concluiu ainda nesta sessão: ninguém fica sem o certificado.");
         } else if (n == null) {
           ciente = true;
           texto.push("Não foi possível contar as conclusões desta sessão. Quem já concluiu com o envio desligado não recebe o certificado, e este painel não agenda envios retroativos.");
@@ -1525,11 +1654,19 @@
         // caminho da A15), mas os já agendados saem com a configuração do
         // momento do envio: com a fila andando, sairiam sem teste.
         var mudouTestado = testadosAlterados();
-        if (mudouTestado.length) {
+        if (mudouTestado.length && atual.demo) {
+          // Demonstração: o worker cancela o envio cuja sessão ficou sem teste.
+          texto.push("Você também mudou " + juntarE(mudouTestado) + ", o que anula o envio de teste. Em demonstração, os envios já agendados que vencerem antes de um novo teste são cancelados" +
+            (ST.config && ST.config.pausaEnvios === true ? "; a fila está pausada agora, então eles esperam: refaça o envio de teste antes de retomá-la." : ". Para segurá-los, pause a fila na aba Envios antes de salvar."));
+        } else if (mudouTestado.length) {
           texto.push("Você também mudou " + juntarE(mudouTestado) + ". Os envios já agendados saem com a configuração do momento do envio: " +
             (ST.config && ST.config.pausaEnvios === true ? "a fila está pausada agora, então eles esperam; refaça o envio de teste antes de retomá-la."
               : "se a fila não estiver pausada, sairiam com os textos novos, sem teste. Havendo envios agendados, pause a fila na aba Envios antes de salvar e refaça o envio de teste antes de retomá-la."));
         }
+      }
+      if (faltamDemo.length) {
+        texto.push("Sessão de demonstração: o envio fica ligado, mas nenhum certificado sai enquanto faltar " + juntarE(faltamDemo) +
+          ". Quem concluir nesse intervalo fica sem envio, e os envios agendados que vencerem são cancelados.");
       }
       return dialogo({
         titulo: ligando ? "Ligar o envio do certificado na sessão " + rotSt + "?" : "Salvar alterações em sessão " + rotSt + "?",
@@ -1554,7 +1691,7 @@
   function secaoTesteDest(s) {
     var masc = (s.teste && s.teste.destinatariosMascarados) || [];
     return '<section class="cxa-sec" aria-labelledby="h-tdest"><h2 id="h-tdest">Destinatários de teste (sessão de demonstração)</h2>' +
-      '<p class="cxa-nota">Em demonstração, o certificado só é enviado para estes endereços. O servidor guarda apenas a versão mascarada e uma chave (HMAC), não o e-mail em claro.</p>' +
+      '<p class="cxa-nota">Em demonstração, o certificado só é enviado para estes endereços, e só com o item “Certificado configurado e testado” do checklist cumprido. O servidor guarda apenas a versão mascarada e uma chave (HMAC), não o e-mail em claro.</p>' +
       '<p>Atuais: ' + (masc.length ? masc.map(function (m) { return "<code>" + esc(m) + "</code>"; }).join(", ") : "nenhum") + "</p>" +
       '<form class="cxa-form" data-form="testeDest" onsubmit="return false" novalidate>' +
         campo({ id: "td-emails", rotulo: "Novos destinatários (um por linha; substitui a lista atual)", tipo: "textarea", linhas: 4, largo: true }) +
@@ -1571,7 +1708,7 @@
     erroNoForm(form, "");
     dialogo({
       titulo: emails.length ? "Substituir os destinatários de teste?" : "Remover todos os destinatários de teste?",
-      texto: [emails.length ? emails.length + " endereço(s) passam a receber os certificados desta sessão de demonstração." :
+      texto: [emails.length ? emails.length + " endereço(s) passam a ser os destinatários de teste desta sessão de demonstração: recebem o certificado quando concluírem com o envio ligado e o item “Certificado configurado e testado” do checklist cumprido." :
               "Sem destinatários, nenhum certificado sai desta sessão de demonstração."],
       rotuloOk: "Salvar",
       executar: function () { return admin("sessoes.testeDestinatarios", { sessaoId: s.id, emails: emails }); }
@@ -2667,7 +2804,9 @@
   function secaoEnvioTeste(s) {
     var cert = s.certificado || {};
     return '<section class="cxa-sec" aria-labelledby="h-ev-teste"><h2 id="h-ev-teste">Envio de teste do certificado</h2>' +
-      '<p class="cxa-nota">Gera o PDF com o título e a data desta sessão e envia agora para o endereço informado. É requisito do checklist de abertura. Último teste: <b>' +
+      '<p class="cxa-nota">Gera o PDF com o título e a data desta sessão e envia agora para o endereço informado. ' +
+      (s.demo ? "Em demonstração, a falta dele não impede abrir a sessão, mas nenhum certificado sai sem ele: os envios que vencerem sem teste válido são cancelados. "
+              : "É requisito do checklist de abertura. ") + "Último teste: <b>" +
       esc(cert.testeEnviadoEm ? fmtDataHora(cert.testeEnviadoEm) : "nenhum registrado na lista") + "</b>.</p>" +
       '<form class="cxa-form" data-form="envioTeste" onsubmit="return false" novalidate><div class="cxa-grade">' +
         campo({ id: "et-nome", rotulo: "Nome no certificado", obrig: true, max: 150 }) +

@@ -830,6 +830,51 @@ await passo("sessão demo: só destinatários de teste geram envio; nominal com 
   assert.equal(JSON.stringify(v).includes("@example.com"), false, "nenhum modo expõe PII");
 });
 
+await passo("demonstração sem a trava do certificado (09/12/2026): abre com o item pendente; sem envio até o item ser cumprido, nem para destinatário de teste", async () => {
+  const SLUG = "integracao-demo-pendente";
+  const pontos = [2, 2, 2, 2, 2, 2, 2, 2, 2, 2];
+  const s = await adm("sessoes.criar", { titulo: "Integração — demo com certificado pendente", slug: SLUG, data: "2026-12-09", demo: true }, T.admin);
+  await adm("sessoes.testeDestinatarios", { sessaoId: s.id, emails: ["demo-antes@example.com", "demo-depois@example.com"] }, T.admin);
+  const jobs = async () => (await fsdb.collection("caixa_envios").where("sessaoId", "==", s.id).get()).docs;
+
+  // Sem marca aprovada e sem envio de teste: o item aparece pendente, como
+  // aviso (bloqueia: false), e a sessão abre.
+  const ck = await adm("sessoes.checklist", { sessaoId: s.id }, T.admin);
+  const cert = ck.find((i) => i.item === "Certificado configurado e testado");
+  assert.deepEqual([cert.ok, cert.bloqueia], [false, false]);
+  assert.match(cert.detalhe, /^Falta: aprovação de uso das marcas, envio de teste · Em demonstração, isso não impede abrir a sessão/);
+  assert.deepEqual(ck.filter((i) => !i.ok).map((i) => i.item), [cert.item], "só o certificado pendente");
+  const aberta = await adm("sessoes.transicionar", { sessaoId: s.id, transicao: "abrir" }, T.admin);
+  assert.equal(aberta.status, "aberta");
+  const esc = aberta.sessao.escolas[0].id;
+
+  // Com pendência, a conclusão vale, mas o envio não nasce.
+  await participar(s.id, esc, { nome: "Pessoa Demo Antes", email: "demo-antes@example.com", pontos });
+  assert.equal((await fsdb.collection("caixa_sessoes").doc(s.id).collection("submissoes").get()).size, 1);
+  assert.equal((await jobs()).length, 0, "destinatário de teste sem envio enquanto o item estiver pendente");
+
+  // A A15 não recusa em demonstração: aprovar a marca com a sessão aberta e
+  // o envio ligado passa. O envio de teste funciona como antes e cumpre o item.
+  await adm("sessoes.salvar", { sessaoId: s.id, certificado: { marcaAprovada: true } }, T.admin);
+  await adm("envios.teste", { sessaoId: s.id, nome: "Pessoa Demo Depois", email: "demo-depois@example.com" }, T.admin);
+  await participar(s.id, esc, { nome: "Pessoa Demo Depois", email: "demo-depois@example.com", pontos });
+  await participar(s.id, esc, { nome: "Pessoa Sem Autorizacao", email: "demo-real@example.com", pontos });
+  const depois = await jobs();
+  assert.equal(depois.length, 1, "só o destinatário de teste que concluiu com o item cumprido");
+  assert.equal(depois[0].get("participanteId"), cripto.hmacEmail("demo-depois@example.com"));
+
+  // Limpeza: os passos seguintes (retenção e exclusão) contam sessões.
+  await adm("sessoes.transicionar", { sessaoId: s.id, transicao: "encerrar" }, T.admin);
+  let ex;
+  let voltas = 0;
+  do {
+    ex = await adm("sessoes.excluir", { sessaoId: s.id, confirmacao: true, motivo: "limpeza do passo da demonstração sem trava", confirmarSlug: SLUG }, T.admin);
+    voltas++;
+  } while (ex.haMais === true && voltas < 10);
+  assert.equal(ex.concluida, true, JSON.stringify(ex));
+  assert.equal((await jobs()).length, 0);
+});
+
 await passo("duplicar e histórico entre sessões compatíveis (A22)", async () => {
   // Sessão criada antes de 09/12/2026 tem o limite do selo gravado (10 era o
   // padrão). Simula isso na origem: o CSV não muda e a cópia não o leva.

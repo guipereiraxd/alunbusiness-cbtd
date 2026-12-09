@@ -47,6 +47,7 @@ const auditoria = require("./auditoria");
 const envios = require("./envios");
 const painel = require("./painel");
 const retencao = require("./retencao");
+const { testeValido, assuntoDefinido, pendenciasCertificado, pendenciasEnvioCertificado } = require("./prontidao");
 
 const conteudoQ = require("./conteudo/questionario");
 const { PRATICAS_ATUAL, obterPraticas } = require("./conteudo/praticas");
@@ -593,47 +594,32 @@ function testeVencidoPor(sessao, upd) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Certificado pronto para envio: uma regra só para o checklist de abertura e
-// para sessoes.salvar fora do rascunho (A15).
-// ---------------------------------------------------------------------------
-
-/** O envio de teste conta só com data de verdade; mudar o conteúdo testado o zera (A04). */
-function testeValido(v) {
-  return Number.isFinite(ms(v));
-}
-
-function assuntoDefinido(sessao) {
-  return !!((sessao && sessao.email) || {}).assunto;
-}
-
 /**
- * O que falta no item "Certificado configurado e testado" (função pura).
- * `marcaDisponivel` é o resultado de marcaCaixaDisponivel() (arquivo oficial
- * da marca Caixa no deploy). A sessão de demonstração dispensa o arquivo e
- * pode sair com o marcador, como no envio de teste; o resto vale para todas.
+ * Os campos que o envio de teste confere (os de testeVencidoPor), no formato
+ * de `upd`. testeVencidoPor(sessaoAgora, camposTestadosDe(sessaoTestada))
+ * diz se o conteúdo mudou desde a leitura usada para gerar o PDF de teste.
  */
-function pendenciasCertificado(sessao, marcaDisponivel) {
-  const c = (sessao && sessao.certificado) || {};
-  const faltam = [];
-  if (!c.titulo) faltam.push("título");
-  if (!c.dataTexto) faltam.push("data por extenso");
-  if (c.marcaAprovada !== true) faltam.push("aprovação de uso das marcas");
-  // Aprovação sem o arquivo oficial no deploy faria o PDF sair com o
-  // marcador "marca oficial pendente" (só admitido em demonstração).
-  if ((sessao || {}).demo !== true && marcaDisponivel !== true) {
-    faltam.push("arquivo oficial da marca Caixa no deploy (functions/assets/marca/caixa-oficial.png e novo deploy das funções)");
-  }
-  if (!testeValido(c.testeEnviadoEm)) faltam.push("envio de teste");
-  return faltam;
+function camposTestadosDe(sessao) {
+  const c = sessao.certificado || {};
+  const e = sessao.email || {};
+  return {
+    "certificado.titulo": c.titulo,
+    "certificado.dataTexto": c.dataTexto,
+    "certificado.signatario": c.signatario,
+    "certificado.marcaAprovada": c.marcaAprovada === true,
+    "email.assunto": e.assunto,
+    "email.assinatura": e.assinatura,
+    "email.remetenteNome": e.remetenteNome,
+    "email.from": e.from,
+    "email.replyTo": e.replyTo,
+  };
 }
 
-/** Pendências para o envio ficar ligado: o item do certificado e o assunto do e-mail. */
-function pendenciasEnvioCertificado(sessao, marcaDisponivel) {
-  const faltam = pendenciasCertificado(sessao, marcaDisponivel);
-  if (!assuntoDefinido(sessao)) faltam.push("assunto do e-mail");
-  return faltam;
-}
+// ---------------------------------------------------------------------------
+// Certificado pronto para envio: uma regra só (src/prontidao.js) para o
+// checklist de abertura, para sessoes.salvar fora do rascunho (A15), para a
+// criação do envio na conclusão e para o worker no momento do envio.
+// ---------------------------------------------------------------------------
 
 /** Certificado e e-mail como ficarão depois de `upd` (caminhos com ponto). */
 function certificadoDepois(s, upd) {
@@ -666,10 +652,22 @@ function certificadoDepois(s, upd) {
  * - "testar antes" não é possível: o envio de teste usa a configuração salva.
  * O caminho explícito, auditado, é desligar o envio (pausando a fila na aba
  * Envios se houver envios agendados), salvar a mudança, refazer o teste e
- * religar, e o religar passa por esta mesma regra. Em demonstração vale o
- * mesmo, só sem exigir o arquivo oficial da marca (ver pendenciasCertificado).
+ * religar, e o religar passa por esta mesma regra.
+ *
+ * Em demonstração esta regra não recusa nada (decisão de 09/12/2026: "tira a
+ * trava nas sessões de demonstração"). Lá, ligar o envio com pendência,
+ * retirar a aprovação das marcas ou mudar o conteúdo testado com o envio
+ * ligado passa (A04 zera o teste do mesmo jeito). A proteção passa a ser o
+ * envio: a conclusão não cria envio de demonstração com pendência
+ * (publico.js) e o worker cancela, sem gerar PDF nem e-mail, o envio de
+ * demonstração cuja sessão passou a ter pendência (envios.js). As duas
+ * pontas usam pendenciasEnvioDemo (src/prontidao.js), a mesma regra daqui.
+ * Sem esta regra, um salvar pode cair no meio de um envio de teste com o
+ * envio ligado; enviosTeste confere o conteúdo testado no commit para não
+ * dar o item como cumprido para um conteúdo que ninguém testou.
  */
 function exigirEnvioCertificadoPronto(s, upd, marcaDisponivel) {
+  if (s.demo === true) return;
   const depois = certificadoDepois(s, upd);
   if (depois.certificado.ativo !== true) return;
   const faltam = pendenciasEnvioCertificado(depois, marcaDisponivel);
@@ -738,9 +736,15 @@ async function sessoesSalvar(ctx, d) {
   return sessaoParaSaida(await lerSessao(pre.id), await lerConfig());
 }
 
+/**
+ * Checklist de abertura. Cada item diz se está cumprido (`ok`) e se impede a
+ * abertura (`bloqueia`). A sessão abre com todos os itens bloqueantes
+ * cumpridos; um item com `bloqueia: false` pendente continua na lista com o
+ * que falta (aviso), sem virar um "cumprido" falso.
+ */
 async function calcularChecklist(sessao) {
   const itens = [];
-  const add = (item, ok, detalhe) => itens.push({ item, ok: !!ok, detalhe: detalhe || "" });
+  const add = (item, ok, detalhe, { bloqueia = true } = {}) => itens.push({ item, ok: !!ok, bloqueia, detalhe: detalhe || "" });
   add("Título", !!sessao.titulo, sessao.titulo || "Defina o título da sessão.");
   add("Data", dataValida(sessao.data), sessao.data || "Defina a data (AAAA-MM-DD).");
   add("Slug do link", slugValido(sessao.slug), sessao.slug ? `${URL_SITE}/caixa/?s=${sessao.slug}` : "Defina o slug.");
@@ -789,24 +793,52 @@ async function calcularChecklist(sessao) {
       : "CAIXA_CHAVE_DADOS ou CAIXA_CHAVE_HMAC ausente ou fora do formato (32 bytes em base64). Corrija com firebase functions:secrets:set e reimplante as funções."
   );
 
+  // Certificado e e-mail: em sessão real, impedem a abertura (com o envio
+  // ligado, a mesma regra que sessoes.salvar aplica fora do rascunho, A15).
+  // Em demonstração (decisão de 09/12/2026) continuam na lista com o que
+  // falta, mas não impedem abrir: a trava fica no envio, que não sai
+  // enquanto o item não estiver cumprido (pendenciasEnvioDemo, usada na
+  // conclusão e no worker).
+  const demo = sessao.demo === true;
+  const opcaoCert = { bloqueia: !demo };
+  const notaDemo = (pendente, texto) => (demo && pendente ? ` · ${texto}` : "");
   const c = sessao.certificado || {};
   if (c.ativo === true) {
-    // Mesma regra que sessoes.salvar aplica fora do rascunho (A15).
     const faltam = pendenciasCertificado(sessao, marcaCaixaDisponivel());
     let detalhe = faltam.length ? `Falta: ${faltam.join(", ")}` : "OK";
+    detalhe += notaDemo(
+      faltam.length > 0,
+      "Em demonstração, isso não impede abrir a sessão, mas nenhum certificado sai (nem para os destinatários de teste) enquanto este item não estiver cumprido."
+    );
     // Aviso que não bloqueia: textos como "8 e 9 de dezembro de 2026" são
     // legítimos, mas uma data herdada de outra edição precisa ser vista.
     const dataSessao = dataValida(sessao.data) ? dataPorExtenso(sessao.data) : "";
     if (c.dataTexto && dataSessao && !String(c.dataTexto).includes(dataSessao)) {
       detalhe += ` · Atenção: a data do certificado ("${c.dataTexto}") difere da data da sessão ("${dataSessao}").`;
     }
-    add("Certificado configurado e testado", faltam.length === 0, detalhe);
+    add("Certificado configurado e testado", faltam.length === 0, detalhe, opcaoCert);
     const e = sessao.email || {};
-    add("Assunto do e-mail", assuntoDefinido(sessao), e.assunto || "Defina o assunto.");
+    const assunto = assuntoDefinido(sessao);
+    add(
+      "Assunto do e-mail",
+      assunto,
+      (e.assunto || "Defina o assunto.") +
+        notaDemo(!assunto, "Em demonstração, isso não impede abrir a sessão, mas nenhum certificado sai enquanto faltar o assunto."),
+      opcaoCert
+    );
   } else {
-    add("Certificado suspenso com motivo registrado", !!c.suspensoMotivo, c.suspensoMotivo || "Informe o motivo da suspensão.");
+    add(
+      "Certificado suspenso com motivo registrado",
+      !!c.suspensoMotivo,
+      (c.suspensoMotivo || "Informe o motivo da suspensão.") +
+        notaDemo(
+          !c.suspensoMotivo,
+          "Em demonstração, a falta do motivo não impede abrir a sessão. Com o envio desligado, nenhum certificado sai; ao ligá-lo, só sai com o item “Certificado configurado e testado” cumprido."
+        ),
+      opcaoCert
+    );
   }
-  return { itens, ok: itens.every((i) => i.ok), versoes: v };
+  return { itens, ok: itens.every((i) => i.ok || !i.bloqueia), versoes: v };
 }
 
 async function sessoesChecklist(ctx, d) {
@@ -879,7 +911,11 @@ async function sessoesTransicionar(ctx, d) {
       upd.arquivadaEm = agora;
     }
     tx.update(ref, upd);
-    await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, motivo, detalhes: { transicao: t, de: s.status, para: upd.status } }, tx);
+    // Abertura com item pendente que não bloqueia (certificado em
+    // demonstração): fica na auditoria que a sessão abriu assim.
+    const avisos = checklist ? checklist.itens.filter((i) => !i.ok).map((i) => i.item) : [];
+    const detalhes = { transicao: t, de: s.status, para: upd.status, ...(avisos.length ? { pendenciasNaoBloqueantes: avisos } : {}) };
+    await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, motivo, detalhes }, tx);
     return upd.status;
   });
   painel.limparCacheVisao(pre.id);
@@ -2186,7 +2222,20 @@ async function enviosTeste(ctx, d) {
   await db().runTransaction(async (tx) => {
     // Relida no mesmo commit: o PDF leva segundos, e um e-mail de teste (com
     // nome e endereço) criado depois da marcação de exclusão ficaria órfão.
-    await exigirSessao(s.id, tx);
+    const atual = await exigirSessao(s.id, tx);
+    // A mesma releitura confere o conteúdo testado. Um salvar em outra aba
+    // enquanto o PDF era gerado zera um teste que ainda não existia (A04), e
+    // gravar testeEnviadoEm agora daria o item "Certificado configurado e
+    // testado" como cumprido para um conteúdo que ninguém testou: o worker o
+    // enviaria. Com a A15 desligada em demonstração (09/12/2026), isso pode
+    // ocorrer com a sessão aberta e o envio ligado; no rascunho já podia.
+    if (testeVencidoPor(atual, camposTestadosDe(s))) {
+      throw erro(
+        "aborted",
+        "A configuração do certificado ou do e-mail mudou durante o envio de teste, que não foi registrado nem enviado. Recarregue e refaça o envio de teste.",
+        { motivo: "teste_desatualizado" }
+      );
+    }
     tx.create(col("mail").doc(id), doc);
     tx.update(col("sessoes").doc(s.id), { "certificado.testeEnviadoEm": agora, atualizadoEm: agora });
     await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, detalhes: { mailDocId: id, destino: cripto.mascararEmail(email), kb: Math.round(prep.tamanho / 1024) } }, tx);
