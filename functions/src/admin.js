@@ -1,0 +1,2227 @@
+"use strict";
+
+/**
+ * caixaAdmin({ acao, dados }) — tabela de despacho do admin (DESIGN §6.3).
+ *
+ * Cada ação: (1) exige login; (2) confere o papel na tabela PERMISSOES;
+ * (3) confere o escopo da sessão quando a ação toca uma sessão; (4) grava
+ * auditoria em toda escrita (dentro da mesma transação, quando há uma).
+ *
+ * Por desenho, nenhuma ação devolve respostas individuais. Dados pessoais só
+ * aparecem mascarados (suporte) e só são decifrados onde a tarefa exige
+ * (envio de teste, resumo de envios, correção de contato).
+ */
+
+const logger = require("firebase-functions/logger");
+const { HttpsError } = require("firebase-functions/v2/https");
+const { COL, POLITICA, URL_SITE, marcaCaixaDisponivel } = require("./config");
+const util = require("./util");
+const {
+  db,
+  erro,
+  MSG,
+  agoraTs,
+  ts,
+  ms,
+  serializar,
+  novoId,
+  aleatorio,
+  codigoCertificado,
+  embaralhar,
+  letraCodigo,
+  textoLimpo,
+  normalizarEspacos,
+  chaveComparacao,
+  slugValido,
+  slugDe,
+  dataValida,
+  dataPorExtenso,
+  lerCsv,
+  lerConfig,
+  lerSessao,
+  FieldValue,
+} = util;
+const cripto = require("./cripto");
+const seg = require("./seguranca");
+const auditoria = require("./auditoria");
+const envios = require("./envios");
+const painel = require("./painel");
+const retencao = require("./retencao");
+
+const conteudoQ = require("./conteudo/questionario");
+const { PRATICAS_ATUAL, obterPraticas } = require("./conteudo/praticas");
+const { SEMENTES, validarPercentuais } = require("./conteudo/benchmarks");
+const { SEMENTE_ROI, SEMENTES_ROI, roiNumericoDisponivel } = require("./conteudo/roi");
+const { PONTUACAO_ATUAL } = require("./motor/pontuacao");
+const { RECOMENDACAO_ATUAL } = require("./motor/recomendacoes");
+
+const JA_EXISTE = 6; // código gRPC ALREADY_EXISTS do Firestore
+
+// ---------------------------------------------------------------------------
+// Auxiliares
+// ---------------------------------------------------------------------------
+
+function col(nome) {
+  return db().collection(COL[nome]);
+}
+
+function exigirTexto(v, campo, { min = 1, max = 200, multilinha = false } = {}) {
+  const s = textoLimpo(v, max + 1, { multilinha });
+  if (s.length < min || s.length > max) {
+    throw erro("invalid-argument", `Campo "${campo}" inválido (${min}–${max} caracteres).`, { campo });
+  }
+  return s;
+}
+
+function exigirMotivo(v) {
+  const s = textoLimpo(v, 501, { multilinha: true });
+  if (s.length < 5) throw erro("invalid-argument", "Informe o motivo (ao menos 5 caracteres).", { campo: "motivo" });
+  // O motivo também é gravado fora da auditoria (canceladoMotivo,
+  // motivoInvalidacao, historicoRotulos): e-mail digitado nele não fica em claro.
+  return auditoria.redigirTexto(s, 500);
+}
+
+function exigirConfirmacao(dados) {
+  if (dados.confirmacao !== true) {
+    throw erro("failed-precondition", "Esta ação exige confirmação explícita.", { motivo: "confirmacao" });
+  }
+}
+
+async function exigirSessao(sessaoId, tx) {
+  const s = await lerSessao(sessaoId, tx);
+  if (!s) throw erro("not-found", "Sessão não encontrada.", { campo: "sessaoId" });
+  return s;
+}
+
+async function negar(ctx, entidade, detalhes) {
+  await auditoria.registrarSemFalhar({
+    ator: ctx.uid,
+    papel: ctx.papel,
+    acao: ctx.acao,
+    entidade,
+    resultado: "negado",
+    detalhes,
+  });
+  return erro("permission-denied", MSG.semPermissao);
+}
+
+async function exigirEscopo(ctx, sessaoId) {
+  if (!seg.temEscopo(ctx.info, sessaoId)) throw await negar(ctx, { tipo: "sessao", id: sessaoId }, { motivo: "fora do escopo" });
+}
+
+function auditar(ctx, { entidade, motivo, detalhes, resultado = "ok" }, tx) {
+  return auditoria.registrar({ ator: ctx.uid, papel: ctx.papel, acao: ctx.acao, entidade, motivo, resultado, detalhes }, tx);
+}
+
+/** Remove o que não deve sair nem para o admin (HMACs de teste). */
+function sessaoParaSaida(s, cfg) {
+  if (!s) return null;
+  const out = { ...s };
+  if (out.teste) out.teste = { destinatariosMascarados: out.teste.destinatariosMascarados || [] };
+  out.padrao = !!(cfg && cfg.sessaoPadrao === s.id);
+  out.urlParticipante = s.slug ? `${URL_SITE}/caixa/?s=${encodeURIComponent(s.slug)}` : null;
+  return out;
+}
+
+function resumoSessao(s, cfg) {
+  return {
+    id: s.id,
+    slug: s.slug,
+    titulo: s.titulo,
+    data: s.data,
+    status: s.status,
+    demo: s.demo === true,
+    palestrante: s.palestrante || null,
+    escolas: (s.escolas || []).length,
+    abertaEm: s.abertaEm || null,
+    encerradaEm: s.encerradaEm || null,
+    // Retenção: dados pessoais da sessão já excluídos (ver src/retencao.js).
+    piiExcluidaEm: s.piiExcluidaEm || null,
+    criadoEm: s.criadoEm || null,
+    padrao: !!(cfg && cfg.sessaoPadrao === s.id),
+    // Modelo de ROI congelado: comparado com cfg.roiPublicado, mostra quais
+    // sessões abertas ainda não usam o modelo publicado (sessoes.atualizarRoi).
+    roi: (s.versoes && s.versoes.roi) || null,
+    // A aba Envios do admin parte desta lista e mostra "Último teste"; sem
+    // este campo ela dizia "nenhum" mesmo depois do envio de teste.
+    certificado: { testeEnviadoEm: (s.certificado && s.certificado.testeEnviadoEm) || null },
+  };
+}
+
+async function escolasPorIds(ids) {
+  const unicos = [...new Set(ids.filter((i) => typeof i === "string" && i))];
+  if (!unicos.length) return {};
+  const refs = unicos.map((id) => col("escolas").doc(id));
+  const snaps = await db().getAll(...refs);
+  const out = {};
+  snaps.forEach((s) => {
+    if (s.exists) out[s.id] = { id: s.id, ...s.data() };
+  });
+  return out;
+}
+
+function ordenarEscolas(lista) {
+  return lista.sort(
+    (a, b) =>
+      (Number.isFinite(a.ordem) ? a.ordem : 1e9) - (Number.isFinite(b.ordem) ? b.ordem : 1e9) ||
+      String(a.nome || a.rotulo).localeCompare(String(b.nome || b.rotulo), "pt-BR", { numeric: true, sensitivity: "base" })
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sementes e versões atuais
+// ---------------------------------------------------------------------------
+
+async function criarSeAusente(ref, dados) {
+  try {
+    await ref.create(dados);
+    return true;
+  } catch (e) {
+    if (e.code === JA_EXISTE) return false;
+    throw e;
+  }
+}
+
+// Campos de apresentação de uma semente de benchmark que podem ser corrigidos
+// no próprio documento. Todo o resto (percentuais inclusive) só muda com
+// versão nova, porque sessões já abertas congelaram o id.
+const CAMPOS_ROTULO_SEMENTE = ["rotulo", "nota", "modeloOrigem"];
+
+function mesmoValor(a, b) {
+  return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+}
+
+/**
+ * Atualiza rótulo, nota e modelo de origem de um benchmark-semente já
+ * gravado, desde que o documento coincida com a semente em todos os demais
+ * campos. Se qualquer outro campo diverge, o documento não é mais "a
+ * semente" e fica intocado. → true se gravou.
+ */
+async function atualizarRotulosSemente(ref, semente, agora) {
+  return db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return false;
+    const atual = snap.data();
+    for (const [campo, valor] of Object.entries(semente)) {
+      if (!CAMPOS_ROTULO_SEMENTE.includes(campo) && !mesmoValor(atual[campo], valor)) return false;
+    }
+    const upd = {};
+    for (const campo of CAMPOS_ROTULO_SEMENTE) {
+      const valor = semente[campo] === undefined ? null : semente[campo];
+      if (!mesmoValor(atual[campo], valor)) upd[campo] = valor;
+    }
+    if (!Object.keys(upd).length) return false;
+    tx.update(ref, { ...upd, atualizadoEm: agora, atualizadoPor: "semente" });
+    return true;
+  });
+}
+
+async function garantirSementes({ escolas = true } = {}) {
+  const agora = agoraTs();
+  const criados = { benchmarks: [], benchmarksAtualizados: [], roi: [], escolas: 0, config: false };
+  for (const s of SEMENTES) {
+    const { id, ...resto } = s;
+    const semente = JSON.parse(JSON.stringify(resto));
+    const ref = col("benchmarks").doc(id);
+    if (await criarSeAusente(ref, { ...semente, criadoEm: agora, criadoPor: "semente" })) {
+      criados.benchmarks.push(id);
+    } else if (await atualizarRotulosSemente(ref, semente, agora)) {
+      criados.benchmarksAtualizados.push(id);
+    }
+  }
+  if (criados.benchmarksAtualizados.length) painel.limparCacheBenchmarks();
+  for (const s of SEMENTES_ROI) {
+    const { id, ...resto } = s;
+    if (await criarSeAusente(col("roi").doc(id), { ...JSON.parse(JSON.stringify(resto)), criadoEm: agora, criadoPor: "semente" })) {
+      criados.roi.push(id);
+    }
+  }
+  criados.config = await criarSeAusente(col("config").doc("geral"), {
+    sessaoPadrao: null,
+    pausaEnvios: false,
+    atualizadoEm: agora,
+    atualizadoPor: "semente",
+  });
+  if (escolas) {
+    const algum = await col("escolas").limit(1).get();
+    if (algum.empty) {
+      // Ids determinísticos: duas chamadas simultâneas não duplicam a lista.
+      for (let i = 1; i <= 10; i++) {
+        const id = `esc_ficticia${String(i).padStart(2, "0")}`;
+        const ok = await criarSeAusente(col("escolas").doc(id), {
+          nome: `Escola ${i}`,
+          aliases: [],
+          ativo: true,
+          ordem: i,
+          ficticia: true,
+          historicoRotulos: [],
+          criadoEm: agora,
+          atualizadoEm: agora,
+        });
+        if (ok) criados.escolas++;
+      }
+    }
+  }
+  return criados;
+}
+
+function maiorVersao(docs, filtro) {
+  let melhor = null;
+  for (const d of docs) {
+    const v = d.data();
+    if (filtro && !filtro(v)) continue;
+    if (!melhor || (v.versao || 0) > (melhor.data().versao || 0)) melhor = d;
+  }
+  return melhor ? melhor.id : null;
+}
+
+/** Versões que uma sessão congelaria se abrisse agora. */
+async function versoesAtuais() {
+  await garantirSementes({ escolas: false });
+  const [br, eua, roi] = await Promise.all([
+    col("benchmarks").where("grupo", "==", "br").get(),
+    col("benchmarks").where("grupo", "==", "eua").get(),
+    col("roi").get(),
+  ]);
+  const publicado = (v) => v.publicacao === "publicado";
+  // ROI: o publicado (no máximo um). Sem publicado, a hipótese qualitativa:
+  // congelar um modelo ainda não publicado faria a sessão aberta passar a
+  // mostrar números sozinha no dia em que ele fosse publicado, sem passar
+  // pela atualização explícita e auditada (sessoes.atualizarRoi).
+  const qualitativo = roi.docs.some((d) => d.id === SEMENTE_ROI.id) ? SEMENTE_ROI.id : null;
+  const roiId = maiorVersao(roi.docs, (v) => v.status === "publicado") || qualitativo || maiorVersao(roi.docs);
+  return {
+    questionario: conteudoQ.QUESTIONARIO_ATUAL,
+    pontuacao: PONTUACAO_ATUAL,
+    praticas: PRATICAS_ATUAL,
+    recomendacao: RECOMENDACAO_ATUAL,
+    benchmarks: { br: maiorVersao(br.docs, publicado), eua: maiorVersao(eua.docs, publicado) },
+    roi: roiId,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Sessões
+// ---------------------------------------------------------------------------
+
+const PADRAO_PRIVACIDADE = Object.freeze({ k: 5, modo: "anonimo", nominalPermitido: false, amostraLimitadaAbaixoDe: 10 });
+
+// Limites do texto do certificado. Precisam ser IGUAIS aos de
+// src/pdf/certificado.js (LIMITE_TITULO, LIMITE_DATA, LIMITE_SIGNATARIO):
+// gerarCertificado lança erro acima deles, e um valor aceito aqui e recusado
+// lá faria o worker falhar o envio de cada participante da sessão. Não
+// importamos o módulo do PDF para não carregar pdf-lib em toda chamada do
+// admin; o teste "admin: limites do certificado" confere a igualdade.
+const LIMITES_CERTIFICADO = Object.freeze({ titulo: 180, dataTexto: 60, signatario: 120 });
+const ASSUNTO_PADRAO = "Um agradecimento especial pela sua participação!";
+
+function certificadoPadrao(titulo, data) {
+  return {
+    ativo: true,
+    titulo,
+    dataTexto: dataPorExtenso(data),
+    signatario: null,
+    marcaAprovada: false,
+    atrasoMinutos: 30,
+    testeEnviadoEm: null,
+    suspensoMotivo: null,
+  };
+}
+
+function emailPadrao() {
+  return { assunto: ASSUNTO_PADRAO, assinatura: "Guilherme\nAlun Business", remetenteNome: "Alun Business", from: null, replyTo: null };
+}
+
+async function escolasPadrao(demo) {
+  const snap = await col("escolas").where("ativo", "==", true).get();
+  const lista = ordenarEscolas(snap.docs.map((d) => ({ id: d.id, ...d.data() }))).filter((e) => demo || e.ficticia !== true);
+  return lista.map((e) => ({ id: e.id, rotulo: e.nome, codigo: null, ordem: e.ordem ?? null }));
+}
+
+async function reservarSlug(tx, slug, sessaoId) {
+  const ref = col("slugs").doc(slug);
+  const s = await tx.get(ref);
+  if (s.exists && s.get("sessaoId") !== sessaoId) {
+    throw erro("already-exists", "Este slug já está em uso por outra sessão.", { campo: "slug" });
+  }
+  return { ref, existe: s.exists };
+}
+
+async function sessoesCriar(ctx, d) {
+  const titulo = exigirTexto(d.titulo, "titulo", { min: 3, max: 150 });
+  const slug = String(d.slug || slugDe(titulo)).trim().toLowerCase();
+  if (!slugValido(slug)) throw erro("invalid-argument", "Slug inválido: use 3–60 letras minúsculas, números e hífens.", { campo: "slug" });
+  if (!dataValida(d.data)) throw erro("invalid-argument", "Data inválida (AAAA-MM-DD).", { campo: "data" });
+  const demo = d.demo === true;
+  const palestrante = textoLimpo(d.palestrante, 120);
+  const descricao = textoLimpo(d.descricao, 500, { multilinha: true });
+
+  const versoes = await versoesAtuais();
+  const escolas = await escolasPadrao(demo);
+  const id = novoId("ses");
+  const agora = agoraTs();
+  const ref = col("sessoes").doc(id);
+  await db().runTransaction(async (tx) => {
+    const { ref: slugRef } = await reservarSlug(tx, slug, id);
+    tx.create(slugRef, { sessaoId: id, criadoEm: agora });
+    tx.create(ref, {
+      slug,
+      titulo,
+      descricao,
+      data: d.data,
+      tz: "America/Sao_Paulo",
+      palestrante,
+      status: "rascunho",
+      demo,
+      escolas,
+      escolaIds: escolas.map((e) => e.id),
+      versoes,
+      privacidade: { ...PADRAO_PRIVACIDADE },
+      metaPublico: null,
+      certificado: certificadoPadrao(titulo, d.data),
+      email: emailPadrao(),
+      teste: { destinatariosHmac: [], destinatariosMascarados: [] },
+      agregadoGeracao: 0,
+      abertaEm: null,
+      encerradaEm: null,
+      arquivadaEm: null,
+      criadoEm: agora,
+      criadoPor: ctx.uid,
+      atualizadoEm: agora,
+    });
+    await auditar(ctx, { entidade: { tipo: "sessao", id }, detalhes: { slug, demo, escolas: escolas.length } }, tx);
+  });
+  return sessaoParaSaida(await lerSessao(id), await lerConfig());
+}
+
+async function sessoesListar(ctx) {
+  const cfg = await lerConfig();
+  let docs;
+  if (ctx.papel === "admin" || (ctx.info.sessoes || []).includes("*")) {
+    docs = (await col("sessoes").get()).docs;
+  } else {
+    const ids = (ctx.info.sessoes || []).filter((s) => typeof s === "string" && s.startsWith("ses_"));
+    docs = ids.length ? await db().getAll(...ids.map((i) => col("sessoes").doc(i))) : [];
+  }
+  return docs
+    .filter((s) => s.exists)
+    .map((s) => resumoSessao({ id: s.id, ...s.data() }, cfg))
+    .sort((a, b) => String(b.data).localeCompare(String(a.data)) || (ms(b.criadoEm) || 0) - (ms(a.criadoEm) || 0));
+}
+
+async function sessoesObter(ctx, d) {
+  await exigirEscopo(ctx, d.sessaoId);
+  const s = await exigirSessao(d.sessaoId);
+  const cont = await col("sessoes").doc(s.id).collection("submissoes").where("valida", "==", true).count().get();
+  const out = { ...sessaoParaSaida(s, await lerConfig()), contagens: { submissoesValidas: cont.data().count } };
+  if (ctx.papel !== "admin") {
+    // Mínimo privilégio: o mapa código→escola só serve à operação do admin
+    // (e desfaria o modo anônimo do telão). Palestrante e suporte recebem as
+    // escolas sem código nem ordem; a ordem do array é a de cadastro, não a
+    // do sorteio, então não denuncia a letra.
+    out.escolas = (s.escolas || []).map((e) => ({ id: e.id, rotulo: e.rotulo }));
+    delete out.teste;
+  }
+  return out;
+}
+
+const CAMPOS_OPERACIONAIS = ["titulo", "descricao", "palestrante", "metaPublico", "certificado", "email"];
+const CAMPOS_RASCUNHO = [...CAMPOS_OPERACIONAIS, "data", "slug", "escolas", "privacidade"];
+
+function extrairCampos(d) {
+  const fonte = d.campos || d.alteracoes || d.sessao || d;
+  const out = {};
+  for (const [k, v] of Object.entries(fonte || {})) {
+    if (k === "sessaoId" || k === "id" || v === undefined) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+function validarEmailOpcional(v, campo) {
+  if (v == null || v === "") return null;
+  if (!cripto.validarEmail(v)) throw erro("invalid-argument", `E-mail inválido em "${campo}".`, { campo });
+  return cripto.limparEmail(v);
+}
+
+/** Converte os campos pedidos em atualização (caminhos com ponto) validada. */
+async function montarAtualizacaoSessao(sessao, campos) {
+  const upd = {};
+  const rascunho = sessao.status === "rascunho";
+  const permitidos = rascunho ? CAMPOS_RASCUNHO : CAMPOS_OPERACIONAIS;
+  const proibidos = Object.keys(campos).filter((k) => !permitidos.includes(k));
+  if (proibidos.length) {
+    throw erro("failed-precondition", `Com a sessão "${sessao.status}" não é possível alterar: ${proibidos.join(", ")}.`, {
+      motivo: "congelado",
+      campos: proibidos,
+    });
+  }
+  const c = campos;
+  if ("titulo" in c) upd.titulo = exigirTexto(c.titulo, "titulo", { min: 3, max: 150 });
+  if ("descricao" in c) upd.descricao = textoLimpo(c.descricao, 500, { multilinha: true });
+  if ("palestrante" in c) upd.palestrante = textoLimpo(c.palestrante, 120);
+  if ("metaPublico" in c) {
+    const m = c.metaPublico;
+    if (m === null || m === "") upd.metaPublico = null;
+    else if (Number.isInteger(Number(m)) && Number(m) >= 1 && Number(m) <= 100000) upd.metaPublico = Number(m);
+    else throw erro("invalid-argument", "Meta de público inválida.", { campo: "metaPublico" });
+  }
+  if ("data" in c) {
+    if (!dataValida(c.data)) throw erro("invalid-argument", "Data inválida (AAAA-MM-DD).", { campo: "data" });
+    upd.data = c.data;
+  }
+  if ("slug" in c) {
+    const s = String(c.slug || "").trim().toLowerCase();
+    if (!slugValido(s)) throw erro("invalid-argument", "Slug inválido.", { campo: "slug" });
+    if (s !== sessao.slug) upd.slug = s;
+  }
+  if ("escolas" in c) {
+    if (!Array.isArray(c.escolas) || c.escolas.length > 300) throw erro("invalid-argument", "Lista de escolas inválida.", { campo: "escolas" });
+    const ids = c.escolas.map((e) => (typeof e === "string" ? e : e && e.id));
+    if (ids.some((i) => typeof i !== "string") || new Set(ids).size !== ids.length) {
+      throw erro("invalid-argument", "Lista de escolas com itens inválidos ou repetidos.", { campo: "escolas" });
+    }
+    const docs = await escolasPorIds(ids);
+    const faltam = ids.filter((i) => !docs[i] || docs[i].ativo !== true);
+    if (faltam.length) throw erro("invalid-argument", "Há escolas inexistentes ou inativas na lista.", { campo: "escolas", ids: faltam });
+    upd.escolas = ids.map((i) => ({ id: i, rotulo: docs[i].nome, codigo: null, ordem: docs[i].ordem ?? null }));
+    upd.escolaIds = ids;
+  }
+  if ("privacidade" in c) {
+    const p = c.privacidade || {};
+    const atual = { ...PADRAO_PRIVACIDADE, ...(sessao.privacidade || {}) };
+    if ("k" in p) {
+      const k = Number(p.k);
+      if (!Number.isInteger(k) || k < POLITICA.kMinimo || k > POLITICA.kMaximo) {
+        throw erro("invalid-argument", `k deve ser inteiro entre ${POLITICA.kMinimo} e ${POLITICA.kMaximo}.`, { campo: "privacidade.k" });
+      }
+      atual.k = k;
+    }
+    if ("amostraLimitadaAbaixoDe" in p) {
+      const a = Number(p.amostraLimitadaAbaixoDe);
+      if (!Number.isInteger(a) || a < 0 || a > 1000) throw erro("invalid-argument", "Limite de amostra inválido.", { campo: "privacidade.amostraLimitadaAbaixoDe" });
+      atual.amostraLimitadaAbaixoDe = a;
+    }
+    if ("nominalPermitido" in p) atual.nominalPermitido = p.nominalPermitido === true;
+    if ("modo" in p) {
+      if (!["anonimo", "nominal"].includes(p.modo)) throw erro("invalid-argument", "Modo inválido.", { campo: "privacidade.modo" });
+      atual.modo = p.modo;
+    }
+    if (atual.modo === "nominal" && !atual.nominalPermitido) atual.modo = "anonimo";
+    upd.privacidade = atual;
+  }
+  if ("certificado" in c) {
+    const x = c.certificado || {};
+    if (typeof x !== "object") throw erro("invalid-argument", "Configuração inválida.", { campo: "certificado" });
+    if ("ativo" in x) upd["certificado.ativo"] = x.ativo === true;
+    if ("titulo" in x) upd["certificado.titulo"] = exigirTexto(x.titulo, "certificado.titulo", { min: 3, max: LIMITES_CERTIFICADO.titulo });
+    if ("dataTexto" in x) upd["certificado.dataTexto"] = exigirTexto(x.dataTexto, "certificado.dataTexto", { min: 4, max: LIMITES_CERTIFICADO.dataTexto });
+    if ("signatario" in x) upd["certificado.signatario"] = textoLimpo(x.signatario, LIMITES_CERTIFICADO.signatario) || null;
+    if ("marcaAprovada" in x) upd["certificado.marcaAprovada"] = x.marcaAprovada === true;
+    if ("suspensoMotivo" in x) upd["certificado.suspensoMotivo"] = textoLimpo(x.suspensoMotivo, 300, { multilinha: true }) || null;
+    if ("atrasoMinutos" in x) {
+      if (!rascunho) throw erro("failed-precondition", "O atraso só pode mudar com a sessão em rascunho.", { motivo: "congelado" });
+      const a = Number(x.atrasoMinutos);
+      if (!Number.isInteger(a) || a < 1 || a > 1440) throw erro("invalid-argument", "Atraso inválido (1–1440 min).", { campo: "certificado.atrasoMinutos" });
+      upd["certificado.atrasoMinutos"] = a;
+    }
+  }
+  if ("email" in c) {
+    const x = c.email || {};
+    if (typeof x !== "object") throw erro("invalid-argument", "Configuração inválida.", { campo: "email" });
+    if ("assunto" in x) upd["email.assunto"] = exigirTexto(x.assunto, "email.assunto", { min: 3, max: 200 });
+    if ("assinatura" in x) upd["email.assinatura"] = textoLimpo(x.assinatura, 500, { multilinha: true });
+    if ("remetenteNome" in x) upd["email.remetenteNome"] = textoLimpo(x.remetenteNome, 80);
+    if ("from" in x) upd["email.from"] = validarEmailOpcional(x.from, "email.from");
+    if ("replyTo" in x) upd["email.replyTo"] = validarEmailOpcional(x.replyTo, "email.replyTo");
+  }
+
+  // Em rascunho, mudar a data leva junto a data por extenso do certificado
+  // enquanto ela ainda for a automática da data anterior. O formulário
+  // reenvia sempre o valor exibido (o antigo); um texto diferente digitado
+  // pelo admin no mesmo envio prevalece.
+  const certAtual = sessao.certificado || {};
+  if (upd.data && upd.data !== sessao.data) {
+    const automatica = !certAtual.dataTexto || certAtual.dataTexto === dataPorExtenso(sessao.data);
+    const enviado = upd["certificado.dataTexto"];
+    if (automatica && (enviado === undefined || enviado === certAtual.dataTexto)) {
+      upd["certificado.dataTexto"] = dataPorExtenso(upd.data);
+    }
+  }
+
+  if (testeVencidoPor(sessao, upd) && certAtual.testeEnviadoEm) upd["certificado.testeEnviadoEm"] = null;
+  return upd;
+}
+
+/**
+ * O envio de teste vale para a configuração testada (A04): mudou texto do
+ * certificado, aprovação da marca ou remetente/conteúdo do e-mail, o
+ * checklist volta a pedir um teste novo. Compara `upd` com `sessao`.
+ */
+function testeVencidoPor(sessao, upd) {
+  const certAtual = sessao.certificado || {};
+  const emailAtual = sessao.email || {};
+  const norm = (v) => (v === undefined || v === "" ? null : v);
+  const mudou = (chave, atual) => chave in upd && norm(upd[chave]) !== norm(atual);
+  return (
+    mudou("certificado.titulo", certAtual.titulo) ||
+    mudou("certificado.dataTexto", certAtual.dataTexto) ||
+    mudou("certificado.signatario", certAtual.signatario) ||
+    mudou("certificado.marcaAprovada", certAtual.marcaAprovada === true) ||
+    mudou("email.assunto", emailAtual.assunto) ||
+    mudou("email.assinatura", emailAtual.assinatura) ||
+    mudou("email.remetenteNome", emailAtual.remetenteNome) ||
+    mudou("email.from", emailAtual.from) ||
+    mudou("email.replyTo", emailAtual.replyTo)
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Certificado pronto para envio: uma regra só para o checklist de abertura e
+// para sessoes.salvar fora do rascunho (A15).
+// ---------------------------------------------------------------------------
+
+/** O envio de teste conta só com data de verdade; mudar o conteúdo testado o zera (A04). */
+function testeValido(v) {
+  return Number.isFinite(ms(v));
+}
+
+function assuntoDefinido(sessao) {
+  return !!((sessao && sessao.email) || {}).assunto;
+}
+
+/**
+ * O que falta no item "Certificado configurado e testado" (função pura).
+ * `marcaDisponivel` é o resultado de marcaCaixaDisponivel() (arquivo oficial
+ * da marca CAIXA no deploy). A sessão de demonstração dispensa o arquivo e
+ * pode sair com o marcador, como no envio de teste; o resto vale para todas.
+ */
+function pendenciasCertificado(sessao, marcaDisponivel) {
+  const c = (sessao && sessao.certificado) || {};
+  const faltam = [];
+  if (!c.titulo) faltam.push("título");
+  if (!c.dataTexto) faltam.push("data por extenso");
+  if (c.marcaAprovada !== true) faltam.push("aprovação de uso das marcas");
+  // Aprovação sem o arquivo oficial no deploy faria o PDF sair com o
+  // marcador "marca oficial pendente" (só admitido em demonstração).
+  if ((sessao || {}).demo !== true && marcaDisponivel !== true) {
+    faltam.push("arquivo oficial da marca CAIXA no deploy (functions/assets/marca/caixa-oficial.png e novo deploy das funções)");
+  }
+  if (!testeValido(c.testeEnviadoEm)) faltam.push("envio de teste");
+  return faltam;
+}
+
+/** Pendências para o envio ficar ligado: o item do certificado e o assunto do e-mail. */
+function pendenciasEnvioCertificado(sessao, marcaDisponivel) {
+  const faltam = pendenciasCertificado(sessao, marcaDisponivel);
+  if (!assuntoDefinido(sessao)) faltam.push("assunto do e-mail");
+  return faltam;
+}
+
+/** Certificado e e-mail como ficarão depois de `upd` (caminhos com ponto). */
+function certificadoDepois(s, upd) {
+  const r = { ...s, certificado: { ...(s.certificado || {}) }, email: { ...(s.email || {}) } };
+  for (const [k, v] of Object.entries(upd)) {
+    const [raiz, campo, ...resto] = k.split(".");
+    if ((raiz === "certificado" || raiz === "email") && campo && !resto.length) r[raiz][campo] = v;
+  }
+  return r;
+}
+
+/**
+ * A15. Fora do rascunho, o envio do certificado só fica ligado se o
+ * resultado do salvar cumprir a mesma regra que o checklist exige para abrir
+ * (RF-11). Sem isto, bastava abrir com o envio suspenso e ligá-lo depois, por
+ * fora do admin, para pular marca aprovada e envio de teste. Cobre: ligar o
+ * envio, retirar a aprovação das marcas com ele ligado e qualquer salvar que
+ * deixe pendência com ele ligado (inclusive deploy trocado sem o arquivo da
+ * marca). Desligar o envio sempre passa.
+ *
+ * Interação com A04: mudar título, data por extenso, signatário, aprovação
+ * das marcas ou assunto, assinatura e remetente do e-mail zera
+ * testeEnviadoEm (testeVencidoPor). Com o envio ligado, essa mudança é
+ * RECUSADA, em vez de aceita com o teste zerado. Motivos:
+ * - aceitar deixaria o envio ligado com uma configuração nunca testada, e o
+ *   worker gera cada PDF com a configuração da sessão no momento do envio,
+ *   inclusive para quem já está na fila: é o caso que A04 quer impedir;
+ * - desligar o envio por conta própria tiraria o certificado, sem aviso, de
+ *   quem concluir em seguida (A15 b);
+ * - "testar antes" não é possível: o envio de teste usa a configuração salva.
+ * O caminho explícito, auditado, é desligar o envio (pausando a fila na aba
+ * Envios se houver envios agendados), salvar a mudança, refazer o teste e
+ * religar, e o religar passa por esta mesma regra. Em demonstração vale o
+ * mesmo, só sem exigir o arquivo oficial da marca (ver pendenciasCertificado).
+ */
+function exigirEnvioCertificadoPronto(s, upd, marcaDisponivel) {
+  const depois = certificadoDepois(s, upd);
+  if (depois.certificado.ativo !== true) return;
+  const faltam = pendenciasEnvioCertificado(depois, marcaDisponivel);
+  if (!faltam.length) return;
+  const antes = s.certificado || {};
+  const regra = "o certificado precisa cumprir o item “Certificado configurado e testado” do checklist de abertura";
+  let msg;
+  if (antes.ativo !== true) {
+    msg = `Para ligar o envio com a sessão ${s.status}, ${regra}.`;
+  } else if (antes.marcaAprovada === true && depois.certificado.marcaAprovada !== true) {
+    msg =
+      "Com o envio do certificado ligado, a aprovação de uso das marcas não pode ser retirada. Desligue o envio antes (e pause a fila na aba Envios se houver envios agendados).";
+  } else if (testeValido(antes.testeEnviadoEm) && !testeValido(depois.certificado.testeEnviadoEm)) {
+    msg =
+      "Com o envio do certificado ligado, esta alteração mudaria o certificado ou o e-mail já testados e deixaria o envio sem teste. Para alterar: desligue o envio (e pause a fila na aba Envios se houver envios agendados), salve a mudança, refaça o envio de teste e religue o envio.";
+  } else {
+    msg = `Com o envio do certificado ligado, ${regra}. Para salvar sem cumprir, desligue o envio.`;
+  }
+  throw erro("failed-precondition", `${msg} Falta: ${faltam.join(", ")}.`, { motivo: "certificado", faltam });
+}
+
+async function sessoesSalvar(ctx, d) {
+  const campos = extrairCampos(d);
+  if (!Object.keys(campos).length) throw erro("invalid-argument", "Nada para salvar.");
+  const pre = await exigirSessao(d.sessaoId);
+  if (pre.status === "arquivada") throw erro("failed-precondition", "Sessão arquivada não pode ser editada.", { motivo: "arquivada" });
+  const updPre = await montarAtualizacaoSessao(pre, campos);
+  const ref = col("sessoes").doc(pre.id);
+  const marcaDisponivel = marcaCaixaDisponivel();
+  await db().runTransaction(async (tx) => {
+    const s = await exigirSessao(pre.id, tx);
+    if (s.status !== pre.status) throw erro("aborted", "A sessão mudou de status. Recarregue e tente de novo.");
+    // A04 e A15 sobre a leitura da transação: um envio de teste feito em
+    // outra aba depois da leitura de `pre` conta, mas cai se este salvar
+    // mudar o conteúdo testado.
+    const upd = { ...updPre };
+    if (testeVencidoPor(s, upd) && (s.certificado || {}).testeEnviadoEm) upd["certificado.testeEnviadoEm"] = null;
+    if (s.status !== "rascunho") exigirEnvioCertificadoPronto(s, upd, marcaDisponivel);
+    if (upd.slug) {
+      const { ref: novoSlugRef } = await reservarSlug(tx, upd.slug, s.id);
+      tx.set(novoSlugRef, { sessaoId: s.id, criadoEm: agoraTs() });
+      if (s.slug) tx.delete(col("slugs").doc(s.slug));
+    }
+    tx.update(ref, { ...upd, atualizadoEm: agoraTs() });
+    // O admin pede motivo ao mexer numa sessão aberta (e, ao ligar o envio do
+    // certificado com conclusões já feitas, registra quantas ficam sem envio):
+    // ele vai para a auditoria (redigido por auditoria.entrada).
+    const certAntes = (s.certificado || {}).ativo === true;
+    const ligouEnvio = upd["certificado.ativo"] === true && !certAntes;
+    const desligouEnvio = upd["certificado.ativo"] === false && certAntes;
+    await auditar(
+      ctx,
+      {
+        entidade: { tipo: "sessao", id: s.id },
+        motivo: textoLimpo(d.motivo, 500) || null,
+        detalhes: {
+          status: s.status,
+          campos: Object.keys(upd),
+          ...(ligouEnvio || desligouEnvio ? { envioCertificado: ligouEnvio ? "ligado" : "desligado" } : {}),
+        },
+      },
+      tx
+    );
+  });
+  painel.limparCacheVisao(pre.id);
+  return sessaoParaSaida(await lerSessao(pre.id), await lerConfig());
+}
+
+async function calcularChecklist(sessao) {
+  const itens = [];
+  const add = (item, ok, detalhe) => itens.push({ item, ok: !!ok, detalhe: detalhe || "" });
+  add("Título", !!sessao.titulo, sessao.titulo || "Defina o título da sessão.");
+  add("Data", dataValida(sessao.data), sessao.data || "Defina a data (AAAA-MM-DD).");
+  add("Slug do link", slugValido(sessao.slug), sessao.slug ? `${URL_SITE}/caixa/?s=${sessao.slug}` : "Defina o slug.");
+
+  const escolas = sessao.escolas || [];
+  add("Ao menos uma escola", escolas.length >= 1, `${escolas.length} escola(s) na sessão`);
+  const docs = await escolasPorIds(escolas.map((e) => e.id));
+  const ausentes = escolas.filter((e) => !docs[e.id] || docs[e.id].ativo !== true);
+  add("Escolas existentes e ativas", ausentes.length === 0, ausentes.length ? `${ausentes.length} escola(s) inexistente(s) ou inativa(s)` : "OK");
+  const ficticias = escolas.filter((e) => docs[e.id] && docs[e.id].ficticia === true);
+  add(
+    "Sem escolas fictícias em sessão real",
+    sessao.demo === true || ficticias.length === 0,
+    sessao.demo === true ? "Sessão de demonstração: escolas fictícias permitidas" : ficticias.length ? `${ficticias.length} escola(s) fictícia(s)` : "OK"
+  );
+
+  const v = sessao.status === "rascunho" ? await versoesAtuais() : sessao.versoes || {};
+  add("Versão do questionário", !!conteudoQ.obter(v.questionario), v.questionario || "ausente");
+  add("Versão da pontuação", v.pontuacao === PONTUACAO_ATUAL, v.pontuacao || "ausente");
+  add("Versão das práticas", !!obterPraticas(v.praticas), v.praticas || "ausente");
+  add("Versão do algoritmo de recomendação", v.recomendacao === RECOMENDACAO_ATUAL, v.recomendacao || "ausente");
+  const bm = v.benchmarks || {};
+  const [br, eua] = await Promise.all([
+    bm.br ? col("benchmarks").doc(bm.br).get() : null,
+    bm.eua ? col("benchmarks").doc(bm.eua).get() : null,
+  ]);
+  const bmOk = (s) => s && s.exists && s.get("publicacao") === "publicado" && validarPercentuais(s.get("percentuais")).ok;
+  add("Benchmarks publicados (Brasil e EUA)", bmOk(br) && bmOk(eua), `${bm.br || "—"} · ${bm.eua || "—"}`);
+  const roi = v.roi ? await col("roi").doc(v.roi).get() : null;
+  add("Modelo de potencial de valor", roi && roi.exists, v.roi || "ausente");
+  const k = (sessao.privacidade && sessao.privacidade.k) || 0;
+  add("Proteção de grupos (k ≥ 5)", Number.isInteger(k) && k >= POLITICA.kMinimo, `k = ${k}`);
+
+  // Segredos usados por toda participação (cifra do contato e HMAC do
+  // e-mail). Um valor fora do formato passa no deploy e só falharia no
+  // primeiro participante; aqui barra a abertura. Nunca mostra o valor.
+  let chavesOk = false;
+  try {
+    chavesOk = cripto.decifrarJson(cripto.cifrarJson({ t: 1 })).t === 1 && /^[a-f0-9]{64}$/.test(cripto.hmacEmail("verificacao@caixa.invalid"));
+  } catch (_) {
+    chavesOk = false;
+  }
+  add(
+    "Chaves de criptografia válidas",
+    chavesOk,
+    chavesOk
+      ? "OK"
+      : "CAIXA_CHAVE_DADOS ou CAIXA_CHAVE_HMAC ausente ou fora do formato (32 bytes em base64). Corrija com firebase functions:secrets:set e reimplante as funções."
+  );
+
+  const c = sessao.certificado || {};
+  if (c.ativo === true) {
+    // Mesma regra que sessoes.salvar aplica fora do rascunho (A15).
+    const faltam = pendenciasCertificado(sessao, marcaCaixaDisponivel());
+    let detalhe = faltam.length ? `Falta: ${faltam.join(", ")}` : "OK";
+    // Aviso que não bloqueia: textos como "8 e 9 de dezembro de 2026" são
+    // legítimos, mas uma data herdada de outra edição precisa ser vista.
+    const dataSessao = dataValida(sessao.data) ? dataPorExtenso(sessao.data) : "";
+    if (c.dataTexto && dataSessao && !String(c.dataTexto).includes(dataSessao)) {
+      detalhe += ` · Atenção: a data do certificado ("${c.dataTexto}") difere da data da sessão ("${dataSessao}").`;
+    }
+    add("Certificado configurado e testado", faltam.length === 0, detalhe);
+    const e = sessao.email || {};
+    add("Assunto do e-mail", assuntoDefinido(sessao), e.assunto || "Defina o assunto.");
+  } else {
+    add("Certificado suspenso com motivo registrado", !!c.suspensoMotivo, c.suspensoMotivo || "Informe o motivo da suspensão.");
+  }
+  return { itens, ok: itens.every((i) => i.ok), versoes: v };
+}
+
+async function sessoesChecklist(ctx, d) {
+  const s = await exigirSessao(d.sessaoId);
+  return (await calcularChecklist(s)).itens;
+}
+
+async function sessoesTransicionar(ctx, d) {
+  const t = d.transicao || d.para || d.operacao || d.tipo || d.evento;
+  if (!["abrir", "encerrar", "reabrir", "arquivar"].includes(t)) {
+    throw erro("invalid-argument", "Transição inválida (abrir, encerrar, reabrir ou arquivar).", { campo: "transicao" });
+  }
+  const pre = await exigirSessao(d.sessaoId);
+  const motivo = t === "reabrir" ? exigirMotivo(d.motivo) : textoLimpo(d.motivo, 500) || null;
+
+  let checklist = null;
+  let escolasDocs = null;
+  if (t === "abrir") {
+    if (pre.status !== "rascunho") throw erro("failed-precondition", "Só uma sessão em rascunho pode ser aberta.", { motivo: "status" });
+    checklist = await calcularChecklist(pre);
+    if (!checklist.ok) {
+      throw erro("failed-precondition", "A sessão não cumpre os requisitos de abertura.", { motivo: "checklist", checklist: checklist.itens });
+    }
+    escolasDocs = await escolasPorIds((pre.escolas || []).map((e) => e.id));
+  }
+
+  const ref = col("sessoes").doc(pre.id);
+  const agora = agoraTs();
+  const novo = await db().runTransaction(async (tx) => {
+    const s = await exigirSessao(pre.id, tx);
+    const upd = { atualizadoEm: agora };
+    if (t === "abrir") {
+      if (s.status !== "rascunho") throw erro("failed-precondition", "A sessão mudou de status.", { motivo: "status" });
+      // Sorteio dos códigos anônimos: a letra não acompanha a ordem
+      // alfabética, então "Escola A" não denuncia o nome.
+      const sorteadas = embaralhar(s.escolas || []);
+      const codigos = new Map(sorteadas.map((e, i) => [e.id, letraCodigo(i)]));
+      upd.escolas = (s.escolas || []).map((e) => ({
+        id: e.id,
+        rotulo: (escolasDocs[e.id] && escolasDocs[e.id].nome) || e.rotulo,
+        codigo: codigos.get(e.id),
+        ordem: e.ordem ?? null,
+      }));
+      upd.escolaIds = upd.escolas.map((e) => e.id);
+      upd.versoes = checklist.versoes;
+      upd.status = "aberta";
+      upd.abertaEm = agora;
+    } else if (t === "encerrar") {
+      if (s.status !== "aberta") throw erro("failed-precondition", "Só uma sessão aberta pode ser encerrada.", { motivo: "status" });
+      upd.status = "encerrada";
+      upd.encerradaEm = agora;
+    } else if (t === "reabrir") {
+      if (s.status !== "encerrada") throw erro("failed-precondition", "Só uma sessão encerrada pode ser reaberta.", { motivo: "status" });
+      // Passado o prazo de retenção, os dados pessoais saem (ou já saíram):
+      // reabrir perderia a unicidade por e-mail e esticaria o prazo.
+      if (s.piiExcluidaEm || retencao.prazoVencido(s, Date.now())) {
+        throw erro(
+          "failed-precondition",
+          "Esta sessão passou do prazo de retenção dos dados pessoais e não pode ser reaberta. Para uma nova edição, duplique a sessão.",
+          { motivo: "retencao" }
+        );
+      }
+      upd.status = "aberta";
+      upd.reabertaEm = agora;
+    } else if (t === "arquivar") {
+      if (!["encerrada", "rascunho"].includes(s.status)) {
+        throw erro("failed-precondition", "Encerre a sessão antes de arquivar.", { motivo: "status" });
+      }
+      upd.status = "arquivada";
+      upd.arquivadaEm = agora;
+    }
+    tx.update(ref, upd);
+    await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, motivo, detalhes: { transicao: t, de: s.status, para: upd.status } }, tx);
+    return upd.status;
+  });
+  painel.limparCacheVisao(pre.id);
+  return { status: novo, sessao: sessaoParaSaida(await lerSessao(pre.id), await lerConfig()) };
+}
+
+async function sessoesDuplicar(ctx, d) {
+  const orig = await exigirSessao(d.sessaoId);
+  const titulo = d.titulo ? exigirTexto(d.titulo, "titulo", { min: 3, max: 150 }) : `${orig.titulo} (cópia)`.slice(0, 150);
+  const data = d.data && dataValida(d.data) ? d.data : orig.data;
+  let slug = d.slug ? String(d.slug).trim().toLowerCase() : `${String(orig.slug || "sessao").slice(0, 45)}-${aleatorio(4)}`;
+  if (!slugValido(slug)) throw erro("invalid-argument", "Slug inválido.", { campo: "slug" });
+
+  const versoes = await versoesAtuais();
+  const id = novoId("ses");
+  const agora = agoraTs();
+  const escolas = (orig.escolas || []).map((e) => ({ id: e.id, rotulo: e.rotulo, codigo: null, ordem: e.ordem ?? null }));
+  // Do certificado de origem fica a configuração (título da palestra,
+  // signatário, aprovação, atraso). A data por extenso acompanha a data nova
+  // (senão a edição nova sairia com a data da anterior), e o teste refaz-se.
+  const oc = orig.certificado || {};
+  const cert = {
+    ...certificadoPadrao(oc.titulo || titulo, data),
+    ...oc,
+    dataTexto: data !== orig.data || !oc.dataTexto ? dataPorExtenso(data) : oc.dataTexto,
+    testeEnviadoEm: null,
+  };
+  await db().runTransaction(async (tx) => {
+    const { ref: slugRef } = await reservarSlug(tx, slug, id);
+    tx.create(slugRef, { sessaoId: id, criadoEm: agora });
+    // Copia só configuração: nada de pessoas, respostas, jobs, logs nem
+    // destinatários de teste (que são pessoas).
+    tx.create(col("sessoes").doc(id), {
+      slug,
+      titulo,
+      descricao: orig.descricao || "",
+      data,
+      tz: orig.tz || "America/Sao_Paulo",
+      palestrante: orig.palestrante || "",
+      status: "rascunho",
+      demo: orig.demo === true,
+      escolas,
+      escolaIds: escolas.map((e) => e.id),
+      versoes,
+      privacidade: { ...PADRAO_PRIVACIDADE, ...(orig.privacidade || {}), modo: "anonimo" },
+      metaPublico: orig.metaPublico ?? null,
+      certificado: cert,
+      email: { ...emailPadrao(), ...(orig.email || {}) },
+      teste: { destinatariosHmac: [], destinatariosMascarados: [] },
+      agregadoGeracao: 0,
+      duplicadaDe: orig.id,
+      abertaEm: null,
+      encerradaEm: null,
+      arquivadaEm: null,
+      criadoEm: agora,
+      criadoPor: ctx.uid,
+      atualizadoEm: agora,
+    });
+    await auditar(ctx, { entidade: { tipo: "sessao", id }, detalhes: { duplicadaDe: orig.id, slug } }, tx);
+  });
+  return sessaoParaSaida(await lerSessao(id), await lerConfig());
+}
+
+async function sessoesTesteDestinatarios(ctx, d) {
+  const s = await exigirSessao(d.sessaoId);
+  if (s.demo !== true) throw erro("failed-precondition", "Destinatários de teste só existem em sessão de demonstração.", { motivo: "nao_demo" });
+  const lista = Array.isArray(d.emails) ? d.emails : [];
+  if (lista.length > 20) throw erro("invalid-argument", "No máximo 20 destinatários de teste.", { campo: "emails" });
+  const validos = [];
+  for (const e of lista) {
+    if (!cripto.validarEmail(e)) throw erro("invalid-argument", "Há e-mail inválido na lista.", { campo: "emails" });
+    validos.push(cripto.normalizarEmail(e));
+  }
+  const unicos = [...new Set(validos)];
+  await db().runTransaction(async (tx) => {
+    await exigirSessao(s.id, tx);
+    tx.update(col("sessoes").doc(s.id), {
+      "teste.destinatariosHmac": unicos.map((e) => cripto.hmacEmail(e)),
+      "teste.destinatariosMascarados": unicos.map((e) => cripto.mascararEmail(e)),
+      atualizadoEm: agoraTs(),
+    });
+    await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, detalhes: { quantidade: unicos.length } }, tx);
+  });
+  return { destinatariosMascarados: unicos.map((e) => cripto.mascararEmail(e)) };
+}
+
+/**
+ * Troca o modelo de ROI congelado numa sessão aberta ou encerrada — para
+ * quando o modelo é publicado depois da abertura. Só muda a apresentação do
+ * potencial de valor: respostas, pontuação, agregado e demais versões ficam
+ * como estão. Em rascunho não se aplica (a sessão ainda não congelou nada e
+ * já mostra o publicado atual).
+ */
+async function sessoesAtualizarRoi(ctx, d) {
+  exigirConfirmacao(d);
+  const roiId = exigirRoiId(d.roiId, "roiId");
+  await exigirEscopo(ctx, d.sessaoId);
+  const pre = await exigirSessao(d.sessaoId);
+  const ref = col("sessoes").doc(pre.id);
+  const r = await db().runTransaction(async (tx) => {
+    const s = await exigirSessao(pre.id, tx);
+    const m = await tx.get(col("roi").doc(roiId));
+    if (!["aberta", "encerrada"].includes(s.status)) {
+      throw erro("failed-precondition", "Só sessões abertas ou encerradas têm modelo de ROI congelado para atualizar.", { motivo: "status", status: s.status });
+    }
+    if (!m.exists) throw erro("not-found", "Modelo de ROI não encontrado.", { campo: "roiId" });
+    if (m.get("status") !== "publicado") {
+      throw erro("failed-precondition", "Só o modelo de ROI publicado pode ser aplicado a uma sessão.", { motivo: "nao_publicado" });
+    }
+    const de = (s.versoes && s.versoes.roi) || null;
+    if (de === roiId) return { de, alterado: false };
+    const agora = agoraTs();
+    tx.update(ref, { "versoes.roi": roiId, roiAtualizadoEm: agora, roiAtualizadoPor: ctx.uid, atualizadoEm: agora });
+    await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, motivo: textoLimpo(d.motivo, 500) || null, detalhes: { status: s.status, de, para: roiId } }, tx);
+    return { de, alterado: true };
+  });
+  painel.limparCacheVisao(pre.id);
+  return { sessaoId: pre.id, roi: roiId, de: r.de, alterado: r.alterado, sessao: sessaoParaSaida(await lerSessao(pre.id), await lerConfig()) };
+}
+
+// ---------------------------------------------------------------------------
+// Configuração geral
+// ---------------------------------------------------------------------------
+
+async function configSalvar(ctx, d) {
+  const upd = {};
+  if ("sessaoPadrao" in d) {
+    if (d.sessaoPadrao === null || d.sessaoPadrao === "") upd.sessaoPadrao = null;
+    else {
+      const s = await exigirSessao(d.sessaoPadrao);
+      upd.sessaoPadrao = s.id;
+    }
+  }
+  if ("pausaEnvios" in d) upd.pausaEnvios = d.pausaEnvios === true;
+  if (!Object.keys(upd).length) throw erro("invalid-argument", "Nada para salvar.");
+  await db().runTransaction(async (tx) => {
+    tx.set(col("config").doc("geral"), { ...upd, atualizadoEm: agoraTs(), atualizadoPor: ctx.uid }, { merge: true });
+    await auditar(ctx, { entidade: { tipo: "config", id: "geral" }, detalhes: upd }, tx);
+  });
+  return lerConfig();
+}
+
+// ---------------------------------------------------------------------------
+// Escolas
+// ---------------------------------------------------------------------------
+
+const RE_ESCOLA = /^esc_[a-z0-9]{4,24}$/;
+
+async function escolasListar() {
+  const snap = await col("escolas").get();
+  return ordenarEscolas(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+}
+
+function limparAliases(v) {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.map((a) => textoLimpo(a, 150)).filter((a) => a.length >= 2))].slice(0, 20);
+}
+
+async function escolasSalvar(ctx, d) {
+  const e = d.escola && typeof d.escola === "object" ? d.escola : d;
+  const agora = agoraTs();
+  if (!e.id) {
+    // Criação.
+    const nome = exigirTexto(e.nome, "nome", { min: 2, max: 150 });
+    const todas = await escolasListar();
+    const chave = chaveComparacao(nome);
+    if (todas.some((x) => chaveComparacao(x.nome) === chave || (x.aliases || []).some((a) => chaveComparacao(a) === chave))) {
+      throw erro("already-exists", "Já existe uma escola com este nome (ou apelido).", { campo: "nome" });
+    }
+    const id = novoId("esc");
+    const ordem = Number.isFinite(Number(e.ordem)) && e.ordem !== null && e.ordem !== "" ? Number(e.ordem) : Math.max(0, ...todas.map((x) => Number(x.ordem) || 0)) + 1;
+    const doc = {
+      nome,
+      aliases: limparAliases(e.aliases),
+      ativo: e.ativo !== false,
+      ordem,
+      ficticia: e.ficticia === true,
+      historicoRotulos: [],
+      criadoEm: agora,
+      atualizadoEm: agora,
+    };
+    await db().runTransaction(async (tx) => {
+      tx.create(col("escolas").doc(id), doc);
+      await auditar(ctx, { entidade: { tipo: "escola", id }, detalhes: { nome } }, tx);
+    });
+    return { id, ...doc };
+  }
+
+  if (typeof e.id !== "string" || !RE_ESCOLA.test(e.id)) throw erro("invalid-argument", "Escola inválida.", { campo: "id" });
+  const ref = col("escolas").doc(e.id);
+
+  if (d.remover === true || e.remover === true) {
+    // Remoção só se nenhuma sessão usa a escola: com submissão, o id precisa
+    // continuar existindo (desative em vez de remover).
+    const usos = await col("sessoes").where("escolaIds", "array-contains", e.id).limit(1).get();
+    if (!usos.empty) {
+      throw erro("failed-precondition", "Escola usada em sessão não pode ser removida. Desative-a.", { motivo: "em_uso" });
+    }
+    await db().runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) throw erro("not-found", "Escola não encontrada.");
+      tx.delete(ref);
+      await auditar(ctx, { entidade: { tipo: "escola", id: e.id }, motivo: textoLimpo(d.motivo, 500) || null, detalhes: { removida: true } }, tx);
+    });
+    return { id: e.id, removida: true };
+  }
+
+  const atual = await ref.get();
+  if (!atual.exists) throw erro("not-found", "Escola não encontrada.");
+  const a = atual.data();
+  const upd = { atualizadoEm: agora };
+  let novoNome = null;
+  let motivo = null;
+  if ("nome" in e) {
+    const nome = exigirTexto(e.nome, "nome", { min: 2, max: 150 });
+    if (nome !== a.nome) {
+      // Correção de rótulo oficial: exige motivo e fica no histórico; o id
+      // nunca muda, então submissões continuam ligadas à mesma escola.
+      motivo = exigirMotivo(d.motivo || e.motivo);
+      novoNome = nome;
+      upd.nome = nome;
+      upd.historicoRotulos = [...(a.historicoRotulos || []), { de: a.nome, para: nome, em: agora, por: ctx.uid, motivo }].slice(-50);
+    }
+  }
+  if ("aliases" in e) upd.aliases = limparAliases(e.aliases);
+  if ("ativo" in e) upd.ativo = e.ativo === true;
+  if ("ordem" in e && Number.isFinite(Number(e.ordem))) upd.ordem = Number(e.ordem);
+  if ("ficticia" in e) upd.ficticia = e.ficticia === true;
+
+  // Sessões que mostram esta escola recebem o rótulo corrigido.
+  const sessoesUsando = novoNome ? await col("sessoes").where("escolaIds", "array-contains", e.id).get() : null;
+  await db().runTransaction(async (tx) => {
+    const refsSessoes = sessoesUsando ? sessoesUsando.docs.map((s) => s.ref) : [];
+    const snaps = [];
+    for (const r of refsSessoes) snaps.push(await tx.get(r));
+    tx.update(ref, upd);
+    for (const s of snaps) {
+      if (!s.exists) continue;
+      const escolas = (s.get("escolas") || []).map((x) => (x.id === e.id ? { ...x, rotulo: novoNome } : x));
+      tx.update(s.ref, { escolas, atualizadoEm: agora });
+    }
+    await auditar(ctx, { entidade: { tipo: "escola", id: e.id }, motivo, detalhes: { campos: Object.keys(upd), sessoesAtualizadas: snaps.length } }, tx);
+  });
+  if (sessoesUsando) sessoesUsando.docs.forEach((s) => painel.limparCacheVisao(s.id));
+  return { id: e.id, ...a, ...upd };
+}
+
+/** Prévia de importação (função pura sobre o CSV + escolas existentes). */
+function previaImportacao(texto, existentes) {
+  const { linhas } = lerCsv(texto);
+  const chavesExistentes = new Map();
+  for (const x of existentes) {
+    chavesExistentes.set(chaveComparacao(x.nome), x);
+    for (const al of x.aliases || []) chavesExistentes.set(chaveComparacao(al), x);
+  }
+  const novas = [];
+  const duplicadas = [];
+  const invalidas = [];
+  const vistas = new Map();
+  let inicio = 0;
+  if (linhas.length && /^(nome|escola|nome da escola)$/i.test(normalizarEspacos(linhas[0].campos[0]))) inicio = 1;
+  for (let i = inicio; i < linhas.length; i++) {
+    const { numero, campos } = linhas[i];
+    const nome = normalizarEspacos(campos[0]);
+    const tamanho = Array.from(nome).length;
+    if (tamanho < 2 || tamanho > 150 || !/\p{L}/u.test(nome)) {
+      invalidas.push({ linha: numero, conteudo: nome.slice(0, 160), motivo: "Nome deve ter de 2 a 150 caracteres." });
+      continue;
+    }
+    const chave = chaveComparacao(nome);
+    if (chavesExistentes.has(chave)) {
+      duplicadas.push({ linha: numero, nome, existente: chavesExistentes.get(chave).nome, motivo: "já cadastrada" });
+      continue;
+    }
+    if (vistas.has(chave)) {
+      duplicadas.push({ linha: numero, nome, existente: vistas.get(chave), motivo: "repetida no arquivo" });
+      continue;
+    }
+    vistas.set(chave, nome);
+    const aliases = campos.slice(1).map((c) => normalizarEspacos(c)).filter((c) => c.length >= 2);
+    novas.push({ linha: numero, nome, aliases });
+  }
+  return { novas, duplicadas, invalidas, total: linhas.length - inicio };
+}
+
+function lerTextoCsv(d) {
+  const t = d.csv ?? d.conteudo ?? d.texto;
+  if (typeof t !== "string" || !t.trim()) throw erro("invalid-argument", "Envie o conteúdo do CSV.", { campo: "csv" });
+  if (t.length > 200000) throw erro("invalid-argument", "Arquivo grande demais (máx. 200 KB).", { campo: "csv" });
+  return t;
+}
+
+async function escolasImportarPrevia(ctx, d) {
+  const p = previaImportacao(lerTextoCsv(d), await escolasListar());
+  if (p.total > 500) throw erro("invalid-argument", "No máximo 500 linhas por importação.", { campo: "csv" });
+  return p;
+}
+
+async function escolasImportarConfirmar(ctx, d) {
+  // Recalcula a prévia no servidor (nunca confia na lista do cliente).
+  const existentes = await escolasListar();
+  const p = previaImportacao(lerTextoCsv(d), existentes);
+  if (p.total > 500) throw erro("invalid-argument", "No máximo 500 linhas por importação.", { campo: "csv" });
+  const ficticia = d.ficticia === true;
+  let ordem = Math.max(0, ...existentes.map((x) => Number(x.ordem) || 0));
+  const agora = agoraTs();
+  const criadas = [];
+  const lote = db().batch();
+  for (const n of p.novas) {
+    const id = novoId("esc");
+    ordem += 1;
+    lote.create(col("escolas").doc(id), {
+      nome: n.nome,
+      aliases: limparAliases(n.aliases),
+      ativo: true,
+      ordem,
+      ficticia,
+      historicoRotulos: [],
+      criadoEm: agora,
+      atualizadoEm: agora,
+    });
+    criadas.push({ id, nome: n.nome });
+  }
+  lote.create(
+    col("auditoria").doc(),
+    auditoria.entrada({ ator: ctx.uid, papel: ctx.papel, acao: ctx.acao, entidade: { tipo: "escola", id: null }, detalhes: { criadas: criadas.length, duplicadas: p.duplicadas.length, invalidas: p.invalidas.length } })
+  );
+  await lote.commit();
+  return { criadas, duplicadas: p.duplicadas, invalidas: p.invalidas };
+}
+
+// ---------------------------------------------------------------------------
+// Benchmarks e ROI (versões imutáveis; ROI tem fluxo de status)
+// ---------------------------------------------------------------------------
+
+async function benchmarksListar() {
+  const snap = await col("benchmarks").get();
+  return snap.docs
+    .map((d) => {
+      const b = d.data();
+      return { id: d.id, ...b, modeloOrigem: b.modeloOrigem || null };
+    })
+    .sort((a, b) => String(a.grupo).localeCompare(String(b.grupo)) || (b.versao || 0) - (a.versao || 0));
+}
+
+async function benchmarksCriarVersao(ctx, d) {
+  const grupo = d.grupo;
+  if (!["br", "eua"].includes(grupo)) throw erro("invalid-argument", "Grupo inválido (br ou eua).", { campo: "grupo" });
+  const percentuais = Array.isArray(d.percentuais) ? d.percentuais.map(Number) : null;
+  const v = validarPercentuais(percentuais);
+  if (!v.ok) throw erro("invalid-argument", v.erro, { campo: "percentuais" });
+  const rotulo = exigirTexto(d.rotulo, "rotulo", { min: 3, max: 150 });
+  const doc = {
+    grupo,
+    rotulo,
+    percentuais,
+    origem: textoLimpo(d.origem, 500),
+    universo: textoLimpo(d.universo, 300) || null,
+    ano: Number.isInteger(Number(d.ano)) && d.ano !== null && d.ano !== "" ? Number(d.ano) : null,
+    verificacao: d.verificacao === "verificado" ? "verificado" : "nao_verificado",
+    nota: textoLimpo(d.nota, 500, { multilinha: true }),
+    // Com que nomenclatura de níveis a série foi levantada (ex.: a de 2025).
+    modeloOrigem: (typeof d.modeloOrigem === "string" && textoLimpo(d.modeloOrigem, 150)) || null,
+    publicacao: d.publicacao === "publicado" ? "publicado" : "rascunho",
+    criadoEm: agoraTs(),
+    criadoPor: ctx.uid,
+  };
+  const existentes = await col("benchmarks").where("grupo", "==", grupo).get();
+  doc.versao = Math.max(0, ...existentes.docs.map((x) => x.get("versao") || 0)) + 1;
+  const id = `${grupo}-v${doc.versao}-${aleatorio(4)}`;
+  await db().runTransaction(async (tx) => {
+    tx.create(col("benchmarks").doc(id), doc);
+    await auditar(ctx, { entidade: { tipo: "benchmark", id }, detalhes: { grupo, versao: doc.versao, publicacao: doc.publicacao } }, tx);
+  });
+  return { id, ...doc };
+}
+
+async function roiListar() {
+  const snap = await col("roi").get();
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.versao || 0) - (a.versao || 0));
+}
+
+function numeroOuNulo(v, campo) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw erro("invalid-argument", `Valor numérico inválido em "${campo}".`, { campo });
+  return n;
+}
+
+async function roiCriarVersao(ctx, d) {
+  const rotulo = exigirTexto(d.rotulo, "rotulo", { min: 3, max: 150 });
+  const niveisIn = Array.isArray(d.niveis) ? d.niveis : [];
+  const niveis = [1, 2, 3, 4].map((nivel) => {
+    const x = niveisIn.find((y) => y && Number(y.nivel) === nivel) || {};
+    const min = numeroOuNulo(x.min, `niveis.${nivel}.min`);
+    const max = numeroOuNulo(x.max, `niveis.${nivel}.max`);
+    if (min !== null && max !== null && min > max) throw erro("invalid-argument", `Mínimo maior que máximo no nível ${nivel}.`, { campo: "niveis" });
+    return {
+      nivel,
+      rotuloCalculadora: textoLimpo(x.rotuloCalculadora, 150) || null,
+      unidade: textoLimpo(x.unidade, 40) || null,
+      min,
+      max,
+      central: numeroOuNulo(x.central, `niveis.${nivel}.central`),
+      periodo: textoLimpo(x.periodo, 80) || null,
+      premissas: textoLimpo(x.premissas, 1000, { multilinha: true }) || null,
+    };
+  });
+  const existentes = await col("roi").get();
+  const versao = Math.max(0, ...existentes.docs.map((x) => x.get("versao") || 0)) + 1;
+  const id = `roi-v${versao}-${aleatorio(4)}`;
+  const doc = {
+    versao,
+    rotulo,
+    status: "rascunho",
+    fonte: textoLimpo(d.fonte, 500),
+    responsavel: textoLimpo(d.responsavel, 150) || null,
+    aprovadoEm: null,
+    niveis,
+    criadoEm: agoraTs(),
+    criadoPor: ctx.uid,
+  };
+  await db().runTransaction(async (tx) => {
+    tx.create(col("roi").doc(id), doc);
+    await auditar(ctx, { entidade: { tipo: "roi", id }, detalhes: { versao } }, tx);
+  });
+  return { id, ...doc };
+}
+
+const RE_ROI_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+function exigirRoiId(v, campo) {
+  const id = typeof v === "string" ? v.trim() : "";
+  if (!RE_ROI_ID.test(id)) throw erro("invalid-argument", "Modelo de ROI inválido.", { campo });
+  return id;
+}
+
+function temNumero(linha) {
+  return !!linha && ["min", "max", "central"].some((k) => typeof linha[k] === "number" && Number.isFinite(linha[k]));
+}
+
+/**
+ * Muda o status de um modelo de ROI. Regras da publicação:
+ * - exige confirmação explícita para publicar e para despublicar (as duas
+ *   mudam o que o painel e o telão mostram);
+ * - um modelo com números só é publicado se, publicado, liberaria os números
+ *   (roiNumericoDisponivel); um modelo sem número nenhum (qualitativo) pode;
+ * - grava quem publicou e quando; sem responsável informado, o responsável
+ *   passa a ser quem publicou;
+ * - no máximo um publicado: publicar um despublica o anterior (volta a
+ *   "validado"), com auditoria de cada um, na mesma transação.
+ */
+async function roiAlterarStatus(ctx, d) {
+  const status = d.status;
+  if (!["rascunho", "validado", "publicado"].includes(status)) throw erro("invalid-argument", "Status inválido.", { campo: "status" });
+  const id = exigirRoiId(d.id, "id");
+  if (status === "publicado") exigirConfirmacao(d);
+  const motivo = textoLimpo(d.motivo, 500) || null;
+  const ref = col("roi").doc(id);
+  // Todas as publicações leem e gravam este documento: duas publicações
+  // simultâneas entram em conflito e a segunda refaz a leitura, vendo o
+  // publicado pela primeira. Sem isso, a consulta "status == publicado" de
+  // cada uma não enxergaria a outra e os dois modelos ficariam publicados.
+  const trava = col("config").doc("geral");
+  const r = await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw erro("not-found", "Modelo não encontrado.", { campo: "id" });
+    const m = s.data();
+    const mexeEmPublicado = status === "publicado" || m.status === "publicado";
+    if (mexeEmPublicado && d.confirmacao !== true) {
+      throw erro("failed-precondition", "Esta ação exige confirmação explícita.", { motivo: "confirmacao" });
+    }
+    const publicados = mexeEmPublicado ? await tx.get(col("roi").where("status", "==", "publicado")) : null;
+    if (mexeEmPublicado) await tx.get(trava);
+
+    if (status === "publicado") {
+      if (!m.fonte) throw erro("failed-precondition", "Para publicar, o modelo precisa de fonte.", { motivo: "incompleto" });
+      const qualitativo = !(m.niveis || []).some(temNumero);
+      if (!qualitativo && !roiNumericoDisponivel({ ...m, status: "publicado" })) {
+        throw erro("failed-precondition", "Para publicar um modelo com números, os quatro níveis precisam de unidade e de valor central ou mínimo e máximo.", {
+          motivo: "incompleto",
+        });
+      }
+    }
+
+    const agora = agoraTs();
+    const upd = { status, atualizadoEm: agora };
+    if (status !== "rascunho" && !m.aprovadoEm) upd.aprovadoEm = agora;
+    if (status === "rascunho") upd.aprovadoEm = null;
+    if (status === "publicado" && m.status !== "publicado") {
+      upd.publicadoEm = agora;
+      upd.publicadoPor = ctx.uid;
+      if (!m.responsavel) upd.responsavel = ctx.uid;
+    }
+    if (status !== "publicado" && m.status === "publicado") {
+      upd.despublicadoEm = agora;
+      upd.despublicadoPor = ctx.uid;
+    }
+
+    const despublicados = [];
+    if (status === "publicado") {
+      for (const outro of publicados.docs) {
+        if (outro.id === id) continue;
+        despublicados.push(outro.id);
+        tx.update(outro.ref, { status: "validado", atualizadoEm: agora, despublicadoEm: agora, despublicadoPor: ctx.uid, substituidoPor: id });
+        await auditar(ctx, { entidade: { tipo: "roi", id: outro.id }, motivo, detalhes: { de: "publicado", para: "validado", substituidoPor: id } }, tx);
+      }
+    }
+    tx.update(ref, upd);
+    if (mexeEmPublicado) {
+      const restantes = publicados.docs.filter((x) => x.id !== id).map((x) => x.id);
+      const atual = status === "publicado" ? id : restantes[0] || null;
+      tx.set(trava, { roiPublicado: atual, roiPublicadoEm: agora, roiPublicadoPor: ctx.uid }, { merge: true });
+    }
+    await auditar(ctx, { entidade: { tipo: "roi", id }, motivo, detalhes: { de: m.status, para: status, despublicados } }, tx);
+    return { modelo: { id, ...m, ...upd }, despublicados };
+  });
+  // Painel e telão leem o status do modelo a cada visão; o cache curto da
+  // visão desta instância sai já.
+  painel.limparCacheVisao();
+  return { id, status, modelo: r.modelo, despublicados: r.despublicados };
+}
+
+async function roiPublicar(ctx, d) {
+  return roiAlterarStatus(ctx, { ...d, status: "publicado" });
+}
+
+// ---------------------------------------------------------------------------
+// Papéis
+// ---------------------------------------------------------------------------
+
+async function papeisListar() {
+  const snap = await col("papeis").get();
+  const docs = snap.docs.map((d) => ({ uid: d.id, origem: "documento", ...d.data() }));
+  const parametro = require("./config")
+    .adminUids()
+    .map((uid) => ({ uid, papel: "admin", sessoes: ["*"], ativo: true, origem: "parametro", rotulo: "Admin de partida (CAIXA_ADMIN_UIDS)" }));
+  return [...parametro, ...docs];
+}
+
+async function papeisSalvar(ctx, d) {
+  const uid = typeof d.uid === "string" ? d.uid.trim() : "";
+  if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw erro("invalid-argument", "UID inválido.", { campo: "uid" });
+  if (require("./config").adminUids().includes(uid)) {
+    throw erro("failed-precondition", "Este UID é admin pelo parâmetro de implantação e não é editável aqui.", { motivo: "parametro" });
+  }
+  if (!seg.PAPEIS.includes(d.papel)) throw erro("invalid-argument", "Papel inválido.", { campo: "papel" });
+  const sessoes = Array.isArray(d.sessoes) ? [...new Set(d.sessoes.filter((s) => s === "*" || /^ses_[a-z0-9]{6,20}$/.test(s)))].slice(0, 50) : [];
+  const ref = col("papeis").doc(uid);
+  const agora = agoraTs();
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    tx.set(ref, {
+      papel: d.papel,
+      sessoes: d.papel === "admin" ? ["*"] : sessoes,
+      rotulo: textoLimpo(d.rotulo, 120),
+      ativo: d.ativo !== false,
+      criadoEm: s.exists ? s.get("criadoEm") : agora,
+      criadoPor: s.exists ? s.get("criadoPor") : ctx.uid,
+      atualizadoEm: agora,
+    });
+    await auditar(ctx, { entidade: { tipo: "papel", id: uid }, detalhes: { papel: d.papel, ativo: d.ativo !== false, sessoes: sessoes.length } }, tx);
+  });
+  return { uid, papel: d.papel, sessoes: d.papel === "admin" ? ["*"] : sessoes, ativo: d.ativo !== false };
+}
+
+// ---------------------------------------------------------------------------
+// Painel e projeção
+// ---------------------------------------------------------------------------
+
+async function painelModo(ctx, d) {
+  await exigirEscopo(ctx, d.sessaoId);
+  if (!["anonimo", "nominal"].includes(d.modo)) throw erro("invalid-argument", "Modo inválido.", { campo: "modo" });
+  exigirConfirmacao(d);
+  const ref = col("sessoes").doc(String(d.sessaoId));
+  await db().runTransaction(async (tx) => {
+    const s = await exigirSessao(d.sessaoId, tx);
+    if (d.modo === "nominal" && !(s.privacidade && s.privacidade.nominalPermitido === true)) {
+      throw erro("failed-precondition", "O modo nominal não foi autorizado para esta sessão.", { motivo: "nominal_nao_permitido" });
+    }
+    tx.update(ref, { "privacidade.modo": d.modo, atualizadoEm: agoraTs() });
+    await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, detalhes: { de: (s.privacidade || {}).modo || "anonimo", para: d.modo } }, tx);
+  });
+  painel.limparCacheVisao(d.sessaoId);
+  return { modo: d.modo };
+}
+
+async function apresentacaoCriar(ctx, d) {
+  await exigirEscopo(ctx, d.sessaoId);
+  const s = await exigirSessao(d.sessaoId);
+  const horas = d.horas == null ? 4 : Number(d.horas);
+  if (!Number.isFinite(horas) || horas <= 0 || horas > POLITICA.apresentacaoMaxHoras) {
+    throw erro("invalid-argument", `Validade entre 1 minuto e ${POLITICA.apresentacaoMaxHoras} horas.`, { campo: "horas" });
+  }
+  const token = cripto.novoToken();
+  const id = cripto.hashToken(token);
+  const agora = agoraTs();
+  const expiraEm = ts(ms(agora) + Math.round(horas * 3600 * 1000));
+  await db().runTransaction(async (tx) => {
+    tx.create(col("apresentacoes").doc(id), { sessaoId: s.id, expiraEm, revogado: false, criadoEm: agora, criadoPor: ctx.uid });
+    await auditar(ctx, { entidade: { tipo: "apresentacao", id: id.slice(0, 12) }, detalhes: { sessaoId: s.id, horas } }, tx);
+  });
+  // O token vai no fragmento (#t=): navegadores não o mandam em requisições
+  // nem em Referer, então não aparece em logs de servidor.
+  return {
+    id,
+    url: `${URL_SITE}/caixa/apresentacao/?sessao=${encodeURIComponent(s.id)}#t=${token}`,
+    expiraEm,
+  };
+}
+
+async function apresentacaoListar(ctx, d) {
+  await exigirEscopo(ctx, d.sessaoId);
+  const snap = await col("apresentacoes").where("sessaoId", "==", String(d.sessaoId)).get();
+  const agora = Date.now();
+  return snap.docs
+    .map((x) => {
+      const a = x.data();
+      return { id: x.id, sessaoId: a.sessaoId, expiraEm: a.expiraEm, revogado: a.revogado === true, ativo: a.revogado !== true && ms(a.expiraEm) > agora, criadoEm: a.criadoEm, criadoPor: a.criadoPor };
+    })
+    .sort((a, b) => (ms(b.criadoEm) || 0) - (ms(a.criadoEm) || 0));
+}
+
+async function apresentacaoRevogar(ctx, d) {
+  const id = String(d.id || "");
+  if (!/^[a-f0-9]{64}$/.test(id)) throw erro("invalid-argument", "Link inválido.", { campo: "id" });
+  const ref = col("apresentacoes").doc(id);
+  const pre = await ref.get();
+  if (!pre.exists) throw erro("not-found", "Link não encontrado.");
+  await exigirEscopo(ctx, pre.get("sessaoId"));
+  await db().runTransaction(async (tx) => {
+    tx.update(ref, { revogado: true, revogadoEm: agoraTs(), revogadoPor: ctx.uid });
+    await auditar(ctx, { entidade: { tipo: "apresentacao", id: id.slice(0, 12) }, detalhes: { sessaoId: pre.get("sessaoId") } }, tx);
+  });
+  return { id, revogado: true };
+}
+
+// ---------------------------------------------------------------------------
+// Envios (job do certificado) e suporte
+// ---------------------------------------------------------------------------
+
+async function participanteDe(sessaoId, participanteId) {
+  if (!participanteId) return null;
+  const s = await col("sessoes").doc(sessaoId).collection("participantes").doc(participanteId).get();
+  return s.exists ? s.data() : null;
+}
+
+function decifrarSeguro(v) {
+  try {
+    return v ? cripto.decifrar(v) : "";
+  } catch (_) {
+    return "";
+  }
+}
+
+async function enviosResumo(ctx, d) {
+  await exigirEscopo(ctx, d.sessaoId);
+  const s = await exigirSessao(d.sessaoId);
+  const snap = await col("envios").where("sessaoId", "==", s.id).get();
+  const contagem = {};
+  for (const e of envios.ESTADOS) contagem[e] = 0;
+  const itens = snap.docs.map((x) => ({ id: x.id, ...x.data() }));
+  itens.forEach((e) => (contagem[e.status] = (contagem[e.status] || 0) + 1));
+  itens.sort((a, b) => (ms(b.venceEm) || 0) - (ms(a.venceEm) || 0));
+  const lista = itens.slice(0, 300);
+  const refs = lista.filter((e) => e.participanteId).map((e) => col("sessoes").doc(s.id).collection("participantes").doc(e.participanteId));
+  const partes = refs.length ? await db().getAll(...refs) : [];
+  const porId = new Map(partes.filter((p) => p.exists).map((p) => [p.id, p.data()]));
+  const cfg = await lerConfig();
+  await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, detalhes: { leitura: "envios.resumo", itens: lista.length } });
+  return {
+    pausaEnvios: cfg.pausaEnvios === true,
+    total: itens.length,
+    contagem,
+    lista: lista.map((e) => {
+      const p = porId.get(e.participanteId);
+      const nome = p ? decifrarSeguro(p.nome) : "";
+      const email = p ? decifrarSeguro(p.email) : "";
+      return {
+        id: e.id,
+        codigo: e.codigo,
+        status: e.status,
+        tentativa: e.tentativa,
+        venceEm: e.venceEm,
+        aceitoEm: e.aceitoEm || null,
+        // Redigido também na saída: envios antigos podem ter o texto cru do SMTP.
+        erro: e.erro ? util.redigirEmails(e.erro, 300) : null,
+        mailDocId: e.mailDocId || null,
+        reenvioManual: e.reenvioManual === true,
+        primeiroNome: util.primeiroNome(nome) || null,
+        emailMascarado: email ? cripto.mascararEmail(email) : null,
+      };
+    }),
+  };
+}
+
+async function carregarEnvioComEscopo(ctx, envioId) {
+  if (typeof envioId !== "string" || !/^sub_[a-z0-9]{6,20}$/.test(envioId)) throw erro("invalid-argument", "Envio inválido.", { campo: "envioId" });
+  const ref = col("envios").doc(envioId);
+  const pre = await ref.get();
+  if (!pre.exists) throw erro("not-found", "Envio não encontrado.");
+  await exigirEscopo(ctx, pre.get("sessaoId"));
+  return ref;
+}
+
+async function enviosCancelar(ctx, d) {
+  const motivo = exigirMotivo(d.motivo);
+  const ref = await carregarEnvioComEscopo(ctx, d.envioId || d.id);
+  const agora = agoraTs();
+  await db().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const e = s.data();
+    // Só antes de "sending": depois disso o e-mail já pode ter saído.
+    if (!envios.PENDENTES.includes(e.status)) {
+      throw erro("failed-precondition", `Não é possível cancelar um envio em "${e.status}".`, { motivo: "status", status: e.status });
+    }
+    tx.update(ref, {
+      status: "cancelled",
+      filaVence: FieldValue().delete(),
+      filaConferir: FieldValue().delete(),
+      leaseAte: null,
+      leaseId: null,
+      canceladoMotivo: motivo,
+      historico: envios.comHistorico(e.historico, { em: agora, de: e.status, para: "cancelled", nota: "cancelado manualmente" }),
+    });
+    await auditar(ctx, { entidade: { tipo: "envio", id: s.id }, motivo, detalhes: { de: e.status } }, tx);
+  });
+  return { id: ref.id, status: "cancelled" };
+}
+
+async function enviosReenviar(ctx, d) {
+  exigirConfirmacao(d);
+  const motivo = exigirMotivo(d.motivo);
+  const ref = await carregarEnvioComEscopo(ctx, d.envioId || d.id);
+  const agora = agoraTs();
+  const r = await db().runTransaction(async (tx) => {
+    let incerto = null;
+    const s = await tx.get(ref);
+    const e = s.data();
+    if (!envios.REENVIAVEIS.includes(e.status)) {
+      throw erro("failed-precondition", `Reenvio não permitido em "${e.status}".`, { motivo: "status", status: e.status });
+    }
+    // Status incerto: reconcilia com o provedor ANTES de repetir (PRD RF-08).
+    // Se a extensão confirmou depois do prazo, é aceito — não reenvia às cegas;
+    // se ainda está em andamento, espera.
+    if (e.status === "unknown_delivery" && e.mailDocId) {
+      const m = await tx.get(col("mail").doc(e.mailDocId));
+      const del = m.exists ? m.get("delivery") || null : null;
+      const estado = del && del.state;
+      if (estado === "SUCCESS") {
+        tx.update(ref, {
+          status: "accepted",
+          messageId: (del.info && del.info.messageId) || null,
+          aceitoEm: agora,
+          erro: null,
+          filaLimpeza: ts(ms(agora) + POLITICA.limparMailAposDias * 24 * 3600 * 1000),
+          historico: envios.comHistorico(e.historico, { em: agora, de: e.status, para: "accepted", nota: "reconciliado: provedor confirmou" }),
+        });
+        await auditar(ctx, { entidade: { tipo: "envio", id: s.id }, motivo, detalhes: { de: e.status, para: "accepted", reconciliado: true } }, tx);
+        return { reconciliado: true };
+      }
+      if (estado === "PENDING" || estado === "PROCESSING" || estado === "RETRY") {
+        // A extensão marca PROCESSING com lease de 60 s e só grava o
+        // resultado no fim. Lease vencido há minutos (ou PENDING parado há
+        // mais de meia hora) = tentativa abandonada: ninguém vai concluí-la,
+        // e o e-mail pode ou não ter saído. Esperar não resolve; reenviar
+        // pode duplicar, então exige uma segunda confirmação explícita.
+        const agoraMs = ms(agora);
+        const leaseMs = ms(del.leaseExpireTime);
+        const inicioMs = ms(del.startTime);
+        const abandonado =
+          (estado === "PROCESSING" && leaseMs != null && agoraMs - leaseMs > 5 * 60 * 1000) ||
+          (estado === "PENDING" && inicioMs != null && agoraMs - inicioMs > POLITICA.semRespostaMin * 60 * 1000);
+        if (!abandonado) {
+          throw erro("failed-precondition", "A entrega anterior ainda está em andamento no provedor. Confira mais tarde.", { motivo: "em_andamento", estado });
+        }
+        if (d.aceitarPossivelDuplicidade !== true) {
+          throw erro(
+            "failed-precondition",
+            "O provedor abandonou a tentativa anterior sem informar o resultado: o e-mail pode ou não ter saído. Confirme o reenvio sabendo que pode chegar em duplicidade.",
+            { motivo: "incerto", estado }
+          );
+        }
+        incerto = { estadoProvedor: estado, abandonado: true };
+      }
+    }
+    const tentativa = (e.tentativa || 1) + 1;
+    // Nova tentativa distinguível: outro número, outro doc de `mail`
+    // (caixa_<sub>_t<n>) e marca de reenvio manual. Abre novo ciclo de
+    // retentativas automáticas.
+    tx.update(ref, {
+      status: "scheduled",
+      tentativa,
+      cicloInicio: tentativa,
+      reenvioManual: true,
+      venceEm: agora,
+      filaVence: agora,
+      filaConferir: FieldValue().delete(),
+      // filaLimpeza fica: os docs de `mail` das tentativas anteriores (nome,
+      // e-mail e PDF) continuam com prazo; a manutenção preserva o doc da
+      // tentativa em curso e reagenda.
+      leaseAte: null,
+      leaseId: null,
+      erro: null,
+      historico: envios.comHistorico(e.historico, {
+        em: agora,
+        de: e.status,
+        para: "scheduled",
+        nota: incerto
+          ? `reenvio manual (tentativa ${tentativa}) com entrega anterior incerta: pode duplicar`
+          : `reenvio manual (tentativa ${tentativa})`,
+      }),
+    });
+    await auditar(ctx, { entidade: { tipo: "envio", id: s.id }, motivo, detalhes: { de: e.status, tentativa, ...(incerto ? { incerto: true, ...incerto } : {}) } }, tx);
+    return { tentativa };
+  });
+  if (r.reconciliado) return { id: ref.id, status: "accepted", reconciliado: true };
+  return { id: ref.id, status: "scheduled", tentativa: r.tentativa };
+}
+
+async function enviosPausa(ctx, d) {
+  const v = [d.pausa, d.pausar, d.pausaEnvios, d.ativo].find((x) => typeof x === "boolean");
+  if (typeof v !== "boolean") throw erro("invalid-argument", "Informe pausa: true ou false.", { campo: "pausa" });
+  await db().runTransaction(async (tx) => {
+    tx.set(col("config").doc("geral"), { pausaEnvios: v, atualizadoEm: agoraTs(), atualizadoPor: ctx.uid }, { merge: true });
+    await auditar(ctx, { entidade: { tipo: "config", id: "geral" }, motivo: textoLimpo(d.motivo, 500) || null, detalhes: { pausaEnvios: v } }, tx);
+  });
+  return { pausaEnvios: v };
+}
+
+async function enviosTeste(ctx, d) {
+  const s = await exigirSessao(d.sessaoId);
+  if (!cripto.validarNome(d.nome)) throw erro("invalid-argument", "Nome inválido.", { campo: "nome" });
+  if (!cripto.validarEmail(d.email)) throw erro("invalid-argument", "E-mail inválido.", { campo: "email" });
+  const nome = normalizarEspacos(d.nome);
+  const email = cripto.limparEmail(d.email);
+  const codigo = codigoCertificado();
+  if (s.demo !== true && (s.certificado || {}).marcaAprovada === true && !marcaCaixaDisponivel()) {
+    throw erro(
+      "failed-precondition",
+      "O uso das marcas está aprovado, mas o arquivo oficial da marca CAIXA não está no deploy (functions/assets/marca/caixa-oficial.png). Instale o arquivo, refaça o deploy das funções e repita o teste.",
+      { motivo: "marca_ausente" }
+    );
+  }
+  let prep;
+  try {
+    prep = await envios.prepararMensagem({ sessao: s, nome, email, codigo });
+  } catch (e) {
+    logger.error("Falha ao gerar o PDF de teste", { sessaoId: s.id, erro: e.message });
+    throw erro("unavailable", "Não foi possível gerar o PDF de teste.");
+  }
+  const id = `caixa_teste_${s.id}_${aleatorio(8)}`;
+  const agora = agoraTs();
+  const doc = envios.montarDocMail({
+    email,
+    sessao: s,
+    envio: { codigo, sessaoId: s.id, submissaoId: null, id: null },
+    mensagem: prep.mensagem,
+    pdfBase64: prep.pdfBase64,
+    nomeArquivo: prep.nomeArquivo,
+    agora,
+  });
+  doc.origem = "caixa_teste";
+  doc.envioId = null;
+  await db().runTransaction(async (tx) => {
+    tx.create(col("mail").doc(id), doc);
+    tx.update(col("sessoes").doc(s.id), { "certificado.testeEnviadoEm": agora, atualizadoEm: agora });
+    await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, detalhes: { mailDocId: id, destino: cripto.mascararEmail(email), kb: Math.round(prep.tamanho / 1024) } }, tx);
+  });
+  return { mailDocId: id, tamanhoKb: Math.round(prep.tamanho / 1024) };
+}
+
+async function enviosStatusMail(ctx, d) {
+  const id = String(d.mailDocId || "");
+  if (!/^caixa_[A-Za-z0-9_]{4,120}$/.test(id)) throw erro("invalid-argument", "Documento inválido.", { campo: "mailDocId" });
+  const s = await col("mail").doc(id).get();
+  if (!s.exists) return { existe: false, state: null };
+  const del = s.get("delivery") || null;
+  return {
+    existe: true,
+    state: del ? del.state || null : null,
+    erro: del && del.error ? util.redigirEmails(del.error, 300) : null,
+    tentativas: del ? del.attempts || 0 : 0,
+    inicio: del ? del.startTime || null : null,
+    fim: del ? del.endTime || null : null,
+    messageId: del && del.info ? del.info.messageId || null : null,
+  };
+}
+
+async function suporteBuscar(ctx, d) {
+  await exigirEscopo(ctx, d.sessaoId);
+  const s = await exigirSessao(d.sessaoId);
+  if (!cripto.validarEmail(d.email)) throw erro("invalid-argument", "E-mail inválido.", { campo: "email" });
+  const hmac = cripto.hmacEmail(d.email);
+  const p = await participanteDe(s.id, hmac);
+  await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, detalhes: { leitura: "suporte.buscar", alvo: cripto.mascararEmail(d.email), encontrado: !!p } });
+  if (!p) return { encontrado: false };
+  const [sub, env] = await Promise.all([
+    p.submissaoId ? col("sessoes").doc(s.id).collection("submissoes").doc(p.submissaoId).get() : null,
+    p.submissaoId ? col("envios").doc(p.submissaoId).get() : null,
+  ]);
+  return {
+    encontrado: true,
+    nomeMascarado: cripto.mascararNome(decifrarSeguro(p.nome)),
+    emailMascarado: cripto.mascararEmail(decifrarSeguro(p.email)),
+    submissao: sub && sub.exists ? { id: sub.id, enviadoEm: sub.get("enviadoEm"), valida: sub.get("valida") === true } : null,
+    envio: env && env.exists ? { id: env.id, status: env.get("status"), tentativa: env.get("tentativa"), codigo: env.get("codigo") } : null,
+  };
+}
+
+async function suporteCorrigirContato(ctx, d) {
+  await exigirEscopo(ctx, d.sessaoId);
+  const s = await exigirSessao(d.sessaoId);
+  const motivo = exigirMotivo(d.motivo);
+  if (!cripto.validarEmail(d.email)) throw erro("invalid-argument", "E-mail atual inválido.", { campo: "email" });
+  const novoNome = d.novoNome == null || d.novoNome === "" ? null : d.novoNome;
+  const novoEmail = d.novoEmail == null || d.novoEmail === "" ? null : d.novoEmail;
+  if (!novoNome && !novoEmail) throw erro("invalid-argument", "Informe o novo nome e/ou o novo e-mail.");
+  if (novoNome && !cripto.validarNome(novoNome)) throw erro("invalid-argument", "Novo nome inválido.", { campo: "novoNome" });
+  if (novoEmail && !cripto.validarEmail(novoEmail)) throw erro("invalid-argument", "Novo e-mail inválido.", { campo: "novoEmail" });
+
+  const sessaoRef = col("sessoes").doc(s.id);
+  const hAntigo = cripto.hmacEmail(d.email);
+  const hNovo = novoEmail ? cripto.hmacEmail(novoEmail) : hAntigo;
+  const agora = agoraTs();
+  await db().runTransaction(async (tx) => {
+    const antigoRef = sessaoRef.collection("participantes").doc(hAntigo);
+    const a = await tx.get(antigoRef);
+    if (!a.exists) throw erro("not-found", "Participante não encontrado nesta sessão.");
+    const p = a.data();
+    const novoRef = sessaoRef.collection("participantes").doc(hNovo);
+    const trocaEmail = hNovo !== hAntigo;
+    if (trocaEmail) {
+      const n = await tx.get(novoRef);
+      if (n.exists) throw erro("already-exists", "O novo e-mail já tem participação nesta sessão.");
+    }
+    const subRef = p.submissaoId ? sessaoRef.collection("submissoes").doc(p.submissaoId) : null;
+    const envRef = p.submissaoId ? col("envios").doc(p.submissaoId) : null;
+    const [subSnap, envSnap] = await Promise.all([subRef ? tx.get(subRef) : null, envRef ? tx.get(envRef) : null]);
+
+    const dados = {
+      ...p,
+      nome: novoNome ? cripto.cifrar(normalizarEspacos(novoNome)) : p.nome,
+      email: novoEmail ? cripto.cifrar(cripto.limparEmail(novoEmail)) : p.email,
+      corrigidoEm: agora,
+    };
+    if (trocaEmail) {
+      // O id do doc É a chave de unicidade: troca de e-mail recria o doc
+      // na mesma transação, sem janela em que os dois existam ou nenhum.
+      tx.create(novoRef, dados);
+      tx.delete(antigoRef);
+      if (subSnap && subSnap.exists) tx.update(subRef, { participanteId: hNovo });
+      if (envSnap && envSnap.exists) tx.update(envRef, { participanteId: hNovo });
+    } else {
+      tx.update(antigoRef, { nome: dados.nome, corrigidoEm: agora });
+    }
+    await auditar(
+      ctx,
+      {
+        entidade: { tipo: "participante", id: hNovo.slice(0, 12) },
+        motivo,
+        detalhes: {
+          sessaoId: s.id,
+          nomeAlterado: !!novoNome,
+          emailAlterado: trocaEmail,
+          de: cripto.mascararEmail(d.email),
+          para: novoEmail ? cripto.mascararEmail(novoEmail) : null,
+        },
+      },
+      tx
+    );
+  });
+  return { corrigido: true };
+}
+
+/**
+ * Escritas da invalidação de UMA submissão, dentro de uma transação que já
+ * leu a submissão e o envio (no Firestore, leituras antes das escritas).
+ * Usada por submissoes.invalidar e submissoes.invalidarJanela.
+ * → true se cancelou um envio que ainda não tinha saído.
+ */
+function invalidarNaTransacao(tx, { subRef, envRef, env, motivo, agora, uid, extra }) {
+  tx.update(subRef, {
+    valida: false,
+    motivoInvalidacao: motivo,
+    invalidadaEm: agora,
+    invalidadaPor: uid,
+    // Hora de commit: o painel percebe e recalcula o agregado.
+    atualizadoEm: FieldValue().serverTimestamp(),
+    ...(extra || {}),
+  });
+  if (!env || !env.exists || !envios.PENDENTES.includes(env.get("status"))) return false;
+  tx.update(envRef, {
+    status: "cancelled",
+    filaVence: FieldValue().delete(),
+    filaConferir: FieldValue().delete(),
+    leaseAte: null,
+    leaseId: null,
+    canceladoMotivo: "submissão invalidada",
+    historico: envios.comHistorico(env.get("historico"), { em: agora, de: env.get("status"), para: "cancelled", nota: "submissão invalidada" }),
+  });
+  return true;
+}
+
+async function submissoesInvalidar(ctx, d) {
+  const motivo = exigirMotivo(d.motivo);
+  const s = await exigirSessao(d.sessaoId);
+  if (typeof d.submissaoId !== "string" || !/^sub_[a-z0-9]{6,20}$/.test(d.submissaoId)) {
+    throw erro("invalid-argument", "Submissão inválida.", { campo: "submissaoId" });
+  }
+  const subRef = col("sessoes").doc(s.id).collection("submissoes").doc(d.submissaoId);
+  const envRef = col("envios").doc(d.submissaoId);
+  const agora = agoraTs();
+  let cancelado = false;
+  await db().runTransaction(async (tx) => {
+    const [sub, env] = await Promise.all([tx.get(subRef), tx.get(envRef)]);
+    if (!sub.exists) throw erro("not-found", "Submissão não encontrada.");
+    if (sub.get("valida") !== true) throw erro("failed-precondition", "Submissão já invalidada.", { motivo: "invalida" });
+    cancelado = invalidarNaTransacao(tx, { subRef, envRef, env, motivo, agora, uid: ctx.uid });
+    await auditar(ctx, { entidade: { tipo: "submissao", id: d.submissaoId }, motivo, detalhes: { sessaoId: s.id, envioCancelado: cancelado } }, tx);
+  });
+  painel.limparCacheVisao(s.id);
+  return { submissaoId: d.submissaoId, valida: false, envioCancelado: cancelado };
+}
+
+// Instante com fuso explícito: "2026-12-08T14:30" sem fuso seria lido no
+// fuso da instância (UTC), três horas fora do horário de Brasília.
+const RE_INSTANTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+function exigirInstante(v, campo) {
+  const s = typeof v === "string" ? v.trim() : "";
+  const t = RE_INSTANTE.test(s) ? Date.parse(s) : NaN;
+  if (!Number.isFinite(t)) {
+    throw erro("invalid-argument", `Campo "${campo}" inválido: use data e hora ISO 8601 com fuso (ex.: 2026-12-08T14:30:00-03:00).`, { campo });
+  }
+  return t;
+}
+
+// Submissões por transação: cada uma pode gerar duas escritas (submissão e
+// envio), mais a auditoria da parte.
+const PARTE_INVALIDAR_JANELA = 200;
+
+/**
+ * submissoes.invalidarJanela — mitigação de lote falso (bot, QR vazado) sem
+ * App Check: invalida as submissões válidas enviadas entre `de` e `ate`
+ * (inclusive), opcionalmente de uma escola só. `simular: true` só conta
+ * (total e por escola; a ação é só do admin, que já vê o mapa das escolas).
+ * Sem simular: exige confirmação e motivo, invalida no máximo
+ * POLITICA.invalidarJanelaMax por chamada (as mais antigas primeiro; `haMais`
+ * avisa que sobrou), cancela os envios que ainda não saíram, audita cada
+ * parte com a contagem e recalcula o agregado.
+ */
+async function submissoesInvalidarJanela(ctx, d) {
+  const simular = d.simular === true;
+  const s = await exigirSessao(d.sessaoId);
+  const deMs = exigirInstante(d.de, "de");
+  const ateMs = exigirInstante(d.ate, "ate");
+  if (ateMs <= deMs) throw erro("invalid-argument", "O fim da janela precisa ser depois do início.", { campo: "ate" });
+  if (ateMs - deMs > POLITICA.invalidarJanelaMaxHoras * 3600 * 1000) {
+    throw erro("invalid-argument", `A janela pode ter no máximo ${POLITICA.invalidarJanelaMaxHoras} horas.`, { campo: "ate" });
+  }
+  const escolas = s.escolas || [];
+  const escolaId = d.escolaId == null || d.escolaId === "" ? null : String(d.escolaId);
+  if (escolaId && !escolas.some((e) => e.id === escolaId)) {
+    throw erro("invalid-argument", "Escola fora desta sessão.", { campo: "escolaId" });
+  }
+  let motivo = null;
+  if (!simular) {
+    exigirConfirmacao(d);
+    motivo = exigirMotivo(d.motivo);
+  }
+
+  // Desigualdade num campo só (índice automático); validade e escola são
+  // filtradas aqui para não exigir índice composto.
+  const snap = await col("sessoes")
+    .doc(s.id)
+    .collection("submissoes")
+    .where("enviadoEm", ">=", ts(deMs))
+    .where("enviadoEm", "<=", ts(ateMs))
+    .orderBy("enviadoEm")
+    .select("enviadoEm", "escolaId", "valida")
+    .get();
+  const naJanela = snap.docs.filter((x) => !escolaId || x.get("escolaId") === escolaId);
+  const validas = naJanela.filter((x) => x.get("valida") === true);
+  const janela = { de: new Date(deMs).toISOString(), ate: new Date(ateMs).toISOString() };
+
+  if (simular) {
+    const porId = new Map(escolas.map((e) => [e.id, e]));
+    const contagem = new Map();
+    validas.forEach((x) => contagem.set(x.get("escolaId"), (contagem.get(x.get("escolaId")) || 0) + 1));
+    const porEscola = [...contagem.entries()]
+      .map(([id, n]) => ({ escolaId: id, rotulo: (porId.get(id) && porId.get(id).rotulo) || id, codigo: (porId.get(id) && porId.get(id).codigo) || null, n }))
+      .sort((a, b) => String(a.rotulo).localeCompare(String(b.rotulo), "pt-BR", { numeric: true, sensitivity: "base" }));
+    await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, detalhes: { leitura: "submissoes.invalidarJanela", simulacao: true, janela, escolaId, total: validas.length } });
+    return {
+      simulacao: true,
+      janela,
+      escolaId,
+      total: validas.length,
+      jaInvalidadas: naJanela.length - validas.length,
+      maxPorChamada: POLITICA.invalidarJanelaMax,
+      haMais: validas.length > POLITICA.invalidarJanelaMax,
+      porEscola,
+    };
+  }
+
+  const alvo = validas.slice(0, POLITICA.invalidarJanelaMax);
+  const agora = agoraTs();
+  let invalidadas = 0;
+  let enviosCancelados = 0;
+  for (let i = 0; i < alvo.length; i += PARTE_INVALIDAR_JANELA) {
+    const parte = alvo.slice(i, i + PARTE_INVALIDAR_JANELA);
+    const r = await db().runTransaction(async (tx) => {
+      const envRefs = parte.map((x) => col("envios").doc(x.id));
+      const subs = await Promise.all(parte.map((x) => tx.get(x.ref)));
+      const envs = await Promise.all(envRefs.map((ref) => tx.get(ref)));
+      let n = 0;
+      let c = 0;
+      subs.forEach((sub, j) => {
+        // Invalidada por outra pessoa entre a consulta e a transação: pula.
+        if (!sub.exists || sub.get("valida") !== true) return;
+        n++;
+        if (invalidarNaTransacao(tx, { subRef: parte[j].ref, envRef: envRefs[j], env: envs[j], motivo, agora, uid: ctx.uid, extra: { invalidadaEmLote: true } })) c++;
+      });
+      if (n) {
+        await auditar(
+          ctx,
+          { entidade: { tipo: "sessao", id: s.id }, motivo, detalhes: { janela, escolaId, invalidadas: n, enviosCancelados: c, parte: i / PARTE_INVALIDAR_JANELA + 1 } },
+          tx
+        );
+      }
+      return { n, c };
+    });
+    invalidadas += r.n;
+    enviosCancelados += r.c;
+  }
+  if (!invalidadas) {
+    await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, motivo, detalhes: { janela, escolaId, invalidadas: 0, enviosCancelados: 0 } });
+  }
+  painel.limparCacheVisao(s.id);
+  if (invalidadas) {
+    // O painel já recalcularia no próximo pedido (atualizadoEm mudou); aqui
+    // o telão não espera por isso. Falha não desfaz a invalidação.
+    try {
+      await painel.recalcularAgregado(s.id);
+    } catch (e) {
+      logger.warn("Falha ao recalcular o agregado após invalidação em lote", { sessaoId: s.id, erro: e.message });
+    }
+  }
+  const restantes = Math.max(0, validas.length - alvo.length);
+  return { simulacao: false, janela, escolaId, invalidadas, enviosCancelados, restantes, haMais: restantes > 0 };
+}
+
+async function titularesExcluir(ctx, d) {
+  const motivo = exigirMotivo(d.motivo);
+  const s = await exigirSessao(d.sessaoId);
+  if (!cripto.validarEmail(d.email)) throw erro("invalid-argument", "E-mail inválido.", { campo: "email" });
+  const excluirRespostas = d.excluirRespostas === true;
+  const hmac = cripto.hmacEmail(d.email);
+  const sessaoRef = col("sessoes").doc(s.id);
+  const partRef = sessaoRef.collection("participantes").doc(hmac);
+  const agora = agoraTs();
+
+  const r = await db().runTransaction(async (tx) => {
+    const p = await tx.get(partRef);
+    if (!p.exists) return { encontrado: false };
+    const subId = p.get("submissaoId");
+    const subRef = subId ? sessaoRef.collection("submissoes").doc(subId) : null;
+    const envRef = subId ? col("envios").doc(subId) : null;
+    const sSnap = await tx.get(sessaoRef);
+    const [sub, env] = await Promise.all([subRef ? tx.get(subRef) : null, envRef ? tx.get(envRef) : null]);
+
+    tx.delete(partRef);
+    if (sub && sub.exists) {
+      if (excluirRespostas) {
+        tx.delete(subRef);
+        // Apagar não deixa data para o painel perceber: incrementa a geração.
+        tx.update(sessaoRef, { agregadoGeracao: (sSnap.get("agregadoGeracao") || 0) + 1 });
+      } else {
+        // Respostas seguem anônimas: some a chave que ligava à pessoa.
+        tx.update(subRef, { participanteId: null });
+      }
+    }
+    if (env && env.exists) {
+      const e = env.data();
+      // O texto de erro do SMTP pode repetir o endereço: sai redigido.
+      const upd = { participanteId: null, erro: e.erro ? util.redigirEmails(e.erro, 300) : null };
+      if (envios.PENDENTES.includes(e.status)) {
+        Object.assign(upd, {
+          status: "cancelled",
+          filaVence: FieldValue().delete(),
+          filaConferir: FieldValue().delete(),
+          leaseAte: null,
+          leaseId: null,
+          canceladoMotivo: "exclusão a pedido do titular",
+          historico: envios.comHistorico(e.historico, { em: agora, de: e.status, para: "cancelled", nota: "titular excluído" }),
+        });
+      }
+      tx.update(envRef, upd);
+    }
+    await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, motivo, detalhes: { titular: cripto.mascararEmail(d.email), excluirRespostas } }, tx);
+    return { encontrado: true, subId };
+  });
+  if (!r.encontrado) return { encontrado: false };
+
+  // O doc de `mail` tem nome, e-mail e o PDF: sai junto.
+  let mailsApagados = 0;
+  if (r.subId) {
+    const mails = await col("mail").where("envioId", "==", r.subId).get();
+    const lote = db().batch();
+    mails.docs.forEach((m) => {
+      if (m.id.startsWith("caixa_")) {
+        lote.delete(m.ref);
+        mailsApagados++;
+      }
+    });
+    if (mailsApagados) await lote.commit();
+  }
+  painel.limparCacheVisao(s.id);
+  return { encontrado: true, excluido: true, respostasExcluidas: excluirRespostas, mailsApagados };
+}
+
+// ---------------------------------------------------------------------------
+// Exportação, histórico e auditoria
+// ---------------------------------------------------------------------------
+
+async function exportarCsv(ctx, d) {
+  const s = await exigirSessao(d.sessaoId);
+  const { exportarAgregado, nomeArquivoCsv } = require("./motor/csv");
+  // Exportação nunca leva "em andamento" (dado operacional, não resultado).
+  const visao = await painel.construirVisao(s, { papel: "admin", incluirAndamento: false });
+  const conteudo = exportarAgregado(visao, s);
+  await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, detalhes: { exportacao: "csv", modo: visao.sessao && visao.sessao.modo } });
+  return { nomeArquivo: nomeArquivoCsv(s, new Date()), conteudo };
+}
+
+async function resumosHistorico(ids) {
+  const { resumirSessao } = require("./motor/historico");
+  let docs;
+  if (Array.isArray(ids) && ids.length) {
+    docs = await db().getAll(...ids.slice(0, 30).map((i) => col("sessoes").doc(String(i))));
+  } else {
+    docs = (await col("sessoes").get()).docs;
+  }
+  const out = [];
+  for (const d of docs) {
+    if (!d.exists) continue;
+    const s = { id: d.id, ...d.data() };
+    if (s.status === "rascunho") continue;
+    const agregado = await painel.obterAgregado(s);
+    out.push(resumirSessao({ sessao: s, agregado }));
+  }
+  return out;
+}
+
+async function historicoListar() {
+  return resumosHistorico(null);
+}
+
+async function historicoComparar(ctx, d) {
+  const { compararSessoes } = require("./motor/historico");
+  const ids = Array.isArray(d.sessoes) ? d.sessoes : Array.isArray(d.sessaoIds) ? d.sessaoIds : null;
+  if (!ids || ids.length < 2) throw erro("invalid-argument", "Escolha ao menos duas sessões.", { campo: "sessoes" });
+  const escolaId = d.escolaId ? String(d.escolaId) : null;
+  return compararSessoes(await resumosHistorico(ids), escolaId);
+}
+
+async function auditoriaListar(ctx, d) {
+  return auditoria.listar({ limite: d.limite || d.n || 100 });
+}
+
+// ---------------------------------------------------------------------------
+// Despacho
+// ---------------------------------------------------------------------------
+
+const ACOES = {
+  eu: async (ctx) => ({ uid: ctx.uid, papel: ctx.papel, sessoes: ctx.info ? ctx.info.sessoes : [] }),
+  "sementes.garantir": async (ctx) => {
+    const r = await garantirSementes({ escolas: true });
+    await auditar(ctx, {
+      entidade: { tipo: "sementes", id: null },
+      detalhes: { benchmarks: r.benchmarks, benchmarksAtualizados: r.benchmarksAtualizados, roi: r.roi, escolas: r.escolas },
+    });
+    return r;
+  },
+  "config.obter": async () => lerConfig(),
+  "config.salvar": configSalvar,
+  "sessoes.listar": sessoesListar,
+  "sessoes.obter": sessoesObter,
+  "sessoes.criar": sessoesCriar,
+  "sessoes.salvar": sessoesSalvar,
+  "sessoes.checklist": sessoesChecklist,
+  "sessoes.transicionar": sessoesTransicionar,
+  "sessoes.duplicar": sessoesDuplicar,
+  "sessoes.testeDestinatarios": sessoesTesteDestinatarios,
+  "sessoes.atualizarRoi": sessoesAtualizarRoi,
+  "escolas.listar": escolasListar,
+  "escolas.salvar": escolasSalvar,
+  "escolas.importarPrevia": escolasImportarPrevia,
+  "escolas.importarConfirmar": escolasImportarConfirmar,
+  "benchmarks.listar": benchmarksListar,
+  "benchmarks.criarVersao": benchmarksCriarVersao,
+  "roi.listar": roiListar,
+  "roi.criarVersao": roiCriarVersao,
+  "roi.alterarStatus": roiAlterarStatus,
+  "roi.publicar": roiPublicar,
+  "papeis.listar": papeisListar,
+  "papeis.salvar": papeisSalvar,
+  "painel.modo": painelModo,
+  "apresentacao.criar": apresentacaoCriar,
+  "apresentacao.listar": apresentacaoListar,
+  "apresentacao.revogar": apresentacaoRevogar,
+  "envios.resumo": enviosResumo,
+  "envios.cancelar": enviosCancelar,
+  "envios.reenviar": enviosReenviar,
+  "envios.pausa": enviosPausa,
+  "envios.teste": enviosTeste,
+  "envios.statusMail": enviosStatusMail,
+  "suporte.buscar": suporteBuscar,
+  "suporte.corrigirContato": suporteCorrigirContato,
+  "submissoes.invalidar": submissoesInvalidar,
+  "submissoes.invalidarJanela": submissoesInvalidarJanela,
+  "titulares.excluir": titularesExcluir,
+  "exportar.csv": exportarCsv,
+  "historico.listar": historicoListar,
+  "historico.comparar": historicoComparar,
+  "auditoria.listar": auditoriaListar,
+};
+
+async function admin(request) {
+  if (!request.auth || !request.auth.uid) throw erro("unauthenticated", MSG.naoAutenticado);
+  const { acao, dados } = request.data || {};
+  if (!seg.acaoExiste(acao) || !ACOES[acao]) throw erro("invalid-argument", "Ação desconhecida.", { campo: "acao" });
+  const uid = request.auth.uid;
+  const info = await seg.papelDe(uid);
+  const ctx = { uid, info, papel: info ? info.papel : null, acao };
+  if (!seg.permitido(acao, ctx.papel)) throw await negar(ctx, null, { motivo: "papel" });
+  const d = dados && typeof dados === "object" && !Array.isArray(dados) ? dados : {};
+  try {
+    return serializar(await ACOES[acao](ctx, d));
+  } catch (e) {
+    if (e instanceof HttpsError) throw e;
+    logger.error("Erro em caixaAdmin", { acao, erro: e.message, stack: e.stack });
+    throw erro("internal", MSG.interno);
+  }
+}
+
+module.exports = {
+  admin,
+  ACOES,
+  garantirSementes,
+  versoesAtuais,
+  calcularChecklist,
+  pendenciasCertificado,
+  pendenciasEnvioCertificado,
+  previaImportacao,
+  montarAtualizacaoSessao,
+  extrairCampos,
+  LIMITES_CERTIFICADO,
+};

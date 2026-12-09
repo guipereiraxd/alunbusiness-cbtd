@@ -1,0 +1,482 @@
+"use strict";
+
+// VISAO — o único objeto que painel, telão e exportação recebem
+// (contrato do DESIGN §5.5). Tudo aqui já sai protegido:
+//
+// - grupos com menos de k respostas não revelam n, média, nível,
+//   distribuição, dimensões, ROI nem recomendações (protecao.js);
+// - no modo ANÔNIMO nenhum nome real e nenhum escolaId real entram no
+//   objeto: cada escola vira { chave: código, rotulo: "Escola " + código }
+//   e TODA lista/objeto por escola é montado na ordem dos códigos. Se
+//   iterássemos na ordem da configuração (muitas vezes alfabética), a
+//   posição de um código em qualquer lista denunciaria o nome por trás dele;
+// - nominal só vale com `nominalPermitido`; caso contrário cai para anônimo.
+
+const { NIVEIS, FONTE_MODELO, EVIDENCIAS_NIVEL4, PARADIGMA } = require("../conteudo/niveis");
+const { obter, QUESTIONARIO_ATUAL } = require("../conteudo/questionario");
+const { PRATICAS_ATUAL, obterPraticas, COM_SALVAGUARDA, SALVAGUARDA } = require("../conteudo/praticas");
+const { validarPercentuais, sementeDoGrupo, NOTA_MODELO } = require("../conteudo/benchmarks");
+const { MATRIZ, SEMENTE_ROI, AVISO, PROXIMO_N4, roiNumericoDisponivel } = require("../conteudo/roi");
+const { mediaIgualitaria } = require("./agregacao");
+const { recomendar, salvaguardasDa } = require("./recomendacoes");
+const { protegerAgregado } = require("./protecao");
+
+// A série EUA sempre leva o asterisco: os números foram fornecidos e a fonte
+// não foi verificada (PRD §3.2).
+const PREFIXO_EUA = "Referência EUA*";
+const ROTULO_CAIXA = "CAIXA — percepções de participantes";
+const AVISO_ROI_NUMERICO =
+  "Faixas de referência do modelo publicado, com as premissas indicadas; não são ROI efetivamente obtido pela CAIXA nem resultado garantido.";
+
+const NOTAS_BENCHMARK = Object.freeze([
+  "Brasil: distribuição de participantes do curso EduCorp Alura + FIAP; não é amostra nacional representativa de empresas.",
+  "Referência EUA*: números fornecidos, fonte não verificada (atribuídos no material a Josh Bersin Company, 2025).",
+  NOTA_MODELO,
+  "CAIXA: percepções de participantes desta sessão; cada pessoa é uma observação.",
+  "Comparação contextual e exploratória entre instrumentos potencialmente distintos; diferenças em pontos percentuais, sem significância estatística nem relação causal.",
+]);
+
+/**
+ * Salvaguarda própria da prática no catálogo (VISAO.catalogo[i].salvaguarda):
+ * texto para exibir junto da prática, ou null. COM_SALVAGUARDA (praticas.js)
+ * reúne dois grupos que pedem tratamentos diferentes aqui:
+ * - C19–C24 (IA, dimensão Q09): o texto delas não traz o cuidado com dados,
+ *   então recebem SALVAGUARDA_IA, o mesmo aviso que recomendar() anexa às
+ *   prioridades da Q09 (salvaguardasDa, fonte única da regra);
+ * - P02, P06, P09 e P38: a salvaguarda de contexto regulado já está no
+ *   próprio texto ("contestação responsável", "risco controlado", "papéis,
+ *   limites e controles claros", "sem punir relato de boa-fé"). Repeti-la
+ *   como aviso seria redundante, então ficam null.
+ * As demais práticas também ficam null: a SALVAGUARDA geral vale para todas
+ * e sai uma vez em recomendacoes.*.salvaguarda, não item a item.
+ */
+function salvaguardaDoCatalogo(p) {
+  if (!COM_SALVAGUARDA.has(p.id)) return null;
+  const propria = salvaguardasDa(p.dimensao).filter((t) => t !== SALVAGUARDA);
+  return propria.length ? propria.join(" ") : null;
+}
+
+function notasMetodologia(k) {
+  return [
+    "Os resultados expressam percepções de participantes presentes, sujeitas a seleção e autoavaliação; não são auditoria de maturidade institucional nem medida de desempenho individual.",
+    "Não há amostragem representativa: os resultados não devem ser extrapolados para todas as escolas nem para toda a CAIXA.",
+    "Os benchmarks vêm de outras unidades, amostras e instrumentos; a comparação é contextual e exploratória.",
+    "Referência EUA*: números fornecidos, fonte não verificada.",
+    "Brasil: participantes do curso EduCorp Alura + FIAP, não amostra nacional representativa.",
+    `Escolas com menos de ${k} respostas completas aparecem como "Aguardando respostas suficientes" e ficam fora de todas as estatísticas e totais da CAIXA, que cobrem só as escolas elegíveis.`,
+    "Média CAIXA ponderada pelo número de respondentes (equivale à média de todas as respostas da cobertura); a média das escolas com peso igual, quando exibida, é rotulada à parte.",
+    "Percentuais inteiros calculados pelo método dos maiores restos para somarem 100.",
+  ];
+}
+
+const INTERPRETACAO =
+  "Diferenças pequenas entre médias não são evidência robusta: considere o volume (n) e a dispersão. Os níveis descrevem a capacidade percebida de gerar e demonstrar valor, não causam ROI. Recomendações são hipóteses a validar, não comprovam a inexistência de uma prática.";
+
+function paraISO(v) {
+  if (v === null || v === undefined) return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
+  if (typeof v.toDate === "function") return paraISO(v.toDate());
+  if (typeof v === "number" || typeof v === "string") return paraISO(new Date(v));
+  return null;
+}
+
+// "A".."Z", "AA".."AZ", … — usado só para códigos provisórios de rascunho.
+function codigoPorIndice(i) {
+  let s = "";
+  let x = i;
+  do {
+    s = String.fromCharCode(65 + (x % 26)) + s;
+    x = Math.floor(x / 26) - 1;
+  } while (x >= 0);
+  return s;
+}
+
+// Códigos ordenam por tamanho e depois alfabeticamente ("B" antes de "AA").
+function compararCodigo(a, b) {
+  return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+const colador = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+
+// Define chave/rótulo/ordem de exibição de cada escola conforme o modo.
+function identificarEscolas(itens, modo, statusSessao) {
+  if (modo === "nominal") {
+    return {
+      provisorios: false,
+      itens: itens
+        .map((x) => ({ ...x, chave: x.escola.id, rotulo: String(x.escola.rotulo || x.escola.id) }))
+        .sort((a, b) => colador.compare(a.rotulo, b.rotulo) || (a.chave < b.chave ? -1 : a.chave > b.chave ? 1 : 0)),
+    };
+  }
+
+  const codigos = itens.map((x) => (typeof x.escola.codigo === "string" ? x.escola.codigo.trim() : ""));
+  const completos = codigos.every((c) => c !== "") && new Set(codigos).size === codigos.length;
+  let provisorios = false;
+  if (!completos) {
+    // Os códigos são sorteados ao ABRIR a sessão. Em rascunho ainda não há
+    // respostas, então numerar pela ordem configurada não expõe nada (e o
+    // sorteio da abertura substitui). Fora do rascunho, faltar código é
+    // defeito: qualquer numeração derivada de dados públicos (ids e rótulos
+    // saem na API pública) permitiria refazer o mapa código→escola.
+    if (statusSessao !== "rascunho") {
+      throw new Error("Sessão sem códigos de escola válidos: o modo anônimo não pode ser montado.");
+    }
+    provisorios = true;
+    const ordem = itens
+      .map((x, i) => ({ i, ordem: Number.isFinite(x.escola.ordem) ? x.escola.ordem : i }))
+      .sort((a, b) => a.ordem - b.ordem || a.i - b.i);
+    ordem.forEach((o, pos) => {
+      codigos[o.i] = codigoPorIndice(pos);
+    });
+  }
+  return {
+    provisorios,
+    itens: itens
+      .map((x, i) => ({ ...x, chave: codigos[i], rotulo: `Escola ${codigos[i]}` }))
+      .sort((a, b) => compararCodigo(a.chave, b.chave)),
+  };
+}
+
+// Duas maiores e três menores dimensões, desempate por código. As frágeis
+// saem primeiro e as fortes são escolhidas entre as restantes, para que uma
+// dimensão nunca apareça nos dois grupos quando as médias empatam.
+function destacar(mediasQ) {
+  if (!mediasQ) return null;
+  const lista = Object.keys(mediasQ)
+    .map((c) => ({ c, m: mediasQ[c] }))
+    .filter((x) => typeof x.m === "number" && Number.isFinite(x.m));
+  const porCodigo = (a, b) => (a.c < b.c ? -1 : a.c > b.c ? 1 : 0);
+  const frageis = lista
+    .slice()
+    .sort((a, b) => a.m - b.m || porCodigo(a, b))
+    .slice(0, 3)
+    .map((x) => x.c);
+  const fortes = lista
+    .filter((x) => !frageis.includes(x.c))
+    .sort((a, b) => b.m - a.m || porCodigo(a, b))
+    .slice(0, 2)
+    .map((x) => x.c);
+  return { fortes, frageis };
+}
+
+function textoOuNulo(v) {
+  return typeof v === "string" && v.trim() !== "" ? v : null;
+}
+
+// Percentuais sempre do documento congelado na sessão. Rótulo, nota e
+// modelo de origem do documento-SEMENTE vêm do código: o documento pode ter
+// sido gravado antes da revisão desses textos, e uma série histórica não
+// pode aparecer sem a marca "(modelo anterior)". Nos demais documentos, o
+// modelo de origem que faltar vem da semente do grupo.
+function serieReferencia(doc, grupo) {
+  const semente = sementeDoGrupo(grupo) || {};
+  const ok = doc && validarPercentuais(doc.percentuais).ok;
+  const meta = doc && semente.id && doc.id === semente.id ? semente : doc || {};
+  let rotulo = textoOuNulo(meta.rotulo) || semente.rotulo || grupo;
+  if (grupo === "eua" && !rotulo.startsWith(PREFIXO_EUA)) rotulo = semente.rotulo;
+  return {
+    id: grupo,
+    rotulo,
+    percentuais: ok ? doc.percentuais.slice() : null,
+    n: null,
+    nota: textoOuNulo(meta.nota),
+    verificacao: (doc && doc.verificacao) || "nao_verificado",
+    origem: (doc && doc.origem) || null,
+    modeloOrigem: textoOuNulo(meta.modeloOrigem) || semente.modeloOrigem || null,
+    versao: doc && doc.versao != null ? doc.versao : null,
+  };
+}
+
+function agrupar(p) {
+  if (!p) return { baixo: null, alto: null };
+  return { baixo: p[0] + p[1], alto: p[2] + p[3] };
+}
+
+function faixaDoModelo(modelo, nivel) {
+  const l = (modelo.niveis || []).find((x) => x && x.nivel === nivel);
+  if (!l) return null;
+  return {
+    rotuloCalculadora: l.rotuloCalculadora ?? null,
+    unidade: l.unidade ?? null,
+    min: l.min ?? null,
+    max: l.max ?? null,
+    central: l.central ?? null,
+    roiPctMin: l.roiPctMin ?? null,
+    roiPctMax: l.roiPctMax ?? null,
+    periodo: l.periodo ?? null,
+    premissas: l.premissas ?? null,
+  };
+}
+
+// Unidade, origem, premissas e referências do modelo. Só é chamada com o
+// modelo liberado (roiNumericoDisponivel); modelos cadastrados no admin
+// guardam a unidade por nível, então a do modelo cai para a dos níveis
+// quando todos concordam.
+function detalhesDoModelo(modelo) {
+  const unidades = new Set((modelo.niveis || []).map((l) => textoOuNulo(l && l.unidade)).filter(Boolean));
+  let premissas = [];
+  if (Array.isArray(modelo.premissas)) premissas = modelo.premissas.filter((x) => textoOuNulo(x));
+  else if (textoOuNulo(modelo.premissas)) premissas = [modelo.premissas];
+  const referencias = (Array.isArray(modelo.referencias) ? modelo.referencias : [])
+    .filter((r) => r && typeof r === "object")
+    .map((r) => ({
+      programa: textoOuNulo(r.programa),
+      contexto: textoOuNulo(r.contexto),
+      retorno: textoOuNulo(r.retorno),
+      fonte: textoOuNulo(r.fonte),
+    }));
+  return {
+    unidade: textoOuNulo(modelo.unidade) || (unidades.size === 1 ? [...unidades][0] : null),
+    modeloOrigem: textoOuNulo(modelo.modeloOrigem),
+    premissas,
+    referencias,
+  };
+}
+
+function versoesDaSessao(sessao) {
+  const v = (sessao && sessao.versoes) || {};
+  const b = v.benchmarks || {};
+  return {
+    questionario: v.questionario ?? null,
+    pontuacao: v.pontuacao ?? null,
+    praticas: v.praticas ?? null,
+    recomendacao: v.recomendacao ?? null,
+    benchmarks: { br: b.br ?? null, eua: b.eua ?? null },
+    roi: v.roi ?? null,
+  };
+}
+
+/**
+ * montarVisao({ sessao, agregado, benchmarks:{br,eua}, roiModelo, papel,
+ *               emAndamento, ritmo?, agora, modo? })
+ *  - ritmo (só admin): { ultimoMinuto, limite, anomalo } de painel.avaliarRitmo
+ *  - sessao: documento caixa_sessoes com `id`
+ *  - agregado: documento caixa_agregados (ou null)
+ *  - modo (opcional): força "anonimo"; "nominal" só se a sessão permitir
+ */
+function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamento, ritmo, agora, modo: modoPedido } = {}) {
+  if (!sessao || typeof sessao !== "object") throw new TypeError("sessao é obrigatória");
+  const priv = sessao.privacidade || {};
+  const nominalPermitido = priv.nominalPermitido === true;
+  const modoDesejado = modoPedido !== undefined && modoPedido !== null ? modoPedido : priv.modo;
+  const modo = modoDesejado === "nominal" && nominalPermitido ? "nominal" : "anonimo";
+
+  const versoes = versoesDaSessao(sessao);
+  const versaoQuest = obter(versoes.questionario) ? versoes.questionario : QUESTIONARIO_ATUAL;
+  const versaoPraticas = versoes.praticas || PRATICAS_ATUAL;
+  const catalogoVersao = obterPraticas(versaoPraticas);
+  if (!catalogoVersao) throw new Error(`Versão de práticas desconhecida: ${versaoPraticas}`);
+  const colunas = obter(versaoQuest).perguntas.map((p) => ({ codigo: p.codigo, titulo: p.titulo }));
+
+  const prot = protegerAgregado({ sessao, agregado });
+  const { itens, provisorios } = identificarEscolas(prot.escolas, modo, sessao.status);
+  const elegiveis = itens.filter((x) => x.status === "elegivel");
+  const caixa = prot.caixa;
+
+  // Recomendações primeiro: o ROI por escola reaproveita as prioridades.
+  const recomendar_ = (est) =>
+    recomendar({
+      mediasQ: est.mediasQ,
+      n: est.n,
+      media: est.media,
+      praticasVersao: versaoPraticas,
+      questionarioVersao: versaoQuest,
+    });
+  const recPorEscola = {};
+  for (const x of elegiveis) recPorEscola[x.chave] = recomendar_(x.est);
+
+  // ---- pulso
+  const media = caixa ? caixa.media : null;
+  const metaValor = Number.isInteger(sessao.metaPublico) && sessao.metaPublico > 0 ? sessao.metaPublico : null;
+  const igual = mediaIgualitaria(elegiveis.map((x) => x.est.media));
+  const pulso = {
+    respostas: prot.respostas,
+    rotuloRespostas: prot.rotuloRespostas,
+    escolasComRespostas: prot.escolasComRespostas,
+    escolasElegiveis: elegiveis.length,
+    escolasConfiguradas: itens.length,
+    meta: metaValor
+      ? { valor: metaValor, progresso: prot.respostas === null ? null : prot.respostas / metaValor }
+      : null,
+    media,
+    nivel: caixa ? caixa.nivel : null,
+    cobertura: prot.cobertura,
+    status: prot.statusCaixa,
+    mensagem: prot.mensagemCaixa,
+    mediaIgualitaria:
+      igual === null
+        ? null
+        : { valor: igual, escolas: elegiveis.length, rotulo: "Média das escolas elegíveis (peso igual por escola)" },
+    desvioPadrao: caixa ? caixa.desvioPadrao : null,
+    emAndamento: papel === "admin" && Number.isInteger(emAndamento) ? emAndamento : null,
+    // Alerta operacional (conclusões no último minuto acima do limite): como
+    // emAndamento, só para o admin e nunca na projeção.
+    ritmo:
+      papel === "admin" && ritmo && Number.isInteger(ritmo.ultimoMinuto) && Number.isInteger(ritmo.limite)
+        ? { ultimoMinuto: ritmo.ultimoMinuto, limite: ritmo.limite, anomalo: ritmo.anomalo === true }
+        : null,
+  };
+
+  // ---- benchmark
+  const b = benchmarks || {};
+  const serieBr = serieReferencia(b.br, "br");
+  const serieEua = serieReferencia(b.eua, "eua");
+  const serieCaixa = {
+    id: "caixa",
+    rotulo: ROTULO_CAIXA,
+    percentuais: caixa ? caixa.distribuicao.percentuais : null,
+    contagens: caixa ? caixa.distribuicao.contagens : null,
+    exatos: caixa ? caixa.distribuicao.exatos : null,
+    n: caixa ? caixa.n : null,
+    modeloOrigem: null,
+  };
+  const ag = { br: agrupar(serieBr.percentuais), eua: agrupar(serieEua.percentuais), caixa: agrupar(serieCaixa.percentuais) };
+  const benchmarkPorEscola = {};
+  for (const x of elegiveis) {
+    benchmarkPorEscola[x.chave] = {
+      percentuais: x.est.distribuicao.percentuais,
+      contagens: x.est.distribuicao.contagens,
+      n: x.est.n,
+    };
+  }
+
+  // ---- escolas
+  const escolas = itens.map((x) => {
+    const e = x.status === "elegivel" ? x.est : null;
+    return {
+      chave: x.chave,
+      rotulo: x.rotulo,
+      status: x.status,
+      n: e ? e.n : null,
+      media: e ? e.media : null,
+      nivel: e ? e.nivel : null,
+      distribuicao: e ? { contagens: e.distribuicao.contagens, percentuais: e.distribuicao.percentuais } : null,
+      amostraLimitada: x.amostraLimitada,
+      dimensoes: e ? { ...e.mediasQ } : null,
+      destaques: e ? destacar(e.mediasQ) : null,
+      amplitudeQ: e ? e.amplitudeQ : null,
+    };
+  });
+
+  // ---- ROI (qualitativo até haver modelo publicado completo)
+  const modeloRoi = roiModelo || SEMENTE_ROI;
+  const numerico = roiNumericoDisponivel(modeloRoi);
+  const detalhes = numerico
+    ? detalhesDoModelo(modeloRoi)
+    : { unidade: null, modeloOrigem: null, premissas: null, referencias: null };
+  const estagios = MATRIZ.map((m) => {
+    const n = NIVEIS.find((x) => x.nivel === m.nivel);
+    return {
+      nivel: m.nivel,
+      nome: n.nome,
+      original: n.original,
+      foco: n.foco,
+      potencial: m.potencial,
+      evidencias: m.evidencias,
+      faixa: numerico ? faixaDoModelo(modeloRoi, m.nivel) : null,
+      escolas: elegiveis.filter((x) => x.est.nivel === m.nivel).map((x) => x.chave),
+    };
+  });
+  // Mesmas regras para escola e CAIXA: só grupos liberados pela proteção
+  // chegam aqui, e faixa numérica só com modelo publicado.
+  const valorDoNivel = (nivel) => ({
+    nivel,
+    valorAtual: MATRIZ[nivel - 1].potencial,
+    proximo: nivel < 4 ? { nivel: nivel + 1, potencial: MATRIZ[nivel].potencial } : PROXIMO_N4,
+    faixaAtual: numerico ? faixaDoModelo(modeloRoi, nivel) : null,
+    faixaProxima: numerico && nivel < 4 ? faixaDoModelo(modeloRoi, nivel + 1) : null,
+  });
+  const roiPorEscola = {};
+  for (const x of elegiveis) {
+    const rec = recPorEscola[x.chave];
+    const { faixaAtual, faixaProxima, ...base } = valorDoNivel(x.est.nivel);
+    roiPorEscola[x.chave] = {
+      ...base,
+      dimensoesAEvoluir: rec.prioridades.map((p) => p.dimensao),
+      praticas: rec.prioridades.flatMap((p) => p.praticas.map((pr) => pr.id)),
+      faixaAtual,
+      faixaProxima,
+    };
+  }
+
+  return {
+    sessao: {
+      id: sessao.id ?? null,
+      titulo: sessao.titulo ?? null,
+      data: sessao.data ?? null,
+      status: sessao.status ?? null,
+      demo: sessao.demo === true,
+      modo,
+      nominalPermitido,
+      k: prot.k,
+      metaPublico: metaValor,
+      codigosProvisorios: provisorios,
+    },
+    revisao: agregado && Number.isInteger(agregado.revisao) ? agregado.revisao : 0,
+    atualizadoEm: paraISO(agora) || new Date().toISOString(),
+    niveis: NIVEIS.map((n) => ({
+      nivel: n.nivel,
+      nome: n.nome,
+      original: n.original,
+      foco: n.foco,
+      caracteristica: n.caracteristica,
+    })),
+    modeloMaturidade: {
+      fonte: FONTE_MODELO,
+      evidenciasNivel4: structuredClone(EVIDENCIAS_NIVEL4),
+      paradigma: PARADIGMA,
+    },
+    pulso,
+    benchmark: {
+      series: [serieBr, serieEua, serieCaixa],
+      agrupado: {
+        baixo: { br: ag.br.baixo, eua: ag.eua.baixo, caixa: ag.caixa.baixo },
+        alto: { br: ag.br.alto, eua: ag.eua.alto, caixa: ag.caixa.alto },
+      },
+      porEscola: benchmarkPorEscola,
+      notaModelo: NOTA_MODELO,
+      notas: NOTAS_BENCHMARK.slice(),
+    },
+    escolas,
+    dimensoes: {
+      colunas,
+      caixa: caixa ? { ...caixa.mediasQ } : null,
+      destaquesCaixa: caixa ? destacar(caixa.mediasQ) : null,
+    },
+    roi: {
+      modelo: {
+        id: modeloRoi.id ?? null,
+        versao: modeloRoi.versao ?? null,
+        rotulo: modeloRoi.rotulo ?? null,
+        status: modeloRoi.status ?? null,
+        numerico,
+        fonte: modeloRoi.fonte ?? null,
+        aviso: numerico ? AVISO_ROI_NUMERICO : AVISO,
+        unidade: detalhes.unidade,
+        modeloOrigem: detalhes.modeloOrigem,
+        premissas: detalhes.premissas,
+        referencias: detalhes.referencias,
+      },
+      estagios,
+      porEscola: roiPorEscola,
+      caixa: caixa ? valorDoNivel(caixa.nivel) : null,
+    },
+    recomendacoes: {
+      caixa: caixa ? recomendar_(caixa) : null,
+      porEscola: recPorEscola,
+    },
+    catalogo: catalogoVersao.map((p) => ({
+      id: p.id,
+      categoria: p.categoria,
+      texto: p.texto,
+      dimensao: p.dimensao,
+      nivelAlvo: p.nivelAlvo,
+      origem: p.origem,
+      salvaguarda: salvaguardaDoCatalogo(p),
+    })),
+    notas: { metodologia: notasMetodologia(prot.k), interpretacao: INTERPRETACAO },
+    versoes,
+  };
+}
+
+module.exports = { montarVisao, destacar, codigoPorIndice, paraISO };

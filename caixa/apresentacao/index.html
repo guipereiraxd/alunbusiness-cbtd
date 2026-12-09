@@ -1,0 +1,184 @@
+---
+layout: none
+---
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <!-- o endereço carrega o id da sessão: não vaza para fontes e CDNs -->
+  <meta name="referrer" content="no-referrer">
+  <title>Telão · Maturidade em Educação Corporativa · CAIXA × Alun Business</title>
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" type="image/svg+xml" href="{{ '/caixa/assets/marca/icone.svg' | relative_url }}">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ '/caixa/assets/caixa.css' | relative_url }}">
+  <link rel="stylesheet" href="{{ '/caixa/assets/telao.css' | relative_url }}">
+</head>
+<body class="tl">
+
+  <!-- Cabeçalho do wireframe (PRD §10): marcas, título da sessão, conexão,
+       hora, modo e congelar. Os controles só aparecem com o painel carregado. -->
+  <header class="tl-cab">
+    <div class="tl-cab-l1">
+      <div class="tl-marcas">
+        <span class="tl-logo-caixa" role="img" aria-label="CAIXA (logo oficial pendente)">CAIXA <small>· logo oficial pendente</small></span>
+        <span class="tl-x" aria-hidden="true">×</span>
+        <img class="tl-logo-alun" src="{{ '/assets/logo-alun-business-preto.png' | relative_url }}" alt="Alun Business" width="448" height="52">
+        <span class="tl-info" id="t-info"></span>
+        <span class="tl-selo-demo" id="t-local" hidden>Pré-visualização local · dados fictícios</span>
+        <span class="tl-selo-demo" id="t-demo" hidden>Sessão de demonstração</span>
+      </div>
+      <p class="tl-sobre">Maturidade em educação corporativa</p>
+    </div>
+    <div class="tl-cab-l2">
+      <h1 class="tl-titulo" id="t-titulo">Telão do diagnóstico</h1>
+      <div class="tl-ctl-cab" id="t-ctl" hidden>
+        <span class="tl-vivo" id="t-vivo" data-estado="conectando" role="status" aria-live="polite">Conectando…</span>
+        <span class="tl-hora" id="t-hora"></span>
+        <span class="tl-modo-fixo" id="t-modo-fixo" title="Alternar o modo exige login">Modo anônimo</span>
+        <button type="button" class="tl-bt-sec" id="b-modo" hidden>Modo anônimo</button>
+        <button type="button" class="tl-bt-sec" id="b-congelar" aria-pressed="false" title="Atalho: C">Congelar</button>
+        <button type="button" class="tl-bt-sec" id="b-sair" hidden>Sair</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── mensagens (carregando, sem acesso, link expirado…) ─────── -->
+  <main class="tl-vista" id="v-estado">
+    <div class="tl-cartao">
+      <span class="tl-rot">Telão</span>
+      <h2 id="e-titulo" class="tl-carregando">Carregando…</h2>
+      <p id="e-texto"></p>
+      <div class="tl-acoes" id="e-acoes"></div>
+    </div>
+  </main>
+
+  <!-- ── login ──────────────────────────────────────────────────── -->
+  <main class="tl-vista" id="v-login" hidden>
+    <div class="tl-cartao">
+      <span class="tl-rot">Painel do palestrante</span>
+      <h2>Entrar</h2>
+      <p>O telão mostra só resultados agregados, mas exige login ou um link de projeção válido.</p>
+      <form id="f-login" novalidate onsubmit="return false">
+        <div class="tl-campo"><label for="l-email">E-mail</label>
+          <input id="l-email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" inputmode="email" required></div>
+        <div class="tl-campo"><label for="l-senha">Senha</label>
+          <input id="l-senha" type="password" autocomplete="current-password" required></div>
+        <div class="tl-erro-txt" id="l-erro" role="alert"></div>
+        <div class="tl-acoes"><button class="tl-bt" type="submit" id="l-bt">Entrar</button></div>
+      </form>
+      <p class="tl-notas" style="margin-top:1rem">O acesso vale só enquanto esta aba estiver aberta.</p>
+    </div>
+  </main>
+
+  <!-- ── escolher sessão (logado, sem ?sessao=) ─────────────────── -->
+  <main class="tl-vista" id="v-sessoes" hidden>
+    <div class="tl-cartao">
+      <span class="tl-rot">Telão</span>
+      <h2>Escolha a sessão</h2>
+      <p id="s-texto">Carregando sessões…</p>
+      <ul class="tl-lista-sessoes" id="s-lista"></ul>
+      <div class="tl-acoes"><button type="button" class="tl-bt-sec" id="s-sair">Sair</button></div>
+    </div>
+  </main>
+
+  <!-- ── telão ──────────────────────────────────────────────────── -->
+  <main id="v-telao" hidden>
+    <section class="tl-kpis" aria-label="Indicadores principais">
+      <div class="tl-kpi">
+        <span class="tl-kpi-rot" id="k1-rot">Respostas válidas</span>
+        <div class="tl-kpi-linha"><b class="tl-kpi-val" id="k1">—</b><span class="tl-kpi-sub" id="k1-sub"></span></div>
+      </div>
+      <div class="tl-kpi">
+        <span class="tl-kpi-rot">Escolas elegíveis</span>
+        <div class="tl-kpi-linha"><b class="tl-kpi-val" id="k2">—</b><span class="tl-kpi-sub" id="k2-sub"></span></div>
+      </div>
+      <div class="tl-kpi">
+        <span class="tl-kpi-rot">Maturidade média (1–4)</span>
+        <div class="tl-kpi-linha"><b class="tl-kpi-val" id="k3">—</b><span class="tl-kpi-sub" id="k3-sub"></span></div>
+      </div>
+    </section>
+
+    <nav class="tl-abas" role="tablist" aria-label="Análises do telão (setas ← → ou teclas 1 a 6)" id="abas"></nav>
+    <div class="tl-paineis" id="paineis"></div>
+
+    <!-- anúncio da troca de vista na aba E: o painel é recriado a cada
+         troca, então a região viva precisa morar fora dele -->
+    <p class="tl-vh" id="t-anuncio" aria-live="polite"></p>
+
+    <footer class="tl-rodape">
+      <p id="r-nota"></p>
+      <p class="tl-fonte-modelo" id="r-fonte"></p>
+      <div class="tl-rodape-acoes">
+        <span class="tl-versao" id="r-versao"></span>
+        <button type="button" class="tl-bt-txt" id="b-notas">Notas metodológicas</button>
+        <button type="button" class="tl-bt-txt" id="b-cheia" title="Atalho: F">Tela cheia</button>
+        <button type="button" class="tl-bt-txt" id="b-atalhos">Atalhos</button>
+      </div>
+    </footer>
+  </main>
+
+  <!-- ── diálogos ───────────────────────────────────────────────── -->
+  <dialog class="tl-dlg" id="dlg-modo" aria-labelledby="dm-titulo">
+    <h2 id="dm-titulo">Alternar modo</h2>
+    <p id="dm-texto"></p>
+    <p class="tl-erro-txt" id="dm-erro" role="alert"></p>
+    <div class="tl-acoes">
+      <button type="button" class="tl-bt" id="dm-ok">Confirmar</button>
+      <button type="button" class="tl-bt-sec" id="dm-nao">Cancelar</button>
+    </div>
+  </dialog>
+
+  <dialog class="tl-dlg" id="dlg-notas" aria-labelledby="dn-titulo">
+    <h2 id="dn-titulo">Notas metodológicas</h2>
+    <div id="dn-corpo"></div>
+    <div class="tl-acoes"><button type="button" class="tl-bt-sec" data-fechar>Fechar</button></div>
+  </dialog>
+
+  <dialog class="tl-dlg" id="dlg-atalhos" aria-labelledby="da-titulo">
+    <h2 id="da-titulo">Atalhos de teclado</h2>
+    <ul>
+      <li><b>← →</b> aba anterior / próxima · <b>1 a 6</b> ir direto para a aba</li>
+      <li><b>Page Up / Page Down</b> página anterior / próxima (Escolas, Dimensões e tabela da Escada de valor)</li>
+      <li>Na aba Potencial de valor: <b>← →</b> percorrem as vistas e, na última, seguem para a próxima aba · <b>Page Up / Page Down</b> ou <b>↑ ↓</b> vista anterior / próxima (na tabela da escada com mais de uma página, passam antes pelas páginas)</li>
+      <li><b>T</b> alternar gráfico / tabela · <b>C</b> congelar / voltar ao vivo · <b>F</b> tela cheia</li>
+      <li><b>Esc</b> fecha janelas como esta</li>
+    </ul>
+    <div class="tl-acoes"><button type="button" class="tl-bt-sec" data-fechar>Fechar</button></div>
+  </dialog>
+
+  <dialog class="tl-dlg tl-dlg-largo" id="dlg-escola" aria-labelledby="de-titulo">
+    <h2 id="de-titulo">Análise agregada</h2>
+    <div id="de-corpo"></div>
+    <div class="tl-acoes">
+      <button type="button" class="tl-bt" id="de-passos">Ver próximos passos desta escola</button>
+      <button type="button" class="tl-bt-sec" data-fechar>Fechar</button>
+    </div>
+  </dialog>
+
+  <dialog class="tl-dlg tl-dlg-largo" id="dlg-catalogo" aria-labelledby="dc-titulo">
+    <h2 id="dc-titulo">Catálogo de práticas</h2>
+    <div class="tl-cat-filtros">
+      <label for="dc-cat">Categoria</label><select id="dc-cat"></select>
+      <label for="dc-dim">Dimensão</label><select id="dc-dim"></select>
+      <span id="dc-total"></span>
+    </div>
+    <div class="tl-cat-lista" id="dc-lista"></div>
+    <div class="tl-acoes"><button type="button" class="tl-bt-sec" data-fechar>Fechar</button></div>
+  </dialog>
+
+  <!-- Ordem do DESIGN §9.2: SDK compat → config → ponte → página. -->
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-functions-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth-compat.js"></script>
+  <script src="{{ '/assets/firebase-config.js' | relative_url }}"></script>
+  <script src="{{ '/caixa/assets/caixa-api.js' | relative_url }}"></script>
+  <script src="{{ '/caixa/assets/graficos.js' | relative_url }}"></script>
+  <script src="{{ '/caixa/assets/telao.js' | relative_url }}"></script>
+</body>
+</html>

@@ -1,0 +1,251 @@
+/* CAIXA × Alun Business · base visual compartilhada.
+
+   Um arquivo só para tokens e utilitários, porque três frentes dependem dele:
+   as páginas do participante, o admin (/caixa/admin/) e o telão
+   (/caixa/apresentacao/). Os NOMES das variáveis --cx-* são contrato fixo
+   (DESIGN §9.1): admin.css e telao.css leem essas variáveis. Trocar um valor
+   aqui muda as três frentes de uma vez; trocar um nome quebra as outras duas.
+
+   ── Paleta PROVISÓRIA ──────────────────────────────────────────────────
+   Os arquivos oficiais da nova marca CAIXA (lançada em 09/11/2026) ainda não
+   chegaram. Os valores de azul e laranja abaixo NÃO são os códigos oficiais:
+   são aproximações sóbrias para a experiência funcionar e passar contraste.
+   Cada um está marcado "provisório — substituir pelos códigos do manual da
+   nova marca". Ao receber o manual, troque só os valores e rode de novo o
+   cálculo de contraste (a tabela abaixo precisa continuar passando).
+
+   O logo CAIXA não é desenhado nem imitado em lugar nenhum: nas páginas
+   públicas aparece um wordmark textual neutro (.cab-caixa, fonte do sistema,
+   cor de texto); no admin e no telão, o placeholder explícito
+   (.cab-caixa.pendente, com borda tracejada e a legenda escrita no HTML).
+
+   ── Contraste WCAG 2.2 (razões calculadas por script, fórmula WCAG 2.x) ──
+   Texto normal exige 4,5:1; texto grande e limites de componente, 3:1.
+     --cx-tinta      sobre --cx-fundo 16,33 · --cx-fundo-2 15,17 · --cx-superficie 17,23
+     --cx-tx         sobre --cx-fundo 12,00 · --cx-fundo-2 11,14 · --cx-superficie 12,67 · --cx-azul-claro 10,83
+     --cx-tx-2       sobre --cx-fundo  6,39 · --cx-fundo-2  5,93 · --cx-superficie  6,74 · --cx-azul-claro  5,76
+     --cx-azul       sobre --cx-fundo  7,67 · --cx-superficie 8,10 · --cx-azul-claro 6,92
+     --cx-azul-escuro sobre --cx-fundo 11,72
+     branco          sobre --cx-azul   8,10 · --cx-azul-escuro 12,37
+     --cx-laranja-txt sobre --cx-fundo 5,23 · --cx-superficie 5,52 · --cx-fundo-2 4,86
+     --cx-cta-tx     sobre --cx-cta-fundo 5,05 · --cx-cta-fundo-hover 6,98
+     --cx-cta-fundo  contra --cx-fundo 4,78 (limite do botão, mín. 3)
+     --cx-erro       sobre --cx-erro-fundo 5,75 · --cx-fundo 6,23
+     --cx-ok         sobre --cx-ok-fundo   5,71 · --cx-fundo 6,17
+     --cx-aviso      sobre --cx-aviso-fundo 5,81 · --cx-fundo 6,00
+     --cx-linha-2    contra --cx-fundo 3,14 · --cx-superficie 3,32 (borda de campo, mín. 3)
+     --cx-foco       contra --cx-fundo 11,72 · --cx-superficie 12,37 (anel de foco, mín. 3)
+     --cx-laranja    contra --cx-fundo 2,38 → REPROVA como texto e como sinal
+                     único: só decorativo, ou sobre escuro (--cx-azul-escuro 4,93;
+                     --cx-tinta sobre ele 6,87). Texto laranja = --cx-laranja-txt.
+   Rampa ordinal --cx-rampa-1…4 (um matiz só, ardósia, do claro ao escuro):
+     texto --cx-tinta sobre -1 11,35 · sobre -2 6,73
+     texto branco     sobre -3  5,11 · sobre -4 12,48
+     degraus vizinhos: 1→fundo 1,44 · 2→1 1,69 · 3→2 2,00 · 4→3 2,44
+     -1 e -2 ficam abaixo de 3:1 contra o fundo: como preenchimento, ponha
+     borda --cx-linha-2 ou rótulo de texto. A rampa não usa verde, azul
+     saturado nem laranja para não se confundir com as séries abaixo.
+   Séries de comparação (gráficos do telão):
+     --cx-serie-br    contra --cx-fundo 4,78 · branco sobre ela 5,05
+     --cx-serie-eua   contra --cx-fundo 4,53 · branco sobre ela 4,78
+     --cx-serie-caixa contra --cx-fundo 3,48 · --cx-tinta sobre ela 4,70
+                      (branco sobre ela 3,67 → REPROVA para texto)
+   Cor nunca é o único sinal: séries e degraus levam rótulo ou padrão. */
+
+:root{
+  color-scheme:light;
+
+  /* superfícies */
+  --cx-fundo:#F7F9FB;          /* claro, quase branco */
+  --cx-fundo-2:#ECF1F6;        /* cinza-azulado muito claro */
+  --cx-superficie:#FFFFFF;     /* cartões e campos */
+
+  /* texto */
+  --cx-tinta:#0A1C2E;          /* títulos e texto forte */
+  --cx-tx:#22344A;             /* corpo */
+  --cx-tx-2:#4E5D6E;           /* secundário, legendas */
+
+  /* linhas */
+  --cx-linha:#D6DEE7;          /* divisória decorativa (não é limite de componente) */
+  --cx-linha-2:#7D8FA3;        /* borda de campo e controle: passa 3:1 */
+
+  /* marca — provisório — substituir pelos códigos do manual da nova marca */
+  --cx-azul:#164F96;           /* provisório — estrutural */
+  --cx-azul-escuro:#0B3466;    /* provisório */
+  --cx-azul-claro:#E6EEF8;     /* provisório — fundo suave */
+  --cx-laranja:#F08A24;        /* provisório — destaque decorativo, nunca texto no claro */
+  --cx-laranja-txt:#A94F00;    /* provisório — laranja que passa 4,5:1 no claro */
+  --cx-cta-fundo:#B84F08;      /* provisório — botão primário */
+  --cx-cta-tx:#FFFFFF;
+  --cx-cta-fundo-hover:#963F04;/* provisório */
+
+  /* estados */
+  --cx-ok:#1D6B3F;      --cx-ok-fundo:#E7F3EC;
+  --cx-erro:#B42318;    --cx-erro-fundo:#FDECEA;
+  --cx-aviso:#8A5300;   --cx-aviso-fundo:#FFF4E0;
+  --cx-foco:#0B3466;
+
+  /* tipografia: Inter vem do Google Fonts em cada página; sem ela, cai na
+     fonte do sistema sem mudar a métrica de forma perceptível */
+  --cx-fonte:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  --cx-fonte-disp:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  /* o wordmark textual CAIXA usa a fonte do sistema de propósito: não é,
+     e não deve parecer, a tipografia da marca */
+  --cx-fonte-sistema:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+
+  /* forma */
+  --cx-raio:8px;
+  --cx-sombra:0 1px 2px rgba(10,28,46,.06),0 10px 28px -14px rgba(10,28,46,.22);
+  --cx-max:44rem;              /* largura de leitura (~704px) */
+  --cx-max-larga:72rem;        /* largura de página (~1152px) */
+
+  /* rampa SEQUENCIAL de um matiz (ardósia), do claro ao escuro, escalas 1–4 */
+  --cx-rampa-1:#C7D3E1;
+  --cx-rampa-2:#8FA4BC;
+  --cx-rampa-3:#557090;
+  --cx-rampa-4:#1F3550;
+
+  /* séries de comparação */
+  --cx-serie-br:#2E7D4F;       /* verde */
+  --cx-serie-eua:#3D6FD1;      /* azul distinto do --cx-azul (mais claro e saturado) */
+  --cx-serie-caixa:#D2680A;    /* laranja (provisório, acompanha a marca) */
+}
+
+/* ── base ─────────────────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:var(--cx-fundo);color:var(--cx-tx);
+  font:400 17px/1.6 var(--cx-fonte);-webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility}
+h1,h2,h3,h4{margin:0;color:var(--cx-tinta);font-family:var(--cx-fonte-disp);
+  font-weight:800;letter-spacing:-.026em;line-height:1.12;text-wrap:balance}
+p,ul,ol,dl,dd,figure{margin:0}
+a{color:var(--cx-azul);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+img,svg{max-width:100%;height:auto}
+button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
+strong,b{font-weight:700;color:var(--cx-tinta)}
+::selection{background:var(--cx-azul-claro);color:var(--cx-tinta)}
+:focus-visible{outline:3px solid var(--cx-foco);outline-offset:2px}
+[hidden]{display:none !important}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;
+    transition-duration:.01ms !important;scroll-behavior:auto !important}
+}
+
+/* ── utilitários ──────────────────────────────────────────────────── */
+.vh{position:absolute !important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* link de pular navegação: invisível até receber foco pelo teclado */
+.pular{position:absolute;left:12px;top:-100px;z-index:100;padding:12px 16px;border-radius:var(--cx-raio);
+  background:var(--cx-azul-escuro);color:#fff;font-weight:600;text-decoration:none}
+.pular:focus{top:12px}
+
+/* .wrap divide o elemento com outras classes: daqui para baixo, só padding
+   longhand, senão o shorthand zera a goteira lateral */
+.wrap{width:100%;max-width:var(--cx-max-larga);margin-left:auto;margin-right:auto;
+  padding-left:20px;padding-right:20px}
+@media (min-width:720px){ .wrap{padding-left:32px;padding-right:32px} }
+
+/* rótulo pequeno acima de títulos */
+.rot{display:block;font-size:12.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--cx-laranja-txt);line-height:1.4}
+
+/* botão primário: laranja escuro com texto branco (5,05:1); alvo ≥ 48px */
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;
+  padding:12px 26px;border:0;border-radius:var(--cx-raio);background:var(--cx-cta-fundo);
+  color:var(--cx-cta-tx);font-family:var(--cx-fonte);font-size:16.5px;font-weight:650;
+  letter-spacing:-.005em;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;
+  transition:background-color .16s ease,transform .08s ease;-webkit-tap-highlight-color:transparent}
+.bt:hover{background:var(--cx-cta-fundo-hover);text-decoration:none}
+.bt:active{transform:translateY(1px)}
+.bt:focus-visible{outline:3px solid var(--cx-foco);outline-offset:3px}
+.bt[disabled],.bt[aria-disabled="true"]{cursor:not-allowed;background:var(--cx-fundo-2);
+  color:var(--cx-tx-2);box-shadow:inset 0 0 0 1px var(--cx-linha)}
+.bt[aria-busy="true"]{cursor:progress}
+
+/* botão secundário: contorno com limite de 3:1 */
+.bt-sec{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;
+  padding:12px 22px;border:1.5px solid var(--cx-linha-2);border-radius:var(--cx-raio);
+  background:var(--cx-superficie);color:var(--cx-tinta);font-family:var(--cx-fonte);font-size:16px;
+  font-weight:600;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;
+  transition:border-color .16s ease,background-color .16s ease;-webkit-tap-highlight-color:transparent}
+.bt-sec:hover{border-color:var(--cx-tinta);background:var(--cx-fundo-2)}
+.bt-sec:focus-visible{outline:3px solid var(--cx-foco);outline-offset:3px}
+.bt-sec[disabled]{cursor:not-allowed;color:var(--cx-tx-2);border-color:var(--cx-linha)}
+
+/* link com cara de link, em <a> ou <button> */
+.lk{display:inline;padding:0;border:0;background:none;color:var(--cx-azul);font:inherit;
+  font-weight:600;text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px;
+  cursor:pointer}
+.lk:hover{text-decoration-thickness:2px}
+
+.cartao{background:var(--cx-superficie);border:1px solid var(--cx-linha);border-radius:var(--cx-raio);
+  padding:20px;box-shadow:var(--cx-sombra)}
+
+/* caixas de mensagem: barra lateral + fundo; o texto passa 4,5:1 nos dois */
+.aviso,.erro,.ok-msg{padding:13px 16px;border-left:4px solid;border-radius:0 var(--cx-raio) var(--cx-raio) 0;
+  font-size:15.5px;line-height:1.5}
+.aviso{border-color:var(--cx-aviso);background:var(--cx-aviso-fundo);color:var(--cx-aviso)}
+.erro{border-color:var(--cx-erro);background:var(--cx-erro-fundo);color:var(--cx-erro);font-weight:500}
+.ok-msg{border-color:var(--cx-ok);background:var(--cx-ok-fundo);color:var(--cx-ok)}
+.aviso:empty,.erro:empty,.ok-msg:empty{display:none}
+
+/* esqueleto de carregamento (o brilho para com movimento reduzido) */
+.esqueleto{display:block;border-radius:6px;background:linear-gradient(90deg,var(--cx-fundo-2) 0%,
+  var(--cx-superficie) 50%,var(--cx-fundo-2) 100%) 0 0/200% 100%;animation:cx-brilho 1.4s ease-in-out infinite}
+@keyframes cx-brilho{from{background-position:100% 0}to{background-position:-100% 0}}
+
+/* régua de dez segmentos: o motivo visual das dez perguntas. Serve de
+   progresso no questionário e de ornamento na abertura e no fechamento.
+   <div class="regua"><i></i>×10</div>; .f = preenchido, .atual = em foco */
+.regua{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}
+.regua i{display:block;height:6px;border-radius:2px;background:var(--cx-linha)}
+.regua i.f{background:var(--cx-azul)}
+.regua i.atual{background:var(--cx-laranja)}
+.regua i.f.atual{background:var(--cx-azul);box-shadow:0 3px 0 0 var(--cx-laranja)}
+
+/* ── cabeçalho de co-branding ─────────────────────────────────────────
+   CAIXA lidera, Alun Business assina a realização.
+   <header class="cab"><div class="cab-in">
+     <div class="cab-marcas">
+       <span class="cab-caixa">CAIXA</span>                     ← público
+       <span class="cab-caixa pendente">CAIXA <small>· logo oficial pendente</small></span>  ← admin/telão
+       <span class="cab-sep" aria-hidden="true"></span>
+       <img class="cab-alun" src="/caixa/assets/marca/alun-business-preto.png"
+            alt="Alun Business" width="448" height="52">
+     </div>
+     <p class="cab-ctx">…</p>                                     ← opcional
+   </div></header>
+   O PNG da Alun Business não tem margem transparente (alfa ocupa 448×52),
+   então a altura do CSS é a altura visível da marca. */
+.cab{background:var(--cx-superficie);border-bottom:1px solid var(--cx-linha)}
+.cab-in{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;
+  max-width:var(--cx-max-larga);min-height:60px;margin:0 auto;padding:10px 20px}
+@media (min-width:720px){ .cab-in{min-height:68px;padding-left:32px;padding-right:32px} }
+.cab-marcas{display:flex;align-items:center;gap:14px;min-width:0}
+.cab-caixa{flex:none;font-family:var(--cx-fonte-sistema);font-size:19px;font-weight:700;
+  letter-spacing:.06em;line-height:1;color:var(--cx-tinta)}
+.cab-caixa.pendente{display:inline-flex;align-items:baseline;gap:6px;padding:7px 11px;
+  border:1.5px dashed var(--cx-linha-2);border-radius:4px;font-size:15px}
+.cab-caixa.pendente small{font-size:11px;font-weight:600;letter-spacing:.04em;
+  text-transform:uppercase;color:var(--cx-tx-2)}
+.cab-sep{flex:none;width:1px;height:26px;background:var(--cx-linha-2)}
+.cab-alun{flex:none;display:block;width:auto;height:14px}
+@media (min-width:720px){ .cab-caixa{font-size:21px} .cab-alun{height:16px} .cab-sep{height:30px} }
+.cab-ctx{margin:0;font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--cx-tx-2);
+  text-align:right;line-height:1.35}
+@media (max-width:639px){ .cab-ctx{display:none} }
+
+/* ── rodapé ───────────────────────────────────────────────────────── */
+.rodape{border-top:1px solid var(--cx-linha);background:var(--cx-fundo)}
+.rodape-in{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 22px;
+  max-width:var(--cx-max-larga);margin:0 auto;padding:16px 20px calc(16px + env(safe-area-inset-bottom))}
+@media (min-width:720px){ .rodape-in{padding-left:32px;padding-right:32px} }
+.rodape p{font-size:14px;line-height:1.5;color:var(--cx-tx-2)}
+.rodape a{color:var(--cx-tx);font-weight:600}
+.rodape a:hover{color:var(--cx-tinta)}
+/* links do rodapé com área de toque de 44px sem crescer o desenho */
+.rodape a{display:inline-flex;align-items:center;min-height:44px}

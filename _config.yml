@@ -44,6 +44,10 @@ exclude:
   - radardesinais/radar-repositorio
   - bbts/bbts-repositorio
   - caldeira/caldeira-repositorio
+  - functions
+  - firebase.json
+  - .firebaserc
+  - caixa/caixa-repositorio
 
 defaults:
   - scope:
@@ -71,6 +75,14 @@ defaults:
       type: "pages"
     values:
       layout: "bbts"
+  # /caixa/ só é aberta pelo link/QR: além do noindex de cada página, fica
+  # fora do sitemap.xml (que pula page.sitemap == false). Não usar
+  # Disallow no robots.txt, senão o buscador não lê o noindex.
+  - scope:
+      path: "caixa"
+      type: "pages"
+    values:
+      sitemap: false
   - scope:
       path: "recode"
       type: "pages"

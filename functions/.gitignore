@@ -1,0 +1,8 @@
+# Segredos e parâmetros de implantação — nunca no git (o repositório é público).
+.env
+.env.*
+!.env.example
+.secret.local
+.runtimeconfig.json
+node_modules/
+*.log

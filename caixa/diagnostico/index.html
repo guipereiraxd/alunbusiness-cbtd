@@ -1,0 +1,1313 @@
+---
+layout: none
+---
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <!-- CSP (PRD §16). O GitHub Pages não permite cabeçalhos, então ela vai
+       em meta (frame-ancestors e report-only não funcionam em meta). O script
+       inline desta página é liberado pelo hash sha256 abaixo: mudou o script
+       (até um comentário)? Recalcule o hash = sha256 em base64 do texto entre
+       a abertura e o fechamento do script, como o Jekyll entrega (sem as
+       marcas raw/endraw do Liquid). Hash velho = script bloqueado e página
+       parada em "Carregando"; o console do navegador mostra o valor esperado
+       ("Refused to execute inline script ... 'sha256-...'"). connect-src:
+       funções (*.cloudfunctions.net; o id do projeto fica fora do repositório)
+       e o emulador local (127.0.0.1:5001, só com ?emu=1 em localhost). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-w1uLWcBy4k2g9D5EY+BO9wawXwKcG8hgjxl2suzfEno='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Diagnóstico · CAIXA × Alun Business</title>
+  <meta name="description" content="Dez perguntas sobre a realidade atual da sua escola temática.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#FFFFFF">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="icon" type="image/svg+xml" href="{{ '/caixa/assets/marca/icone.svg' | relative_url }}">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap">
+  <link rel="stylesheet" href="{{ '/caixa/assets/caixa.css' | relative_url }}">
+
+  <style>
+    body{display:flex;flex-direction:column;min-height:100vh;min-height:100svh}
+    main{flex:1 0 auto}
+    .dg{padding-top:22px;padding-bottom:52px}
+    @media (min-width:720px){ .dg{padding-top:48px;padding-bottom:84px} }
+    .dg-col{max-width:var(--cx-max);margin-left:auto;margin-right:auto}
+
+    .etapa h1{margin-top:10px;font-size:clamp(28px,6.2vw,42px);letter-spacing:-.032em}
+    .etapa h1:first-child{margin-top:0}
+    [tabindex="-1"]:focus{outline:none}
+    .lead{margin-top:12px;max-width:40em;font-size:16.5px;line-height:1.6;color:var(--cx-tx)}
+    .retomada{margin-bottom:20px}
+
+    /* ── carregando ─────────────────────────────────────────────── */
+    .sk{display:grid;gap:14px;padding-top:6px}
+    .sk .esqueleto:nth-child(1){width:36%;height:14px}
+    .sk .esqueleto:nth-child(2){width:92%;height:34px}
+    .sk .esqueleto:nth-child(3){width:64%;height:34px}
+    .sk .esqueleto:nth-child(4){height:78px;margin-top:16px}
+    .sk .esqueleto:nth-child(5){height:78px}
+    .sk .esqueleto:nth-child(6){height:78px}
+
+    /* ── estados (encerrada, indisponível, sem conexão…) ─────────── */
+    .est{padding:26px 22px;border:1px solid var(--cx-linha);border-top:4px solid var(--cx-azul);
+      border-radius:var(--cx-raio);background:var(--cx-superficie);box-shadow:var(--cx-sombra)}
+    .est.encerrada{border-top-color:var(--cx-laranja-txt)}
+    .est h1{font-size:clamp(23px,4.6vw,30px)}
+    .est-acoes{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+    .est-acoes > *{flex:1 1 220px}
+    @media (min-width:560px){ .est-acoes > *{flex:0 0 auto} }
+    .lead code{font-size:.92em;padding:1px 5px;border-radius:4px;background:var(--cx-fundo-2)}
+
+    /* ── cadastro ───────────────────────────────────────────────── */
+    .cad{display:grid;gap:22px;margin-top:28px}
+    .campo label{display:block;margin-bottom:7px;font-size:15px;font-weight:650;color:var(--cx-tinta)}
+    .campo input,.campo select{display:block;width:100%;min-height:54px;padding:12px 15px;
+      border:1.5px solid var(--cx-linha-2);border-radius:var(--cx-raio);background:var(--cx-superficie);
+      color:var(--cx-tinta);font-size:17px;line-height:1.3;-webkit-appearance:none;appearance:none}
+    .campo input:focus,.campo select:focus{outline:3px solid var(--cx-foco);outline-offset:1px;border-color:var(--cx-foco)}
+    .campo [aria-invalid="true"]{border-color:var(--cx-erro);box-shadow:inset 0 0 0 1px var(--cx-erro)}
+    .selecao{position:relative}
+    .selecao::after{content:"";position:absolute;right:19px;top:50%;width:9px;height:9px;margin-top:-7px;
+      border-right:2px solid var(--cx-tinta);border-bottom:2px solid var(--cx-tinta);transform:rotate(45deg);
+      pointer-events:none}
+    .selecao select{padding-right:48px;cursor:pointer;text-overflow:ellipsis}
+    .selecao select.vazio{color:var(--cx-tx-2)}
+    .campo-dica{margin-top:8px;font-size:14.5px;line-height:1.5;color:var(--cx-tx-2)}
+    .campo-erro{margin-top:8px;font-size:14.5px;font-weight:600;line-height:1.45;color:var(--cx-erro)}
+
+    .privac{padding:16px 16px 4px;border:1px solid var(--cx-linha);border-radius:var(--cx-raio);background:var(--cx-fundo-2)}
+    .privac-tx{font-size:14.5px;line-height:1.55;color:var(--cx-tx)}
+    .privac-tx a{font-weight:600}
+    .ciencia{display:grid;grid-template-columns:24px 1fr;gap:12px;align-items:start;min-height:44px;
+      margin-top:8px;padding:10px 0;font-size:15.5px;font-weight:500;line-height:1.45;color:var(--cx-tinta);cursor:pointer}
+    .ciencia input{width:22px;height:22px;margin:0;accent-color:var(--cx-azul);cursor:pointer}
+    .privac .campo-erro{margin:-4px 0 12px 36px}
+    .cad-ciente{font-size:14.5px;line-height:1.5;color:var(--cx-tx-2)}
+    .cad-acoes{display:flex;flex-wrap:wrap;gap:12px}
+    .cad-acoes .bt{flex:1 1 260px}
+    .cad-acoes .bt-sec{flex:1 1 160px}
+    @media (min-width:560px){ .cad-acoes .bt,.cad-acoes .bt-sec{flex:0 0 auto} .cad-acoes .bt{min-width:260px} }
+
+    /* ── pergunta ───────────────────────────────────────────────── */
+    .prog{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+    .prog-pos{font-size:13px;font-weight:750;letter-spacing:.1em;text-transform:uppercase;color:var(--cx-tinta)}
+    .prog-resp{font-size:14px;font-weight:600;color:var(--cx-tx-2);font-variant-numeric:tabular-nums}
+    .prog + .regua{margin-top:10px}
+    .instr{margin-top:20px;padding:10px 14px;border-left:3px solid var(--cx-azul);border-radius:0 6px 6px 0;
+      background:var(--cx-azul-claro);font-size:14.5px;line-height:1.5;color:var(--cx-tx)}
+    .q-tema{margin-top:24px}
+    .q-enun{margin-top:8px;font-size:clamp(22px,4.8vw,30px);font-weight:750;letter-spacing:-.022em;line-height:1.22}
+    .ops{display:grid;gap:10px;margin-top:20px}
+    .op{position:relative;display:grid;grid-template-columns:22px 1fr;gap:14px;align-items:start;padding:16px;
+      border:1.5px solid var(--cx-linha);border-radius:var(--cx-raio);background:var(--cx-superficie);cursor:pointer;
+      transition:border-color .14s ease,background-color .14s ease,box-shadow .14s ease;-webkit-tap-highlight-color:transparent}
+    .op:hover{border-color:var(--cx-linha-2)}
+    .op input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+    .op-marca{display:grid;place-items:center;width:22px;height:22px;margin-top:1px;border:2px solid var(--cx-linha-2);
+      border-radius:50%;background:var(--cx-superficie)}
+    .op-marca::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--cx-azul);transform:scale(0);
+      transition:transform .14s ease}
+    .op input:checked + .op-marca{border-color:var(--cx-azul)}
+    .op input:checked + .op-marca::after{transform:scale(1)}
+    .op input:focus-visible + .op-marca{outline:3px solid var(--cx-foco);outline-offset:3px}
+    .op:has(input:focus-visible){outline:3px solid var(--cx-foco);outline-offset:2px}
+    .op:has(input:focus-visible) .op-marca{outline:none}
+    .op-tx{font-size:16.5px;line-height:1.5;color:var(--cx-tx)}
+    .op.sel{border-color:var(--cx-azul);background:var(--cx-azul-claro);box-shadow:inset 0 0 0 1px var(--cx-azul)}
+    .op.sel .op-tx{color:var(--cx-tinta)}
+    .q-erro{margin-top:14px}
+    /* "Avançar" sem escolha: as alternativas ganham borda de erro (no toque
+       não há anel de foco; a borda e o texto acima dizem o que falta) */
+    .ops.com-erro .op{border-color:var(--cx-erro)}
+    .nav{display:flex;gap:12px;margin-top:24px}
+    .nav .bt-sec{flex:0 0 auto}
+    .nav .bt{flex:1 1 auto}
+    @media (min-width:560px){ .nav{justify-content:space-between} .nav .bt{flex:0 0 auto;min-width:230px} }
+    .nav .bt svg{flex:none;width:18px;height:18px}
+
+    /* indicador de salvamento: a bolinha muda de cor e o texto diz o estado */
+    .salvo{display:flex;align-items:center;gap:8px;min-height:24px;margin-top:14px;font-size:14px;line-height:1.45;color:var(--cx-tx-2)}
+    .salvo::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--cx-linha-2)}
+    .salvo[data-estado=""]::before{display:none}
+    .salvo[data-estado="salvo"]{color:var(--cx-ok)}
+    .salvo[data-estado="salvo"]::before{background:var(--cx-ok)}
+    .salvo[data-estado="offline"],.salvo[data-estado="erro"]{color:var(--cx-aviso)}
+    .salvo[data-estado="offline"]::before,.salvo[data-estado="erro"]::before{background:var(--cx-aviso)}
+    .salvo[data-estado="encerrada"]{color:var(--cx-erro)}
+    .salvo[data-estado="encerrada"]::before{background:var(--cx-erro)}
+    .salvo[data-estado="salvando"]::before{animation:pulsa 1s ease-in-out infinite alternate}
+    @keyframes pulsa{from{opacity:.35}to{opacity:1}}
+
+    /* ── revisão ────────────────────────────────────────────────── */
+    .rev-aviso{margin-top:20px}
+    .rev-bloco{margin-top:30px}
+    .rev-cab{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:10px;
+      border-bottom:2px solid var(--cx-tinta)}
+    .rev-cab h2{font-size:14px;font-weight:750;letter-spacing:.1em;text-transform:uppercase}
+    .rev-cont{font-size:14px;font-weight:600;color:var(--cx-tx-2);font-variant-numeric:tabular-nums}
+    .rev-dados > div{display:grid;grid-template-columns:76px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--cx-linha)}
+    .rev-dados dt{font-size:14px;font-weight:600;line-height:1.6;color:var(--cx-tx-2)}
+    .rev-dados dd{font-size:16px;line-height:1.5;color:var(--cx-tinta);overflow-wrap:anywhere}
+    .rev-lista{list-style:none;margin:0;padding:0}
+    /* o botão divide a linha só com o tema; pergunta e resposta usam a
+       largura toda (em 360 px a coluna do botão espremia a resposta) */
+    .rev-item{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"meta bt" "enun enun" "resp resp";
+      column-gap:16px;align-items:center;padding:16px 0 18px;border-bottom:1px solid var(--cx-linha)}
+    .rev-meta{grid-area:meta;display:flex;align-items:baseline;gap:10px;font-size:13px;font-weight:700;letter-spacing:.06em;
+      text-transform:uppercase;color:var(--cx-tx-2)}
+    .rev-item .rev-alt{grid-area:bt}
+    .rev-enun{grid-area:enun}
+    .rev-resp{grid-area:resp}
+    .rev-num{color:var(--cx-laranja-txt);font-variant-numeric:tabular-nums}
+    .rev-enun{margin-top:6px;font-size:15px;line-height:1.5;color:var(--cx-tx-2)}
+    .rev-resp{margin-top:10px;padding-left:12px;border-left:3px solid var(--cx-azul);font-size:16px;font-weight:500;
+      line-height:1.5;color:var(--cx-tinta)}
+    .rev-resp.falta{border-left-color:var(--cx-erro);color:var(--cx-erro);font-weight:600}
+    .rev-alt{min-height:44px;padding:8px 14px;font-size:14.5px}
+    .rev-envio{margin-top:32px}
+    .rev-envio .erro,.rev-envio .ok-msg{margin-bottom:16px}
+    .rev-enviar{width:100%}
+    @media (min-width:560px){ .rev-enviar{width:auto;min-width:300px} }
+    .rev-nota{margin-top:12px;font-size:14.5px;line-height:1.5;color:var(--cx-tx-2)}
+    .rev-recomecar,.rev-verificar{margin-top:14px}
+  </style>
+</head>
+<body data-url-inicio="{{ '/caixa/' | relative_url }}" data-url-obrigado="{{ '/caixa/obrigado/' | relative_url }}" data-url-privacidade="{{ '/caixa/privacidade/' | relative_url }}">
+  <a class="pular" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="cab">
+    <div class="cab-in">
+      <div class="cab-marcas">
+        <span class="cab-caixa">CAIXA</span>
+        <span class="cab-sep" aria-hidden="true"></span>
+        <img class="cab-alun" src="{{ '/caixa/assets/marca/alun-business-preto.png' | relative_url }}" alt="Alun Business" width="448" height="52">
+      </div>
+      <p class="cab-ctx">Diagnóstico de educação corporativa</p>
+    </div>
+  </header>
+
+  <main id="conteudo" class="dg">
+    <div class="wrap"><div class="dg-col">
+
+      <!-- carregando -->
+      <section class="etapa" id="etapa-carregando" aria-busy="true">
+        <div class="sk" aria-hidden="true"><span class="esqueleto"></span><span class="esqueleto"></span><span class="esqueleto"></span><span class="esqueleto"></span><span class="esqueleto"></span><span class="esqueleto"></span></div>
+        <p class="vh" role="status">Carregando o diagnóstico…</p>
+      </section>
+
+      <!-- encerrada, indisponível, sem conexão, expirado -->
+      <section class="etapa" id="etapa-estado" aria-labelledby="estado-t" hidden>
+        <div class="est" id="estado-caixa">
+          <h1 id="estado-t" tabindex="-1"></h1>
+          <p class="lead" id="estado-tx"></p>
+          <div class="est-acoes">
+            <button type="button" class="bt" id="estado-acao" hidden></button>
+            <a class="bt-sec" id="estado-inicio" href="{{ '/caixa/' | relative_url }}">Voltar ao início</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- cadastro -->
+      <section class="etapa" id="etapa-cadastro" aria-labelledby="cad-t" hidden>
+        <p class="rot" id="cad-rot">Antes de começar</p>
+        <h1 id="cad-t" tabindex="-1">Identifique-se</h1>
+        <p class="lead" id="cad-texto"></p>
+
+        <!-- sem onsubmit inline (a CSP bloqueia): o script chama preventDefault.
+             method="post" garante que, sem script, nome e e-mail nunca vão para a URL -->
+        <form class="cad" id="cad-form" method="post" novalidate>
+          <div class="campo">
+            <label for="cad-nome">Nome completo</label>
+            <input id="cad-nome" type="text" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="200" required aria-describedby="cad-nome-erro">
+            <p class="campo-erro" id="cad-nome-erro" hidden></p>
+          </div>
+
+          <div class="campo">
+            <label for="cad-email">E-mail</label>
+            <input id="cad-email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="254" required aria-describedby="cad-email-erro">
+            <p class="campo-erro" id="cad-email-erro" hidden></p>
+          </div>
+
+          <div class="campo">
+            <label for="cad-escola">Escola temática</label>
+            <div class="selecao">
+              <select id="cad-escola" class="vazio" required aria-describedby="cad-escola-dica cad-escola-erro">
+                <option value="">Selecione sua escola</option>
+              </select>
+            </div>
+            <p class="campo-dica" id="cad-escola-dica">Não encontrou sua escola? Procure o facilitador.</p>
+            <p class="campo-erro" id="cad-escola-erro" hidden></p>
+          </div>
+
+          <div class="privac" id="cad-privac">
+            <p class="privac-tx" id="cad-aviso"></p>
+            <label class="ciencia" for="cad-ciencia">
+              <input id="cad-ciencia" type="checkbox" required aria-describedby="cad-ciencia-erro">
+              <span>Li o aviso e estou ciente de como meus dados serão tratados.</span>
+            </label>
+            <p class="campo-erro" id="cad-ciencia-erro" hidden></p>
+          </div>
+          <p class="cad-ciente" id="cad-ciente" hidden>Ciência do aviso de privacidade já registrada neste diagnóstico.</p>
+
+          <p class="erro" id="cad-erro" role="alert"></p>
+
+          <div class="cad-acoes">
+            <button type="submit" class="bt" id="cad-ok">Começar o diagnóstico</button>
+            <button type="button" class="bt-sec" id="cad-cancelar" hidden>Cancelar</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- uma pergunta por tela -->
+      <section class="etapa" id="etapa-pergunta" aria-labelledby="q-enun" hidden>
+        <p class="ok-msg retomada" id="q-retomada" role="status"></p>
+        <div class="prog">
+          <p class="prog-pos" id="q-pos">Pergunta 1 de 10</p>
+          <p class="prog-resp" id="q-resp">0 de 10 respondidas</p>
+        </div>
+        <div class="regua" id="q-regua" role="progressbar" aria-label="Perguntas respondidas" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"></div>
+        <p class="instr" id="q-instr"></p>
+
+        <p class="rot q-tema" id="q-tema"></p>
+        <h2 class="q-enun" id="q-enun" tabindex="-1"></h2>
+        <!-- o aviso de "escolha uma alternativa" fica ACIMA das alternativas:
+             no celular, ele e a 1ª alternativa cabem juntos na tela -->
+        <p class="erro q-erro" id="q-erro" role="alert"></p>
+        <div class="ops" id="q-ops" role="radiogroup" aria-labelledby="q-enun" aria-describedby="q-erro q-instr"></div>
+
+        <div class="nav">
+          <button type="button" class="bt-sec" id="q-voltar">Voltar</button>
+          <button type="button" class="bt" id="q-avancar"><span id="q-avancar-tx">Avançar</span><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10h11M11 5.5 15.5 10 11 14.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+        <p class="salvo" id="q-salvo" data-estado=""><span class="salvo-vis" aria-hidden="true"></span><span class="vh salvo-sr" role="status"></span></p>
+      </section>
+
+      <!-- revisão -->
+      <section class="etapa" id="etapa-revisao" aria-labelledby="rev-t" hidden>
+        <p class="ok-msg retomada" id="rev-retomada" role="status"></p>
+        <p class="rot">Antes de enviar</p>
+        <h1 id="rev-t" tabindex="-1">Revise suas respostas</h1>
+        <p class="lead">Confira seus dados e o que você respondeu. Você pode alterar qualquer item até o envio.</p>
+        <p class="aviso rev-aviso" id="rev-aviso"></p>
+
+        <div class="rev-bloco">
+          <div class="rev-cab">
+            <h2>Seus dados</h2>
+            <button type="button" class="bt-sec rev-alt" id="rev-alt-dados" aria-label="Alterar seus dados">Alterar</button>
+          </div>
+          <dl class="rev-dados">
+            <div><dt>Nome</dt><dd id="rev-nome"></dd></div>
+            <div><dt>E-mail</dt><dd id="rev-email"></dd></div>
+            <div><dt>Escola</dt><dd id="rev-escola"></dd></div>
+          </dl>
+        </div>
+
+        <div class="rev-bloco">
+          <div class="rev-cab">
+            <h2>Suas respostas</h2>
+            <span class="rev-cont" id="rev-cont"></span>
+          </div>
+          <ol class="rev-lista" id="rev-lista"></ol>
+        </div>
+
+        <div class="rev-envio">
+          <p class="ok-msg" id="rev-ok" role="status"></p>
+          <p class="erro" id="rev-erro" role="alert"></p>
+          <button type="button" class="bt rev-enviar" id="rev-enviar">Enviar respostas</button>
+          <p class="rev-nota">Depois do envio, as respostas não podem mais ser alteradas.</p>
+          <button type="button" class="bt-sec rev-verificar" id="rev-verificar" hidden>Verificar de novo</button>
+          <button type="button" class="bt-sec rev-recomecar" id="rev-recomecar" hidden>Recomeçar</button>
+          <p class="salvo" id="rev-salvo" data-estado=""><span class="salvo-vis" aria-hidden="true"></span><span class="vh salvo-sr" role="status"></span></p>
+        </div>
+      </section>
+
+    </div></div>
+  </main>
+
+  <footer class="rodape">
+    <div class="rodape-in">
+      <p>Realização <strong>Alun Business × CAIXA</strong></p>
+      <p><a href="{{ '/caixa/privacidade/' | relative_url }}" target="_blank" rel="noopener">Aviso de privacidade<span class="vh"> (abre em nova aba)</span></a></p>
+    </div>
+  </footer>
+
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-functions-compat.js"></script>
+  <script src="{{ '/assets/firebase-config.js' | relative_url }}"></script>
+  <script src="{{ '/caixa/assets/caixa-api.js' | relative_url }}"></script>
+  <script>
+  {% raw %}
+  /* ATENÇÃO — CSP: este bloco só roda porque o hash dele está no
+     Content-Security-Policy do <head>. Qualquer mudança aqui (até num
+     comentário) exige recalcular o hash; veja a nota junto do meta.
+
+     Diagnóstico: cadastro → 10 perguntas → revisão → enviar.
+
+     Onde mora cada coisa, e por quê:
+     - O rascunho vive no SERVIDOR, preso a um token aleatório de alta
+       entropia. Sem o token não se abre rascunho nenhum (nem digitando o
+       e-mail), então ele é a única credencial — e fica só neste navegador.
+     - No localStorage vão SÓ { token, sessaoId, slug, chave } e a fila de
+       escolhas ainda não confirmadas ({ Q03: "id-da-opcao" }). Nome e e-mail
+       ficam só na memória da página; numa recarga, voltam do servidor.
+     - Cada escolha vai para a fila local e é gravada no servidor 400 ms
+       depois (agrupa toques rápidos). Sem rede, a fila espera e é reenviada
+       quando a conexão volta, com recuo progressivo.
+     - O envio final só acontece na revisão, com a `chave` de idempotência:
+       repetir depois de uma queda devolve a conclusão original.
+     - Gravações são serializadas (uma por vez) e carregam a `versao` do
+       rascunho; se outra aba gravou antes, o servidor responde `aborted` com
+       a versão atual, a página mescla (as escolhas locais pendentes vencem)
+       e repete. */
+  (function () {
+    "use strict";
+
+    var API = window.CAIXA_API;
+    var CHAVE_LOCAL = "caixa_diag_v1";
+    var DEBOUNCE_MS = 400;
+
+    // Textos de reserva, idênticos aos do servidor: só aparecem se a
+    // resposta vier sem eles (versão antiga do servidor).
+    var INSTRUCAO_PADRAO = "Considere as práticas que efetivamente acontecem hoje na sua escola temática, e não apenas as que estão previstas. Escolha a alternativa que melhor representa a realidade predominante.";
+    var TEXTO_CADASTRO_PADRAO = "Responda considerando a realidade atual da escola temática à qual você pertence. Não há respostas certas ou erradas. Os resultados serão apresentados de forma consolidada.";
+    var AVISO_PADRAO = { versao: "aviso-v2", curto: "Seus dados serão utilizados para registrar sua participação, consolidar percepções sobre educação corporativa e viabilizar comunicações e materiais relacionados à atividade. Os resultados apresentados serão agregados. Consulte o aviso de privacidade." };
+
+    var corpo = document.body;
+    var URL_INICIO = corpo.getAttribute("data-url-inicio");
+    var URL_OBRIGADO = corpo.getAttribute("data-url-obrigado");
+    var URL_PRIVACIDADE = corpo.getAttribute("data-url-privacidade");
+
+    function $(id) { return document.getElementById(id); }
+    function tem(obj, k) { return Object.prototype.hasOwnProperty.call(obj, k); }
+    function vazio(obj) { for (var k in obj) if (tem(obj, k)) return false; return true; }
+    function doisDigitos(n) { return (n < 10 ? "0" : "") + n; }
+
+    /* ── estado da página (nome e e-mail só aqui, nunca no armazenamento) ── */
+    var E = {
+      sessao: null,           // { id, slug, titulo }
+      escolas: [], escolaPorId: {},
+      perguntas: [], porCodigo: {},
+      instrucao: "", textoCadastro: "", aviso: AVISO_PADRAO,
+      token: null, chave: null, versao: 0,
+      ordem: {},              // { Q01: [id, id, id, id] } — embaralhada pelo servidor, fixa por tentativa
+      selecoes: {},           // visão local = servidor + fila
+      fila: {},               // escolhas ainda não confirmadas pelo servidor
+      contato: null,          // { nome, email, escolaId } — só em memória
+      etapa: null, indice: 0, daRevisao: false,
+      bloqueio: null,         // "encerrada" quando o servidor recusa por sessão fechada
+      enviando: false, concluido: false, status: ""
+    };
+
+    function lerSlug() {
+      var s = new URLSearchParams(location.search).get("s");
+      s = s ? s.trim() : "";
+      if (!s) return "";
+      return /^[A-Za-z0-9_-]{1,100}$/.test(s) ? s : null;
+    }
+    var slug = lerSlug();
+
+    /* ── armazenamento local: só token, ids e a fila de escolhas ─────────── */
+    function lerLocal() {
+      try {
+        var v = JSON.parse(localStorage.getItem(CHAVE_LOCAL));
+        if (!v || typeof v !== "object" || typeof v.token !== "string" || !v.token) return null;
+        return v;
+      } catch (e) { return null; }
+    }
+    function gravarLocal() {
+      if (!E.token || !E.sessao) return;
+      var v = { token: E.token, sessaoId: E.sessao.id, slug: E.sessao.slug || "", chave: E.chave, fila: E.fila };
+      try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify(v)); } catch (e) { /* modo privado: segue só com o servidor */ }
+    }
+    function limparLocal() {
+      try { localStorage.removeItem(CHAVE_LOCAL); } catch (e) {}
+    }
+
+    function novaChave() {
+      var c = window.crypto || window.msCrypto;
+      if (c && typeof c.randomUUID === "function") return c.randomUUID();
+      var b = new Uint8Array(16);
+      if (c && c.getRandomValues) c.getRandomValues(b);
+      else for (var i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+      var s = "";
+      for (var j = 0; j < b.length; j++) s += ("0" + b[j].toString(16)).slice(-2);
+      return s;
+    }
+
+    /* ── conteúdo vindo do servidor ──────────────────────────────────────── */
+    function montarQuestionario(q) {
+      E.instrucao = (q && q.instrucao) || INSTRUCAO_PADRAO;
+      E.textoCadastro = (q && q.textoCadastro) || TEXTO_CADASTRO_PADRAO;
+      E.perguntas = []; E.porCodigo = {};
+      var lista = q && Array.isArray(q.perguntas) ? q.perguntas : [];
+      lista.forEach(function (p) {
+        if (!p || !p.codigo || !Array.isArray(p.opcoes)) return;
+        var opcoes = p.opcoes.filter(function (o) { return o && typeof o.id === "string" && o.id; });
+        var mapa = {};
+        opcoes.forEach(function (o) { mapa[o.id] = o; });
+        var item = { codigo: String(p.codigo), titulo: String(p.titulo || ""), enunciado: String(p.enunciado || ""), opcoes: opcoes, mapa: mapa };
+        E.perguntas.push(item);
+        E.porCodigo[item.codigo] = item;
+      });
+    }
+
+    function montarEscolas(lista) {
+      E.escolas = []; E.escolaPorId = {};
+      (Array.isArray(lista) ? lista : []).forEach(function (e) {
+        if (!e || !e.id) return;
+        var item = { id: String(e.id), rotulo: String(e.rotulo || e.id) };
+        E.escolas.push(item);
+        E.escolaPorId[item.id] = item;
+      });
+      var sel = $("cad-escola");
+      while (sel.options.length > 1) sel.remove(1);
+      E.escolas.forEach(function (e) {
+        var o = document.createElement("option");
+        o.value = e.id; o.textContent = e.rotulo;
+        sel.appendChild(o);
+      });
+    }
+
+    // Monta o aviso curto e transforma "aviso de privacidade" em link (nova
+    // aba, para não perder o que já foi digitado no formulário).
+    function montarAviso() {
+      var el = $("cad-aviso");
+      el.textContent = "";
+      var txt = (E.aviso && E.aviso.curto) || AVISO_PADRAO.curto;
+      var alvo = "aviso de privacidade";
+      var i = txt.toLowerCase().lastIndexOf(alvo);
+      var a = document.createElement("a");
+      a.href = URL_PRIVACIDADE; a.target = "_blank"; a.rel = "noopener";
+      var dica = document.createElement("span");
+      dica.className = "vh"; dica.textContent = " (abre em nova aba)";
+      if (i >= 0) {
+        el.appendChild(document.createTextNode(txt.slice(0, i)));
+        a.textContent = txt.slice(i, i + alvo.length);
+        a.appendChild(dica);
+        el.appendChild(a);
+        el.appendChild(document.createTextNode(txt.slice(i + alvo.length)));
+      } else {
+        el.appendChild(document.createTextNode(txt + " "));
+        a.textContent = "Consulte o aviso de privacidade";
+        a.appendChild(dica);
+        el.appendChild(a);
+        el.appendChild(document.createTextNode("."));
+      }
+    }
+
+    function montarRegua() {
+      var r = $("q-regua");
+      r.textContent = "";
+      for (var i = 0; i < E.perguntas.length; i++) r.appendChild(document.createElement("i"));
+      r.setAttribute("aria-valuemax", String(E.perguntas.length));
+    }
+
+    // Só aceita escolhas que existem na pergunta certa — fila velha ou
+    // adulterada não chega ao servidor.
+    function sanitizar(sel) {
+      var out = {};
+      if (!sel || typeof sel !== "object") return out;
+      for (var k in sel) {
+        if (!tem(sel, k)) continue;
+        var p = E.porCodigo[k];
+        if (p && typeof sel[k] === "string" && p.mapa[sel[k]]) out[k] = sel[k];
+      }
+      return out;
+    }
+
+    function ordemDe(p) {
+      var o = E.ordem && E.ordem[p.codigo];
+      if (Array.isArray(o) && o.length === p.opcoes.length && o.every(function (id) { return !!p.mapa[id]; })) return o;
+      return p.opcoes.map(function (x) { return x.id; });
+    }
+
+    function respondidas() {
+      var n = 0;
+      E.perguntas.forEach(function (p) { if (E.selecoes[p.codigo]) n++; });
+      return n;
+    }
+    function primeiraSemResposta() {
+      for (var i = 0; i < E.perguntas.length; i++) if (!E.selecoes[E.perguntas[i].codigo]) return i;
+      return -1;
+    }
+
+    /* ── navegação entre etapas ─────────────────────────────────────────── */
+    var ETAPAS = ["carregando", "estado", "cadastro", "pergunta", "revisao"];
+    var FOCO = { estado: "estado-t", cadastro: "cad-t", pergunta: "q-enun", revisao: "rev-t" };
+
+    function irPara(etapa, op) {
+      op = op || {};
+      E.etapa = etapa;
+      ETAPAS.forEach(function (n) { $("etapa-" + n).hidden = n !== etapa; });
+      if (!op.manterRetomada) { $("q-retomada").textContent = ""; $("rev-retomada").textContent = ""; $("rev-ok").textContent = ""; }
+      if (etapa === "cadastro") renderCadastro();
+      if (etapa === "pergunta") renderPergunta();
+      if (etapa === "revisao") { renderRevisao(); reverificarSessao(false); }
+      if (!op.semHistorico && (etapa === "cadastro" || etapa === "pergunta" || etapa === "revisao")) {
+        var st = { cx: 1, etapa: etapa, indice: E.indice, daRevisao: E.daRevisao };
+        try { if (op.substituir) history.replaceState(st, ""); else history.pushState(st, ""); } catch (e) {}
+      }
+      window.scrollTo(0, 0);
+      if (!op.semFoco && FOCO[etapa]) { var alvo = $(FOCO[etapa]); if (alvo) alvo.focus({ preventScroll: true }); }
+    }
+
+    // Botão voltar do navegador/celular = tela anterior, não sair da página.
+    window.addEventListener("popstate", function (ev) {
+      var st = ev.state;
+      if (!st || st.cx !== 1 || E.concluido || !E.sessao) return;
+      if (ETAPAS.indexOf(st.etapa) < 2) return;
+      if (!E.token && st.etapa !== "cadastro") { irPara("cadastro", { semHistorico: true }); return; }
+      E.indice = Math.max(0, Math.min(E.perguntas.length - 1, st.indice | 0));
+      E.daRevisao = !!st.daRevisao;
+      irPara(st.etapa, { semHistorico: true });
+    });
+
+    /* ── telas de estado ────────────────────────────────────────────────── */
+    var ESTADOS = {
+      encerrada: ["Esta edição do diagnóstico está encerrada.", "Obrigado pelo interesse. Se tiver alguma dúvida, procure o facilitador.", null],
+      indisponivel: ["Diagnóstico indisponível no momento.", "Este endereço não corresponde a uma edição aberta. Se você está participando da atividade, procure o facilitador.", null],
+      semconexao: ["Não foi possível conectar.", "Verifique sua conexão e tente novamente. Em redes corporativas, os dados móveis do celular costumam funcionar melhor.", "Tentar novamente"],
+      bloqueado: ["Não foi possível carregar o diagnóstico.", "A rede que você está usando pode estar bloqueando o serviço. Tente pelos dados móveis do celular.", "Tentar novamente"],
+      limite: ["Muitos acessos ao mesmo tempo.", "Aguarde alguns segundos e tente novamente.", "Tentar novamente"],
+      erro: ["Não foi possível carregar o diagnóstico.", "Tente novamente em instantes.", "Tentar novamente"],
+      expirado: ["Não encontramos seu diagnóstico em andamento.", "Ele pode ter expirado. Você pode recomeçar agora: são 10 perguntas, cerca de 4 minutos.", "Recomeçar"],
+      local: ["Ambiente local sem servidor.", "Esta cópia do site não tem a configuração do Firebase. Para testar com o emulador, abra esta página com ?emu=1 no endereço.", null]
+    };
+    var acaoEstado = null;
+
+    function mostrarEstado(tipo, aoAgir) {
+      var e = ESTADOS[tipo] || ESTADOS.erro;
+      $("estado-t").textContent = e[0];
+      $("estado-tx").textContent = e[1];
+      $("estado-caixa").className = "est" + (tipo === "encerrada" ? " encerrada" : "");
+      var bt = $("estado-acao");
+      acaoEstado = e[2] ? (aoAgir || iniciar) : null;
+      bt.hidden = !e[2];
+      bt.textContent = e[2] || "";
+      irPara("estado", { semHistorico: true });
+    }
+    $("estado-acao").addEventListener("click", function () { if (acaoEstado) acaoEstado(); });
+
+    function estadoPorErro(err, aoAgir) {
+      var motivo = err && err.detalhes && err.detalhes.motivo;
+      if (err.codigo === "failed-precondition") return mostrarEstado(motivo === "encerrada" ? "encerrada" : "indisponivel");
+      if (err.codigo === "not-found" || err.codigo === "invalid-argument") return mostrarEstado("indisponivel");
+      if (err.codigo === "resource-exhausted") return mostrarEstado("limite", aoAgir);
+      // "unavailable" vindo do servidor é falha nossa, não da rede do participante
+      if (err.rede) return mostrarEstado("semconexao", aoAgir);
+      return mostrarEstado("erro", aoAgir);
+    }
+
+    /* ── indicador "Progresso salvo" ────────────────────────────────────── */
+    var TEXTO_STATUS = {
+      salvando: "Salvando…",
+      salvo: "Progresso salvo",
+      offline: "Sem conexão. Suas escolhas ficam guardadas neste aparelho e serão salvas quando a conexão voltar.",
+      erro: "Não foi possível salvar agora. Vamos tentar de novo em instantes.",
+      encerrada: "Esta edição do diagnóstico está encerrada."
+    };
+    // "Salvando…" aparece só na tela; o leitor de tela ouve o resultado.
+    function status(tipo) {
+      E.status = tipo || "";
+      ["q-salvo", "rev-salvo"].forEach(function (id) {
+        var el = $(id);
+        el.setAttribute("data-estado", E.status);
+        el.querySelector(".salvo-vis").textContent = TEXTO_STATUS[E.status] || "";
+        el.querySelector(".salvo-sr").textContent = E.status && E.status !== "salvando" ? TEXTO_STATUS[E.status] : "";
+      });
+    }
+
+    /* ── sincronização do rascunho ──────────────────────────────────────── */
+    var emVoo = null, timerSync = null, timerRetry = null, atrasoRetry = 0;
+
+    // Uma gravação por vez, cada uma com a versão que a anterior devolveu.
+    function sincronizar(contato) {
+      clearTimeout(timerSync);
+      var anterior = emVoo || Promise.resolve();
+      var p = anterior.then(null, function () {}).then(function () { return gravar(contato || null, 0); });
+      emVoo = p;
+      var soltar = function () { if (emVoo === p) emVoo = null; };
+      p.then(soltar, soltar);
+      return p;
+    }
+
+    function gravar(contato, conflitos) {
+      if (!E.token) return Promise.resolve(null);
+      var temFila = !vazio(E.fila);
+      if (!contato && !temFila) return Promise.resolve(null);
+      var enviadas = {};
+      for (var k in E.fila) if (tem(E.fila, k)) enviadas[k] = E.fila[k];
+      var dados = { token: E.token, versao: E.versao };
+      // O mapa inteiro vai junto: vale tanto se o servidor substitui quanto se mescla.
+      if (temFila) dados.selecoes = Object.assign({}, E.selecoes);
+      if (contato) dados.contato = contato;
+      if (temFila) status("salvando");
+      return API.chamar("caixaRascunhoSalvar", dados).then(function (r) {
+        if (r && typeof r.versao === "number") E.versao = r.versao;
+        for (var k in enviadas) if (tem(enviadas, k) && E.fila[k] === enviadas[k]) delete E.fila[k];
+        gravarLocal();
+        atrasoRetry = 0;
+        if (temFila || E.status === "offline" || E.status === "erro") status(vazio(E.fila) ? "salvo" : "salvando");
+        return r;
+      }, function (err) {
+        if (err.codigo === "aborted" && conflitos < 3) {
+          var d = err.detalhes || {};
+          var atual = typeof d.versao === "number" ? Promise.resolve(d) : API.chamar("caixaRascunhoObter", { token: E.token });
+          return atual.then(function (srv) {
+            if (srv && srv.finalizado) { concluir(); return new Promise(function () {}); }
+            if (srv && typeof srv.versao === "number") E.versao = srv.versao;
+            if (srv && srv.selecoes) E.selecoes = Object.assign({}, sanitizar(srv.selecoes), E.fila);
+            return gravar(contato, conflitos + 1);
+          });
+        }
+        throw err;
+      });
+    }
+
+    function agendarSalvar() {
+      clearTimeout(timerSync);
+      timerSync = setTimeout(autoSalvar, DEBOUNCE_MS);
+    }
+
+    function agendarRetry() {
+      clearTimeout(timerRetry);
+      atrasoRetry = atrasoRetry ? Math.min(30000, atrasoRetry * 2) : 2000;
+      timerRetry = setTimeout(autoSalvar, atrasoRetry);
+    }
+
+    function autoSalvar() {
+      clearTimeout(timerSync); clearTimeout(timerRetry);
+      if (!E.token || E.concluido || E.bloqueio || vazio(E.fila)) return;
+      sincronizar().then(null, tratarErroSalvar);
+    }
+
+    function tratarErroSalvar(err) {
+      var motivo = err && err.detalhes && err.detalhes.motivo;
+      if (err.codigo === "failed-precondition" && motivo === "encerrada") { bloquearEncerrada(); return; }
+      if (err.codigo === "not-found") { rascunhoPerdido(); return; }
+      if (err.codigo === "failed-precondition" || err.codigo === "permission-denied") { conferirFinalizado(); return; }
+      if (err.codigo === "invalid-argument") { recarregarDoServidor(); return; }
+      status(err.rede ? "offline" : "erro");
+      agendarRetry();
+    }
+
+    function bloquearEncerrada() {
+      E.bloqueio = "encerrada";
+      status("encerrada");
+      // erro antigo (rede, etc.) sai da tela; o aviso da revisão e o
+      // indicador de salvamento passam a dizer que a edição está encerrada
+      $("rev-ok").textContent = "";
+      $("rev-erro").textContent = "";
+      if (E.etapa === "revisao") renderRevisao();
+    }
+
+    /* Edição encerrada e depois reaberta pelo facilitador: a página não
+       fica presa em "encerrada". Ela confere de novo no botão "Verificar de
+       novo" (revisão) e quando a aba volta a ficar visível, ganha foco ou a
+       conexão volta. Sem consulta periódica: o servidor limita chamadas por
+       IP, e na plateia muitos celulares saem pelo mesmo IP da rede. */
+    var verificando = false, ultimaVerificacao = 0;
+    function reverificarSessao(manual) {
+      if (E.bloqueio !== "encerrada" || E.concluido || !E.sessao || verificando) return;
+      if (!manual && Date.now() - ultimaVerificacao < 10000) return;
+      verificando = true;
+      ultimaVerificacao = Date.now();
+      var bt = $("rev-verificar");
+      if (manual) $("rev-erro").textContent = "";
+      bt.disabled = true; bt.setAttribute("aria-busy", "true"); bt.textContent = "Verificando…";
+      var alvo = E.sessao.slug || slug;
+      API.chamar("caixaSessaoPublica", alvo ? { slug: alvo } : {}).then(function (r) {
+        if (r && r.disponivel && r.sessao && String(r.sessao.id) === E.sessao.id) { desbloquear(); return; }
+        if (manual) $("rev-erro").textContent = "Esta edição continua encerrada.";
+      }, function (err) {
+        if (manual) $("rev-erro").textContent = err && err.rede
+          ? "Sem conexão. Verifique a internet e toque em “Verificar de novo”."
+          : "Não foi possível verificar agora. Tente de novo em instantes.";
+      }).then(soltar, soltar);
+      function soltar() {
+        verificando = false;
+        bt.disabled = false; bt.removeAttribute("aria-busy"); bt.textContent = "Verificar de novo";
+      }
+    }
+
+    function desbloquear() {
+      if (E.bloqueio !== "encerrada") return;
+      E.bloqueio = null;
+      atrasoRetry = 0;
+      status("");
+      $("rev-erro").textContent = "";
+      if ($("cad-erro").textContent === TEXTO_STATUS.encerrada) $("cad-erro").textContent = "";
+      if (E.etapa === "revisao") {
+        renderRevisao();
+        var pronto = primeiraSemResposta() < 0 && E.contato && E.escolaPorId[E.contato.escolaId];
+        $("rev-ok").textContent = "Esta edição do diagnóstico foi reaberta." + (pronto ? " Você já pode enviar suas respostas." : "");
+      }
+      autoSalvar(); // grava as escolhas feitas enquanto a edição estava encerrada
+    }
+    $("rev-verificar").addEventListener("click", function () { reverificarSessao(true); });
+
+    // Recusa sem motivo claro: o rascunho pode ter sido concluído em outra aba.
+    function conferirFinalizado() {
+      API.chamar("caixaRascunhoObter", { token: E.token }).then(function (r) {
+        if (r && r.finalizado) { concluir(); return; }
+        status("erro");
+      }, function (err) {
+        if (err.codigo === "not-found") rascunhoPerdido(); else status("erro");
+      });
+    }
+
+    // O servidor recusou alguma escolha: volta para o que ele tem gravado.
+    function recarregarDoServidor() {
+      return API.chamar("caixaRascunhoObter", { token: E.token }).then(function (r) {
+        if (r && r.finalizado) { concluir(); return; }
+        E.fila = {};
+        if (r && typeof r.versao === "number") E.versao = r.versao;
+        if (r && r.ordem) E.ordem = r.ordem;
+        E.selecoes = sanitizar(r && r.selecoes);
+        gravarLocal();
+        status("");
+        if (E.etapa === "pergunta") renderPergunta();
+        if (E.etapa === "revisao") renderRevisao();
+      }, function (err) {
+        if (err.codigo === "not-found") rascunhoPerdido(); else { status("erro"); }
+      });
+    }
+
+    function rascunhoPerdido() {
+      limparLocal();
+      zerarTentativa();
+      mostrarEstado("expirado", function () { irPara("cadastro", { substituir: true }); });
+    }
+
+    function zerarTentativa() {
+      clearTimeout(timerSync); clearTimeout(timerRetry);
+      E.token = null; E.chave = null; E.versao = 0; E.ordem = {}; E.selecoes = {}; E.fila = {};
+      E.contato = null; E.indice = 0; E.daRevisao = false; E.bloqueio = null; E.enviando = false;
+      status("");
+    }
+
+    window.addEventListener("online", function () { atrasoRetry = 0; autoSalvar(); reverificarSessao(false); });
+    // Trocar de aplicativo no celular: grava já, sem esperar o intervalo.
+    // Ao voltar, confere se uma edição encerrada foi reaberta.
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") autoSalvar();
+      else reverificarSessao(false);
+    });
+    window.addEventListener("focus", function () { reverificarSessao(false); });
+
+    /* ── cadastro ───────────────────────────────────────────────────────── */
+    var RX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    function normalizarNome(s) { return String(s || "").replace(/\s+/g, " ").trim(); }
+    function tamanho(s) { return Array.from(s).length; }
+
+    function erroCampo(idCampo, msg) {
+      var campo = $(idCampo), el = $(idCampo + "-erro");
+      if (msg) { campo.setAttribute("aria-invalid", "true"); el.textContent = msg; el.hidden = false; }
+      else { campo.removeAttribute("aria-invalid"); el.textContent = ""; el.hidden = true; }
+    }
+
+    function renderCadastro() {
+      var editando = !!E.token;
+      $("cad-rot").textContent = editando ? "Seus dados" : "Antes de começar";
+      $("cad-t").textContent = editando ? "Alterar dados" : "Identifique-se";
+      $("cad-texto").textContent = E.textoCadastro;
+      $("cad-privac").hidden = editando;
+      $("cad-ciente").hidden = !editando;
+      $("cad-cancelar").hidden = !editando;
+      $("cad-ok").textContent = !editando ? "Começar o diagnóstico" : (E.daRevisao ? "Salvar e voltar à revisão" : "Salvar e continuar");
+      $("cad-erro").textContent = "";
+      ["cad-nome", "cad-email", "cad-escola", "cad-ciencia"].forEach(function (id) { erroCampo(id, ""); });
+      if (editando && E.contato) {
+        $("cad-nome").value = E.contato.nome || "";
+        $("cad-email").value = E.contato.email || "";
+        $("cad-escola").value = E.escolaPorId[E.contato.escolaId] ? E.contato.escolaId : "";
+      }
+      atualizarSelectVazio();
+    }
+
+    function atualizarSelectVazio() {
+      var sel = $("cad-escola");
+      sel.classList.toggle("vazio", !sel.value);
+    }
+    $("cad-escola").addEventListener("change", function () { atualizarSelectVazio(); erroCampo("cad-escola", ""); });
+    $("cad-nome").addEventListener("input", function () { if ($("cad-nome").hasAttribute("aria-invalid")) erroCampo("cad-nome", ""); });
+    $("cad-email").addEventListener("input", function () { if ($("cad-email").hasAttribute("aria-invalid")) erroCampo("cad-email", ""); });
+    $("cad-ciencia").addEventListener("change", function () { erroCampo("cad-ciencia", ""); });
+
+    function validarCadastro() {
+      var editando = !!E.token;
+      var nome = normalizarNome($("cad-nome").value);
+      var email = String($("cad-email").value || "").trim();
+      var escolaId = $("cad-escola").value;
+      var primeiro = null;
+      function marca(id, msg) { erroCampo(id, msg); if (msg && !primeiro) primeiro = id; }
+
+      marca("cad-nome", !nome ? "Informe seu nome completo." :
+        tamanho(nome) < 2 ? "O nome precisa ter pelo menos 2 caracteres." :
+        tamanho(nome) > 150 ? "O nome pode ter no máximo 150 caracteres." : "");
+      marca("cad-email", !email ? "Informe seu e-mail." :
+        (email.length > 254 || !RX_EMAIL.test(email)) ? "Confira o e-mail: ele parece incompleto ou tem algum caractere a mais." : "");
+      marca("cad-escola", !escolaId || !E.escolaPorId[escolaId] ? "Selecione sua escola temática." : "");
+      if (!editando) marca("cad-ciencia", $("cad-ciencia").checked ? "" : "Para continuar, confirme que leu o aviso de privacidade.");
+
+      if (primeiro) { $(primeiro).focus(); return null; }
+      $("cad-nome").value = nome;
+      $("cad-email").value = email;
+      return { nome: nome, email: email, escolaId: escolaId };
+    }
+
+    var cadOcupado = false;
+    function ocuparCadastro(sim, texto) {
+      cadOcupado = sim;
+      var bt = $("cad-ok");
+      bt.disabled = sim;
+      bt.setAttribute("aria-busy", sim ? "true" : "false");
+      if (sim) bt.textContent = texto;
+      else renderBotaoCadastro();
+    }
+    function renderBotaoCadastro() {
+      $("cad-ok").textContent = !E.token ? "Começar o diagnóstico" : (E.daRevisao ? "Salvar e voltar à revisão" : "Salvar e continuar");
+    }
+
+    $("cad-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      if (cadOcupado) return;
+      $("cad-erro").textContent = "";
+      var v = validarCadastro();
+      if (!v) return;
+      if (!E.token) criarRascunho(v); else atualizarContato(v);
+    });
+
+    $("cad-cancelar").addEventListener("click", sairDoCadastro);
+
+    function sairDoCadastro() {
+      if (E.daRevisao) { E.daRevisao = false; irPara("revisao"); return; }
+      irPara("pergunta");
+    }
+
+    function mensagemCadastro(err) {
+      if (err.rede) return "Sem conexão. Seus dados não foram enviados: verifique a internet e tente de novo.";
+      return err.mensagem;
+    }
+
+    // O servidor diz qual campo recusou ({ campo: "nome"|"email"|"escola" }):
+    // a mensagem dele vai para junto do campo, que recebe o foco.
+    var CAMPO_SERVIDOR = { nome: "cad-nome", email: "cad-email", escola: "cad-escola" };
+    function erroNoCampo(err) {
+      var campo = err && err.codigo === "invalid-argument" && err.detalhes && CAMPO_SERVIDOR[err.detalhes.campo];
+      if (!campo) return false;
+      erroCampo(campo, err.mensagem);
+      $(campo).focus();
+      return true;
+    }
+
+    function criarRascunho(v) {
+      ocuparCadastro(true, "Preparando…");
+      API.chamar("caixaRascunhoCriar", {
+        sessaoId: E.sessao.id, nome: v.nome, email: v.email, escolaId: v.escolaId,
+        avisoVersao: (E.aviso && E.aviso.versao) || AVISO_PADRAO.versao, ciencia: true
+      }).then(function (r) {
+        if (!r || typeof r.token !== "string" || !r.token) throw API.normalizarErro({ code: "functions/internal", message: "INTERNAL" });
+        E.token = r.token;
+        E.chave = novaChave();
+        E.ordem = r.ordem && typeof r.ordem === "object" ? r.ordem : {};
+        E.versao = typeof r.versao === "number" ? r.versao : 1;
+        E.selecoes = sanitizar(r.selecoes);
+        E.fila = {};
+        E.contato = v;
+        E.bloqueio = null;
+        gravarLocal();
+        ocuparCadastro(false);
+        E.indice = 0; E.daRevisao = false;
+        irPara("pergunta");
+      }).then(null, function (err) {
+        ocuparCadastro(false);
+        var motivo = err && err.detalhes && err.detalhes.motivo;
+        if (err.codigo === "failed-precondition") { mostrarEstado(motivo === "encerrada" ? "encerrada" : "indisponivel"); return; }
+        if (erroNoCampo(err)) return;
+        $("cad-erro").textContent = mensagemCadastro(err);
+      });
+    }
+
+    function atualizarContato(v) {
+      var c = E.contato || {};
+      if (v.nome === c.nome && v.email === c.email && v.escolaId === c.escolaId) { sairDoCadastro(); return; }
+      ocuparCadastro(true, "Salvando…");
+      sincronizar({ nome: v.nome, email: v.email, escolaId: v.escolaId }).then(function () {
+        E.contato = v;
+        ocuparCadastro(false);
+        sairDoCadastro();
+      }, function (err) {
+        ocuparCadastro(false);
+        if (err.codigo === "not-found") { rascunhoPerdido(); return; }
+        var motivo = err && err.detalhes && err.detalhes.motivo;
+        if (err.codigo === "failed-precondition" && motivo === "encerrada") { bloquearEncerrada(); $("cad-erro").textContent = TEXTO_STATUS.encerrada; return; }
+        if (erroNoCampo(err)) return;
+        $("cad-erro").textContent = err.rede
+          ? "Sem conexão. Seus dados não foram alterados: verifique a internet e tente de novo."
+          : err.mensagem;
+      });
+    }
+
+    /* ── pergunta ───────────────────────────────────────────────────────── */
+    function atualizarProgresso() {
+      var n = respondidas(), total = E.perguntas.length;
+      $("q-resp").textContent = n + " de " + total + " respondidas";
+      var r = $("q-regua");
+      r.setAttribute("aria-valuenow", String(n));
+      r.setAttribute("aria-valuetext", n + " de " + total + " respondidas");
+      var segs = r.children;
+      for (var i = 0; i < segs.length; i++) {
+        var p = E.perguntas[i];
+        segs[i].className = (p && E.selecoes[p.codigo] ? "f" : "") + (i === E.indice && E.etapa === "pergunta" ? " atual" : "");
+      }
+    }
+
+    function renderPergunta() {
+      var p = E.perguntas[E.indice];
+      if (!p) return;
+      var total = E.perguntas.length;
+      $("q-pos").textContent = "Pergunta " + (E.indice + 1) + " de " + total;
+      $("q-instr").textContent = E.instrucao;
+      $("q-tema").textContent = p.titulo;
+      $("q-enun").textContent = p.enunciado;
+
+      var box = $("q-ops");
+      limparErroPergunta();
+      box.textContent = "";
+      ordemDe(p).forEach(function (id, i) {
+        var op = p.mapa[id];
+        var label = document.createElement("label");
+        label.className = "op";
+        var input = document.createElement("input");
+        input.type = "radio";
+        input.name = "alternativa";     // agrupa os rádios; o valor é só o id opaco
+        input.value = id;
+        input.id = "op-" + i;
+        input.checked = E.selecoes[p.codigo] === id;
+        var marca = document.createElement("span");
+        marca.className = "op-marca";
+        marca.setAttribute("aria-hidden", "true");
+        var tx = document.createElement("span");
+        tx.className = "op-tx";
+        tx.textContent = op.texto;
+        label.appendChild(input); label.appendChild(marca); label.appendChild(tx);
+        if (input.checked) label.classList.add("sel");
+        input.addEventListener("change", function () { if (input.checked) escolher(p, id); });
+        box.appendChild(label);
+      });
+
+      var ultima = E.indice === total - 1;
+      $("q-avancar-tx").textContent = E.daRevisao ? "Voltar à revisão" : (ultima ? "Revisar respostas" : "Avançar");
+      $("q-voltar").hidden = E.daRevisao;
+      atualizarProgresso();
+    }
+
+    function escolher(p, id) {
+      E.selecoes[p.codigo] = id;
+      E.fila[p.codigo] = id;
+      gravarLocal();
+      var labels = $("q-ops").querySelectorAll(".op");
+      for (var i = 0; i < labels.length; i++) {
+        var inp = labels[i].querySelector("input");
+        labels[i].classList.toggle("sel", !!(inp && inp.checked));
+      }
+      limparErroPergunta();
+      atualizarProgresso();
+      if (!E.bloqueio) agendarSalvar();
+    }
+
+    // Enter num rádio marcado avança, como num formulário comum.
+    $("q-ops").addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && ev.target && ev.target.type === "radio" && ev.target.checked) {
+        ev.preventDefault();
+        avancar();
+      }
+    });
+
+    function limparErroPergunta() {
+      var box = $("q-ops");
+      $("q-erro").textContent = "";
+      box.classList.remove("com-erro");
+      box.removeAttribute("aria-invalid");
+    }
+
+    // "Avançar" sem escolha. Quem toca o botão no celular está no pé da
+    // página; o foco vai para a 1ª alternativa SEM rolagem automática (ela
+    // centralizava a alternativa e deixava o aviso fora da tela) e a página
+    // rola só se preciso, para mostrar o aviso e a 1ª alternativa juntos.
+    function pedirEscolha() {
+      var erro = $("q-erro"), box = $("q-ops");
+      erro.textContent = "Escolha uma alternativa para avançar.";
+      box.classList.add("com-erro");
+      box.setAttribute("aria-invalid", "true");
+      var primeiro = box.querySelector("input");
+      if (primeiro) primeiro.focus({ preventScroll: true });
+      var alto = window.innerHeight || document.documentElement.clientHeight;
+      var rErro = erro.getBoundingClientRect();
+      var op = primeiro && primeiro.closest ? primeiro.closest(".op") : null;
+      var rOp = op ? op.getBoundingClientRect() : rErro;
+      if (rErro.top < 0 || rErro.bottom > alto || rOp.top + Math.min(rOp.height, 64) > alto) {
+        erro.scrollIntoView({ block: "center" });
+      }
+    }
+
+    function avancar() {
+      var p = E.perguntas[E.indice];
+      if (!E.selecoes[p.codigo]) { pedirEscolha(); return; }
+      if (E.daRevisao) { E.daRevisao = false; irPara("revisao"); autoSalvar(); return; }
+      if (E.indice < E.perguntas.length - 1) { E.indice++; irPara("pergunta"); return; }
+      irPara("revisao");
+      autoSalvar();
+    }
+    $("q-avancar").addEventListener("click", avancar);
+
+    $("q-voltar").addEventListener("click", function () {
+      if (E.indice > 0) { E.indice--; irPara("pergunta"); return; }
+      irPara("cadastro");
+    });
+
+    /* ── revisão ────────────────────────────────────────────────────────── */
+    function renderRevisao() {
+      var c = E.contato || {};
+      $("rev-nome").textContent = c.nome || "—";
+      $("rev-email").textContent = c.email || "—";
+      var esc = E.escolaPorId[c.escolaId];
+      $("rev-escola").textContent = esc ? esc.rotulo : "Selecione sua escola em “Alterar”.";
+
+      var lista = $("rev-lista");
+      lista.textContent = "";
+      E.perguntas.forEach(function (p, i) {
+        var escolhida = E.selecoes[p.codigo];
+        var li = document.createElement("li");
+        li.className = "rev-item";
+
+        var meta = document.createElement("p");
+        meta.className = "rev-meta";
+        var num = document.createElement("span");
+        num.className = "rev-num";
+        num.textContent = doisDigitos(i + 1);
+        meta.appendChild(num);
+        meta.appendChild(document.createTextNode(p.titulo));
+
+        var enun = document.createElement("p");
+        enun.className = "rev-enun";
+        enun.textContent = p.enunciado;
+
+        var resp = document.createElement("p");
+        resp.className = "rev-resp" + (escolhida ? "" : " falta");
+        resp.textContent = escolhida ? p.mapa[escolhida].texto : "Sem resposta";
+
+
+        var bt = document.createElement("button");
+        bt.type = "button";
+        bt.className = "bt-sec rev-alt";
+        bt.textContent = escolhida ? "Alterar" : "Responder";
+        bt.setAttribute("aria-label", (escolhida ? "Alterar a resposta da pergunta " : "Responder a pergunta ") + (i + 1));
+        bt.addEventListener("click", function () { E.indice = i; E.daRevisao = true; irPara("pergunta"); });
+
+        li.appendChild(meta); li.appendChild(bt); li.appendChild(enun); li.appendChild(resp);
+        lista.appendChild(li);
+      });
+
+      var n = respondidas(), total = E.perguntas.length;
+      $("rev-cont").textContent = n + " de " + total;
+
+      var aviso = "";
+      if (E.bloqueio === "encerrada") aviso = "Esta edição do diagnóstico está encerrada e não recebe respostas agora. Se o facilitador reabrir a edição, toque em “Verificar de novo”.";
+      else if (n < total) aviso = (total - n === 1 ? "Falta 1 resposta." : "Faltam " + (total - n) + " respostas.") + " Use “Responder” no item marcado para completar.";
+      else if (!esc) aviso = "Selecione sua escola em “Alterar” para poder enviar.";
+      $("rev-aviso").textContent = aviso;
+
+      var bt = $("rev-enviar");
+      bt.disabled = E.enviando || E.bloqueio === "encerrada";
+      if (!E.enviando) { bt.textContent = "Enviar respostas"; bt.removeAttribute("aria-busy"); }
+      $("rev-verificar").hidden = E.bloqueio !== "encerrada";
+    }
+
+    $("rev-alt-dados").addEventListener("click", function () { E.daRevisao = true; irPara("cadastro"); });
+
+    /* ── envio final ────────────────────────────────────────────────────── */
+    function ocuparEnvio(sim, texto) {
+      E.enviando = sim;
+      var bt = $("rev-enviar");
+      bt.disabled = sim || E.bloqueio === "encerrada";
+      bt.setAttribute("aria-busy", sim ? "true" : "false");
+      bt.textContent = sim ? texto : "Enviar respostas";
+    }
+
+    function enviar(repeticaoAutomatica) {
+      if (E.enviando && !repeticaoAutomatica) return;
+      $("rev-ok").textContent = "";
+      $("rev-erro").textContent = "";
+      $("rev-recomecar").hidden = true;
+      var falta = primeiraSemResposta();
+      if (falta >= 0) {
+        $("rev-erro").textContent = "Responda todas as perguntas antes de enviar.";
+        var alvo = $("rev-lista").children[falta];
+        if (alvo) { var b = alvo.querySelector("button"); if (b) b.focus(); }
+        return;
+      }
+      if (!E.contato || !E.escolaPorId[E.contato.escolaId]) {
+        $("rev-erro").textContent = "Selecione sua escola antes de enviar.";
+        $("rev-alt-dados").focus();
+        return;
+      }
+      ocuparEnvio(true, repeticaoAutomatica ? "Tentando de novo…" : "Enviando…");
+      clearTimeout(timerSync); clearTimeout(timerRetry);
+
+      // Primeiro esvazia a fila: o servidor confere as escolhas que ELE tem.
+      sincronizar().then(function () {
+        if (!vazio(E.fila)) throw { __caixa: true, codigo: "unavailable", rede: true, mensagem: "" };
+        return API.chamar("caixaEnviar", { token: E.token, chave: E.chave }, { timeoutMs: 25000 });
+      }).then(function (r) {
+        if (r && r.concluido) { concluir(); return; }
+        throw API.normalizarErro({ code: "functions/internal", message: "INTERNAL" });
+      }).then(null, function (err) {
+        err = err && err.__caixa ? err : API.normalizarErro(err);
+        // Queda de rede ou tempo esgotado: o envio pode ter chegado. Repetir
+        // com a mesma chave é seguro — o servidor devolve a conclusão original.
+        if (err.rede && !repeticaoAutomatica) {
+          setTimeout(function () { enviar(true); }, 1500);
+          return;
+        }
+        ocuparEnvio(false);
+        tratarErroEnvio(err);
+      });
+    }
+    $("rev-enviar").addEventListener("click", function () { enviar(false); });
+
+    function tratarErroEnvio(err) {
+      var motivo = err && err.detalhes && err.detalhes.motivo;
+      var msg = $("rev-erro");
+      if (err.codigo === "already-exists") {
+        msg.textContent = err.mensagem || "Não foi possível concluir este envio. Procure o facilitador.";
+      } else if (err.codigo === "failed-precondition" && motivo === "encerrada") {
+        bloquearEncerrada();
+        msg.textContent = "Esta edição do diagnóstico está encerrada.";
+      } else if (err.codigo === "failed-precondition" && motivo === "indisponivel") {
+        msg.textContent = "Este diagnóstico não está disponível no momento. Procure o facilitador.";
+      } else if (err.codigo === "failed-precondition") {
+        conferirFinalizado();
+        msg.textContent = err.mensagem;
+      } else if (err.codigo === "invalid-argument") {
+        recarregarDoServidor().then(function () {
+          msg.textContent = primeiraSemResposta() >= 0
+            ? "Algumas respostas não foram registradas. Confira os itens marcados e envie de novo."
+            : err.mensagem;
+        });
+      } else if (err.codigo === "not-found") {
+        msg.textContent = "Não encontramos este diagnóstico em andamento. Ele pode ter expirado.";
+        $("rev-recomecar").hidden = false;
+      } else if (err.rede) {
+        msg.textContent = "Sem conexão. Suas respostas continuam guardadas: toque em “Enviar respostas” de novo quando a conexão voltar. O envio não será duplicado.";
+      } else {
+        msg.textContent = err.mensagem;
+      }
+    }
+
+    $("rev-recomecar").addEventListener("click", function () {
+      limparLocal();
+      zerarTentativa();
+      irPara("cadastro");
+    });
+
+    function concluir() {
+      if (E.concluido) return;
+      E.concluido = true;
+      clearTimeout(timerSync); clearTimeout(timerRetry);
+      limparLocal();
+      E.fila = {}; E.selecoes = {}; E.contato = null; E.token = null;
+      location.replace(URL_OBRIGADO);
+    }
+
+    // Voltar do agradecimento pode trazer esta página do cache já concluída.
+    window.addEventListener("pageshow", function (ev) {
+      if (ev.persisted && E.concluido) location.replace(URL_OBRIGADO);
+    });
+
+    /* ── retomada ───────────────────────────────────────────────────────── */
+    function retomar(loc) {
+      API.chamar("caixaRascunhoObter", { token: loc.token }).then(function (r) {
+        if (!r || (r.sessaoId && r.sessaoId !== E.sessao.id)) { limparLocal(); irPara("cadastro", { substituir: true, semFoco: true }); return; }
+        if (r.finalizado) { E.concluido = true; limparLocal(); location.replace(URL_OBRIGADO); return; }
+
+        E.token = loc.token;
+        E.chave = typeof loc.chave === "string" && loc.chave ? loc.chave : novaChave();
+        E.ordem = r.ordem && typeof r.ordem === "object" ? r.ordem : {};
+        E.versao = typeof r.versao === "number" ? r.versao : 0;
+        var c = r.contato || {};
+        E.contato = { nome: c.nome || "", email: c.email || "", escolaId: r.escolaId || c.escolaId || "" };
+        var doServidor = sanitizar(r.selecoes);
+        E.fila = sanitizar(loc.fila);
+        for (var k in E.fila) if (tem(E.fila, k) && doServidor[k] === E.fila[k]) delete E.fila[k];
+        E.selecoes = Object.assign({}, doServidor, E.fila);
+        gravarLocal();
+        if (!vazio(E.fila)) autoSalvar();
+
+        var falta = primeiraSemResposta();
+        var aviso = "Retomamos de onde você parou.";
+        if (falta < 0) {
+          irPara("revisao", { substituir: true, semFoco: true });
+          $("rev-retomada").textContent = aviso;
+        } else {
+          E.indice = falta;
+          irPara("pergunta", { substituir: true, semFoco: true });
+          if (respondidas() > 0) $("q-retomada").textContent = aviso;
+        }
+      }, function (err) {
+        if (err.codigo === "not-found" || err.codigo === "invalid-argument" || err.codigo === "permission-denied") {
+          limparLocal();
+          irPara("cadastro", { substituir: true, semFoco: true });
+          return;
+        }
+        estadoPorErro(err, iniciar);
+      });
+    }
+
+    /* ── início ─────────────────────────────────────────────────────────── */
+    function iniciar() {
+      irPara("carregando", { semHistorico: true, semFoco: true });
+      if (slug === null) { mostrarEstado("indisponivel"); return; }
+      if (!API || !API.pronto) {
+        if (API && API.local && API.motivo === "sem-config") mostrarEstado("local");
+        else if (API && API.motivo === "sem-sdk") mostrarEstado("bloqueado");
+        else mostrarEstado("erro");
+        return;
+      }
+      if (API.emulador) {
+        // Mantém o emulador ligado nos links desta página.
+        $("estado-inicio").href = URL_INICIO + "?" + (slug ? "s=" + encodeURIComponent(slug) + "&" : "") + "emu=1";
+      } else if (slug) {
+        $("estado-inicio").href = URL_INICIO + "?s=" + encodeURIComponent(slug);
+      }
+
+      API.chamar("caixaSessaoPublica", slug ? { slug: slug } : {}).then(function (r) {
+        if (!r || !r.disponivel || !r.sessao || !r.sessao.id) {
+          mostrarEstado(r && r.motivo === "encerrada" ? "encerrada" : "indisponivel");
+          return;
+        }
+        E.sessao = { id: String(r.sessao.id), slug: r.sessao.slug || slug || "", titulo: r.sessao.titulo || "" };
+        montarQuestionario(r.questionario);
+        if (!E.perguntas.length) { mostrarEstado("erro"); return; }
+        montarEscolas(r.escolas);
+        E.aviso = r.aviso && r.aviso.versao ? r.aviso : AVISO_PADRAO;
+        montarAviso();
+        montarRegua();
+
+        var loc = lerLocal();
+        if (loc && loc.sessaoId === E.sessao.id) { retomar(loc); return; }
+        irPara("cadastro", { substituir: true, semFoco: true });
+      }, function (err) { estadoPorErro(err, iniciar); });
+    }
+
+    iniciar();
+  })();
+  {% endraw %}
+  </script>
+</body>
+</html>

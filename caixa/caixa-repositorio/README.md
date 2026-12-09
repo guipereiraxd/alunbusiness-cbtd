@@ -1,0 +1,468 @@
+# Diagnóstico de Maturidade em Educação Corporativa · CAIXA
+
+Área `/caixa/` do site, feita para uma palestra/dinâmica da Alun Business com
+as escolas temáticas da CAIXA. Representantes das escolas respondem dez
+perguntas sobre a realidade da própria escola; o palestrante acompanha o
+consolidado ao vivo no telão, compara com referências externas e conduz a
+conversa sobre práticas e potencial de geração de valor. Cada edição é uma
+sessão independente, reaproveitável em novos eventos.
+
+O diagnóstico mede **percepção**, não audita a maturidade institucional. Os
+resultados são sempre agregados por escola, com proteção de grupos pequenos.
+
+Esta pasta fica fora do build do Jekyll (`exclude:` em `_config.yml`), mas o
+repositório é público: nada aqui (nem no código) pode ter e-mail, UID, chave,
+senha ou dado de participante.
+
+## Rotas
+
+| Rota | Para quem | Acesso |
+|---|---|---|
+| `/caixa/` e `/caixa/?s=<slug>` | participante | aberta; sem `?s=` abre a sessão padrão |
+| `/caixa/diagnostico/?s=<slug>` | participante | cadastro, 10 perguntas, revisão e envio |
+| `/caixa/obrigado/` | participante | agradecimento |
+| `/caixa/privacidade/` | participante | aviso de privacidade |
+| `/caixa/admin/` (SPA, `#/sessoes/<id>` etc.) | equipe | login do Firebase Auth + papel |
+| `/caixa/apresentacao/?sessao=<id>` | palestrante, telão | login com papel, ou link de projeção `#t=<token>` |
+
+Todas as páginas têm `noindex, nofollow` e ficam fora do `sitemap.xml`
+(`sitemap: false` vem de um `defaults` com `path: "caixa"` no `_config.yml`;
+página nova em `caixa/` herda sozinha). Não bloquear `/caixa/` com `Disallow`
+num `robots.txt`: o buscador deixaria de ler o `noindex`. As páginas do
+participante não mostram nível, pontuação, benchmark nem resultado individual.
+
+## Arquitetura
+
+- **Front estático** no GitHub Pages, sem bundler: Firebase compat SDK
+  10.13.2 do gstatic, `assets/firebase-config.js` gerado no build pelo
+  workflow `deploy.yml` e a ponte `caixa/assets/caixa-api.js`
+  (`window.CAIXA_API`). O navegador nunca lê nem grava o Firestore
+  diretamente: tudo passa por callables.
+- **Cloud Functions 2ª geração** em `functions/` (Node 22, CommonJS,
+  `firebase-functions` v7, `firebase-admin` v14), região
+  **`southamerica-east1`**, codebase `caixa` no `firebase.json`, no mesmo
+  projeto Firebase do `/bbts/` e da `/caldeira/`. Nenhuma trigger do
+  Firestore: só callables e funções agendadas.
+- **Coleções `caixa_*`**, lidas e gravadas só pelo Admin SDK. As regras do
+  Firestore não mudam: sem regra, o padrão já nega o acesso do navegador.
+
+| Coleção | Conteúdo |
+|---|---|
+| `caixa_config/geral` | sessão padrão e pausa geral da fila de envios |
+| `caixa_sessoes/{id}` | sessão, versões congeladas, privacidade; subcoleções `participantes` (contato cifrado) e `submissoes` (respostas sem dado pessoal) |
+| `caixa_slugs` | unicidade de slug |
+| `caixa_rascunhos` | progresso do participante (chave = hash do token do navegador; expira em 7 dias) |
+| `caixa_agregados` | consolidado por escola, derivado das submissões |
+| `caixa_escolas` | catálogo de escolas, com histórico de rótulos |
+| `caixa_benchmarks`, `caixa_roi` | referências versionadas (nunca editadas; mudança = versão nova) |
+| `caixa_papeis` | papéis por UID (admin, palestrante, suporte) |
+| `caixa_apresentacoes` | links de projeção (hash do token, expiração, revogação) |
+| `caixa_envios` | fila de envios (ver Operação) |
+| `caixa_auditoria` | trilha de ações administrativas, sem dado pessoal em claro |
+
+| Função | Tipo | Uso |
+|---|---|---|
+| `caixaSessaoPublica` | callable pública | sessão, escolas e perguntas (sem pontos) |
+| `caixaRascunhoCriar`, `caixaRascunhoObter`, `caixaRascunhoSalvar` | callables públicas | cadastro e progresso do participante |
+| `caixaEnviar` | callable pública | conclusão idempotente, uma resposta por e-mail por sessão |
+| `caixaPainel` | callable com login ou token de projeção | visão agregada e protegida (painel e telão) |
+| `caixaAdmin` | callable com login | administração (`{ acao, dados }`, permissões por papel em `src/seguranca.js`) |
+| `caixaWorkerEnvios` | agendada, a cada minuto | ver Operação |
+| `caixaManutencao` | agendada, 03:00 de Brasília | limpa rascunhos expirados e cópias antigas em `mail` e exclui os dados pessoais das sessões encerradas há mais de 90 dias (ver Operação) |
+
+Dados pessoais (nome e e-mail) ficam cifrados com AES-256-GCM; a
+unicidade por e-mail usa HMAC-SHA256. As duas chaves são segredos do
+Firebase (ver Deploy).
+
+## Conteúdo versionado
+
+Questionário, pontuação, práticas e algoritmo mudam só por release de
+código, em `functions/src/conteudo/` e `functions/src/motor/`. Ao abrir, a
+sessão congela os ids das versões em uso.
+
+### Níveis (modelo 2026)
+
+Adaptado do Corporate Learning Maturity Model — The Josh Bersin Company, 2026.
+
+| Nível | Nome | Original | Foco |
+|---|---|---|---|
+| 1 | Treinamento Estático | Static Training | Entregar treinamentos |
+| 2 | Aprendizagem em Escala | Scaled Learning | Democratizar o acesso |
+| 3 | Desenvolvimento Integrado | Integrated Development | Desenvolver capacidades |
+| 4 | Capacitação Dinâmica | Dynamic Enablement | Potencializar a performance |
+
+Fontes:
+- The Josh Bersin Company, *The Definitive Guide to Corporate Learning*
+  (fev/2026): https://joshbersin.com/learning2026/
+- Josh Bersin, "New Research: How AI Transforms $400 Billion Of Corporate
+  Learning" (11/02/2026):
+  https://joshbersin.com/2026/02/new-research-how-ai-transforms-400-billion-of-corporate-learning/
+
+As evidências do nível 4 (10×, 6× e 16×) aparecem no telão sempre com a
+fonte e a ressalva de que são associações da pesquisa, não garantia de
+retorno. Os nomes de 2025 só aparecem como rótulo de origem dos benchmarks e
+da calculadora de ROI.
+
+### Instrumento `q-caixa-v2`
+
+Dez perguntas, uma por dimensão (Q01–Q10), quatro alternativas de 1 a 4
+pontos, ordem das alternativas embaralhada por participante. Em relação à
+primeira versão (que nunca coletou dados), Q01, Q02, Q04, Q05, Q07, Q08 e Q09
+foram revisadas; a antiga Q09 (reflexão, confiança e experimentação) passou
+para a Q05, e a nova Q09 trata de IA aplicada à aprendizagem. Pontuação
+`pont-v1`: média das 10 respostas, nível pelos pontos médios (1,5 / 2,5 /
+3,5). Práticas `prat-v2` (inclui as complementares C19–C28) e recomendações
+`rec-v1`, determinísticas, sem IA.
+
+### Benchmarks (modelo anterior)
+
+| Id | Série | N1 / N2 / N3 / N4 |
+|---|---|---|
+| `br-educorp-v1` | Brasil — amostra EduCorp (modelo anterior) | 46 / 32 / 14 / 8 |
+| `eua-bersin-v1` | Referência EUA* (modelo anterior) | 15 / 38 / 35 / 12 |
+
+As duas distribuições foram levantadas com a nomenclatura de 2025, e cada
+documento tem o campo `modeloOrigem`. A comparação com o diagnóstico é pelo
+número do nível e vem sempre com a nota: "Benchmarks levantados com a
+nomenclatura anterior do modelo (2025). Não há equivalência estatística
+comprovada entre os modelos; a comparação por nível é contextual." A série
+Brasil não é amostra nacional representativa; a fonte primária da série EUA
+não foi verificada. Novas versões são criadas na aba **Referências** do
+admin (com "Modelo de origem" opcional); os percentuais de uma versão nunca
+mudam.
+
+### ROI
+
+| Modelo | Situação inicial | O que é |
+|---|---|---|
+| `roi-v1` | rascunho | hipótese qualitativa: potencial de valor por nível, sem números |
+| `roi-calculadora-v1` | validado (não publicado) | Calculadora de ROI em T&D — Alun Business: faixa de retorno bruto por R$ 1 investido em cada nível |
+
+Faixas do `roi-calculadora-v1` (benefício ÷ custo; ROI% = (razão − 1) × 100):
+
+| Nível | Faixa | ROI % |
+|---|---|---|
+| 1 | R$ 0,80 a R$ 1,20 por R$ 1 investido | −20% a +20% |
+| 2 | R$ 1,20 a R$ 2,00 por R$ 1 investido | +20% a +100% |
+| 3 | R$ 2,00 a R$ 4,00 por R$ 1 investido | +100% a +300% |
+| 4 | R$ 4,00 a R$ 8,00 por R$ 1 investido | +300% a +700% |
+
+São faixas de referência do nível, não ROI obtido pela CAIXA: não são
+causais e não se somam entre escolas. A calculadora mede com outra régua
+(score próprio, níveis com a nomenclatura anterior); a correspondência é só
+pelo número do nível, e o índice do diagnóstico nunca aparece ao lado das
+faixas. A metodologia detalhada da calculadora não está neste repositório.
+
+**Como publicar.** Admin → **Referências** → Modelos de ROI → **Publicar**
+no modelo desejado e confirmar. O servidor registra quem publicou e quando,
+mantém um único modelo publicado (publicar outro despublica o anterior) e
+audita tudo. Sem modelo publicado, painel e telão mostram só o potencial
+qualitativo.
+
+- Sessão em **rascunho** usa o modelo publicado no momento e o congela ao
+  abrir.
+- Sessão **aberta ou encerrada** mantém o modelo congelado. Se a publicação
+  veio depois da abertura, use **Atualizar versão de ROI desta sessão** na
+  página da sessão (ação `sessoes.atualizarRoi`, com confirmação e motivo).
+  Muda só a apresentação do potencial de valor: nenhuma resposta, nível ou
+  recomendação.
+- Despublicar um modelo tira os números de toda sessão que o usa.
+
+## Testes
+
+Unitários, sem emulador:
+
+```sh
+cd functions
+node --test test/          # ou: npm test
+```
+
+Integração no Firebase Emulator Suite (functions + firestore + auth, projeto
+`demo-caixa`). Precisa do Firebase CLI e de Java. A preparação cria, fora do
+git, `functions/.secret.local` (chaves de teste geradas na hora) e
+`functions/.env.local` (admin de teste do emulador):
+
+```sh
+cd functions
+node test/integracao.mjs --preparar
+firebase emulators:exec --project demo-caixa --only functions,firestore,auth "node test/integracao.mjs"
+# o mesmo: npm run test:integracao
+```
+
+Para abrir as páginas contra o emulador: `npm run emuladores` (em
+`functions/`), sirva o site em `localhost` e acrescente `?emu=1` à URL (ou
+`localStorage.caixa_emu = "1"`). Fora de `localhost` o pedido de emulador é
+ignorado.
+
+## Deploy
+
+Nada disso roda sozinho: deploy e login são feitos à mão por quem administra
+o projeto. Nos comandos, `<projectId>` é o id do projeto Firebase; ele não
+fica no repositório (o `.firebaserc` é ignorado pelo git).
+
+1. **Segredos** (Secret Manager). `CAIXA_CHAVE_DADOS` (AES-256-GCM de nome e
+   e-mail) e `CAIXA_CHAVE_HMAC` (HMAC do e-mail) são, cada um, **32 bytes
+   aleatórios em base64** (44 caracteres). Hexadecimal ou frase não servem:
+   o servidor decodifica o valor como base64 e exige 32 bytes. Gere e grave
+   sem que o valor apareça na tela nem no histórico do shell:
+   ```sh
+   openssl rand -base64 32 | tr -d '\n' | firebase functions:secrets:set CAIXA_CHAVE_DADOS --data-file - --project <projectId>
+   openssl rand -base64 32 | tr -d '\n' | firebase functions:secrets:set CAIXA_CHAVE_HMAC --data-file - --project <projectId>
+   ```
+   (`--data-file -` lê o valor da entrada padrão.) O valor fica só no Secret
+   Manager; não o copie para arquivo do projeto. Um valor fora do formato
+   passa no deploy, mas o checklist de abertura acusa o item "Chaves de
+   criptografia válidas", sem mostrar o valor. Rodar o comando de novo cria
+   uma versão nova da chave: trocar `CAIXA_CHAVE_HMAC` depois de abrir uma
+   sessão quebra a deduplicação por e-mail dela; trocar `CAIXA_CHAVE_DADOS`
+   torna ilegíveis os contatos já gravados.
+2. **Admins de partida**: crie `functions/.env.<projectId>` a partir de
+   `functions/.env.example`, com a linha `CAIXA_ADMIN_UIDS=` seguida dos UIDs
+   do Firebase Auth, separados por vírgula. O CLI lê esse arquivo no deploy
+   daquele projeto. Ele fica fora do git (`functions/.env*` no `.gitignore`
+   da raiz e `.env.*` no de `functions/`; só o `.env.example`, sem valores, é
+   versionado): nunca o adicione com `git add -f`. Os demais papéis são
+   concedidos na aba **Equipe** do admin.
+3. **Funções**:
+   ```sh
+   firebase deploy --only functions:caixa --project <projectId>
+   ```
+   `caixa` é o codebase declarado no `firebase.json`. O CLI só planeja
+   (criar, atualizar ou propor apagar) funções com o rótulo desse codebase.
+   A função da extensão Trigger Email, que entrega os e-mails de todas as
+   áreas do projeto (`/bbts/`, `/caldeira/` e esta), não tem esse rótulo:
+   fica no codebase `default`, fora do plano, e o deploy daqui não a toca.
+   Sem codebase próprio, as funções do `/caixa/` dividiriam o `default` com
+   ela, e cada deploy a compararia com o código de `functions/`, onde ela não
+   existe.
+4. **Marca oficial antes de sessão real com marca aprovada**: quando chegar o
+   arquivo oficial da marca CAIXA, junto com a autorização de uso, salve-o
+   como `functions/assets/marca/caixa-oficial.png` e repita o passo 3. O PDF
+   do envio pós-conclusão só usa o arquivo que estiver no deploy. Decida
+   antes se esse arquivo entra no git: o repositório é público.
+5. **Site**: push na `main`; o workflow do GitHub Pages gera
+   `assets/firebase-config.js` a partir dos secrets do repositório.
+6. **No console**: login por e-mail e senha habilitado no Authentication
+   (contas criadas no console) e a extensão Trigger Email instalada,
+   observando a coleção `mail`. Confira o limite diário da conta SMTP (ver
+   Operação).
+7. No admin, **Preparar referências e escolas de teste** grava os benchmarks
+   e os modelos de ROI que faltarem.
+8. **No primeiro deploy**, abra `/caixa/` e `/caixa/diagnostico/` com o
+   console do navegador aberto (Chrome, Safari no iOS e Android). As chamadas
+   precisam ir para `https://southamerica-east1-<projectId>.cloudfunctions.net/…`
+   sem redirecionamento para `*.run.app`, e o console não pode mostrar
+   violação de CSP. Se houver redirecionamento, a CSP bloqueia a chamada:
+   acrescente o host ao `connect-src` das duas páginas (ver a seção
+   seguinte).
+
+## CSP das páginas do participante
+
+O GitHub Pages não permite cabeçalhos HTTP, então a Content-Security-Policy
+vai num `<meta http-equiv>` no `<head>` de cada página do participante
+(`frame-ancestors` e relatórios de violação não funcionam em meta).
+
+- `/caixa/` e `/caixa/diagnostico/`: `script-src` libera o próprio site, o
+  SDK em `https://www.gstatic.com/firebasejs/10.13.2/` e o script inline da
+  página pelo hash `'sha256-…'`. `connect-src` libera
+  `https://*.cloudfunctions.net` (o id do projeto fica fora do repositório) e
+  `http://127.0.0.1:5001`, o emulador local, que só é usado com `?emu=1` em
+  `localhost`.
+- `/caixa/obrigado/` e `/caixa/privacidade/` não têm script:
+  `default-src 'none'`, mais estilos e fontes.
+
+**Mudou o script inline, nem que seja um espaço ou um comentário? Recalcule
+o hash.** Com o hash velho o navegador bloqueia o script e a página fica
+parada em "Carregando". O hash é o sha256, em base64, do texto entre
+`<script>` e `</script>` exatamente como o Jekyll entrega, isto é, sem as
+marcas `{% raw %}` e `{% endraw %}`. Na raiz do repositório:
+
+```sh
+perl -0777 -ne 's/\{% (end)?raw %\}//g; print $1 if /<script>(.*?)<\/script>/s' caixa/diagnostico/index.html \
+  | openssl dgst -sha256 -binary | openssl base64 -A; echo
+```
+
+Troque o valor depois de `sha256-` no meta da mesma página pelo resultado (o
+mesmo comando vale para `caixa/index.html`). O padrão `<script>` sem
+atributos pega só o script inline: os demais têm `src`. Para conferir no HTML
+gerado, rode o comando sobre `_site/caixa/diagnostico/index.html` depois de
+`bundle exec jekyll build`; o resultado tem de ser o mesmo. Se escapar algum
+hash velho, a mensagem de bloqueio no console do navegador mostra o hash
+esperado.
+
+## Operação
+
+- **Sessão**: rascunho → aberta → encerrada → arquivada. Abrir exige o
+  checklist completo (título, data, escolas reais em sessão não-demo, versões,
+  k ≥ 5, benchmarks publicados, chaves de criptografia válidas, configuração
+  do envio pós-conclusão), sorteia os códigos anônimos das escolas e congela
+  as versões. Mudança de metodologia depois disso = duplicar a sessão.
+  Reabrir uma sessão encerrada só vale dentro do prazo de retenção (90 dias
+  após o encerramento, ver Retenção automática); depois disso o servidor
+  recusa e o caminho é duplicar a sessão.
+- **Envio pós-conclusão no checklist**: com o envio ligado, o item exige o
+  título e a data por extenso que vão no PDF, uso das marcas aprovado, envio
+  de teste válido e assunto do e-mail; em sessão real, também o arquivo
+  oficial da marca no deploy (Deploy, passo 4). Mudar título, data por extenso, signatário,
+  aprovação das marcas ou os campos do e-mail (assunto, assinatura,
+  remetente, `from`, `replyTo`) invalida o teste. Com o envio desligado, o
+  item pede só o motivo da suspensão.
+- **Envio com a sessão aberta ou encerrada**: o checklist não roda mais, e
+  quem barra é o servidor (`sessoes.salvar`). Ele recusa ligar o envio, ou
+  salvar com o envio ligado, quando o resultado deixa de cumprir o item
+  acima: sem marca aprovada, sem o arquivo oficial (sessão real), sem teste
+  válido ou sem assunto. Desligar o envio sempre passa. Por isso, mudar no
+  meio da coleta um campo que invalida o teste pede: pausar a fila na aba
+  **Envios** se houver envios agendados (o worker gera cada PDF com a
+  configuração do momento do envio, inclusive para quem já está na fila),
+  desligar o envio, alterar, refazer o envio de teste e religar. Quem
+  conclui com o envio desligado não recebe depois (o painel não agenda
+  envios retroativos), então feche esses campos antes de abrir.
+- **Privacidade**: escola com menos de k respostas (mínimo 5) não mostra
+  nada, e o total da CAIXA exclui o resíduo pequeno para nenhuma diferença
+  entre totais revelar uma escola. Modo anônimo (Escola A, B…) por padrão;
+  nominal só se a sessão permitir, com confirmação.
+- **Telão**: login com papel ou link de projeção com validade de até 12 h,
+  revogável. CSV agregado na página da sessão, com a mesma proteção.
+- **Lote falso no telão (robô, QR vazado)**: não há App Check; a defesa é
+  operacional, em dois passos.
+  - *Alerta*: na aba Painel do admin, o Pulso traz `ritmo`, com as
+    conclusões do último minuto (`ultimoMinuto`), o `limite` e `anomalo`.
+    O limite é max(30, meta de público × 0,5); acima dele, `anomalo` fica
+    `true`. Só o admin vê: a projeção (mesmo aberta com conta admin), o
+    palestrante e a exportação recebem `ritmo: null`. Números em `POLITICA`
+    (`ritmoAnomaloMinimo`, `ritmoAnomaloFracaoMeta`).
+  - *Correção*: ação `submissoes.invalidarJanela` (só admin), com
+    `{ sessaoId, de, ate, escolaId?, motivo, confirmacao: true, simular? }`.
+    `de` e `ate` são instantes ISO 8601 com fuso (por exemplo,
+    `2026-12-08T14:30:00-03:00`); sem fuso, o servidor recusa, porque o
+    horário seria lido em UTC. A janela inclui as pontas e tem até 24 h.
+    Simule primeiro (`simular: true`): a resposta traz o total de
+    submissões válidas na janela, quantas já estavam invalidadas e a
+    contagem por escola (nome e código, que só o admin vê), sem gravar
+    nada. Depois execute com motivo (ao menos 5 caracteres) e confirmação:
+    o servidor invalida até 500 submissões por chamada, das mais antigas
+    para as mais novas (`haMais: true` pede outra chamada), cancela os
+    envios pós-conclusão que ainda não saíram, recalcula o agregado e grava
+    na auditoria a contagem e o motivo, sem e-mail em claro. Cada submissão
+    fica como na invalidação individual (`valida: false`,
+    `motivoInvalidacao`, `invalidadaEm`, `invalidadaPor`), mais
+    `invalidadaEmLote: true`. Quem respondeu de verdade dentro da janela
+    também é invalidado: filtre pela escola, use a janela mais estreita
+    possível e confira a simulação antes de executar.
+- **Envio pós-conclusão**: com o envio ativo na sessão, cada conclusão válida
+  cria, na mesma transação, um item em `caixa_envios` com vencimento 30
+  minutos depois. O `caixaWorkerEnvios` reivindica os vencidos, gera o PDF
+  nominal e grava o documento em `mail`; a extensão Trigger Email entrega por
+  SMTP e o worker concilia o estado (aceito, nova tentativa com espera
+  crescente, devolvido, falha ou entrega incerta). Em sessão de demonstração,
+  só destinatários de teste recebem. A aba **Envios** do admin mostra a fila
+  com dados mascarados e permite cancelar, reenviar com motivo, pausar tudo,
+  enviar um teste e buscar um participante para suporte.
+- **Vazão do worker**: uma instância por vez, a cada minuto. Ela reivindica
+  os vencidos em lotes de 25 e processa até 5 em paralelo, repetindo até
+  esvaziar a fila, chegar a 150 envios na rodada ou gastar 40 s. Fila
+  atrasada (item vencido há mais de 5 min, ou sobra no fim da rodada) gera
+  `logger.warn` no log da função. O teto de 150 por minuto fica acima do pico
+  previsto (100 conclusões em 60 s); números em `POLITICA`
+  (`functions/src/config.js`), a calibrar com o SMTP real.
+- **Limite diário do SMTP (gate)**: a extensão entrega pela conta SMTP
+  configurada nela. Uma conta Gmail comum aceita cerca de 500 destinatários
+  por dia (Google Workspace aceita mais), e essa cota é dividida com os
+  envios de teste e com as outras áreas que usam a coleção `mail`. Passada a
+  cota, o SMTP recusa; o worker trata como falha temporária e tenta de novo
+  após 2, 10, 30 e 120 minutos; depois disso o item fica em falha e só sai
+  com reenvio manual na aba **Envios**. Antes de abrir uma sessão real,
+  confirme que o público esperado, somado aos testes e aos e-mails das
+  outras áreas no mesmo dia, cabe na cota; se não couber, troque o
+  remetente antes.
+- **Rate limit tolerante a NAT**: numa sala com Wi-Fi do evento ou proxy
+  corporativo, todo mundo sai pelo mesmo IP. Os contadores ficam em memória,
+  por instância, numa janela deslizante de 60 s. O IP é o último item do
+  `X-Forwarded-For`, o que o front-end do Google acrescenta (os anteriores
+  podem vir forjados pelo cliente).
+  - `caixaSessaoPublica`: a resposta pública fica 3 s em cache por slug, e
+    leituras simultâneas do mesmo slug viram uma só. O cache é consultado
+    antes do limite, então só a leitura do banco conta nas 90 chamadas por
+    minuto por IP: a sala inteira abre a landing sem bloqueio, e quem varia
+    o slug continua limitado.
+  - `caixaRascunhoCriar` (cadastro): limite próprio de 600 por minuto por
+    IP, o tamanho de uma sala cheia com folga.
+  - Chamadas com token (`caixaRascunhoObter`, `caixaRascunhoSalvar`,
+    `caixaEnviar` e o link de projeção no `caixaPainel`): 180 por minuto por
+    token, sem limite por IP.
+  - Acima do limite, a resposta é `resource-exhausted` com mensagem
+    genérica. Como a contagem é por instância, o limite efetivo cresce com o
+    número de instâncias (até 20 nas callables públicas).
+- **Retenção automática** (`caixaManutencao`, todo dia às 03:00 de
+  Brasília):
+  - rascunhos: apagados 7 dias depois do início, concluídos ou não (ao
+    concluir, o contato sai do rascunho na hora);
+  - cópias em `mail` (e-mail em claro, nome e PDF): apagadas 7 dias depois
+    de o envio terminar como aceito, devolvido ou em falha, e 30 dias depois
+    quando a entrega fica incerta (a cópia serve para conferir o status
+    antes de um reenvio). Como rede de segurança, qualquer cópia de envio
+    desta área com mais de 30 dias sai, e as de teste saem em 7 dias;
+  - dados pessoais da sessão, 90 dias após o encerramento (o aviso de
+    privacidade promete "nome, e-mail e o vínculo com a resposta: até 90
+    dias após a sessão"). Para cada sessão encerrada ou arquivada cujo
+    encerramento passou do prazo, a rotina apaga `participantes` (nome e
+    e-mail cifrados; o id é a HMAC do e-mail), os itens de `caixa_envios`,
+    as cópias em `mail` ligadas à sessão (inclusive as de teste) e os
+    rascunhos que restarem; tira o vínculo das submissões
+    (`participanteId` vira `null`) e limpa os destinatários de teste da
+    sessão demo. Submissões, já sem vínculo com pessoas, e agregados ficam:
+    painel, CSV e histórico não mudam. No fim, a sessão ganha
+    `piiExcluidaEm` (também na lista de sessões do admin) e a auditoria
+    registra `retencao.excluirPii`, com ator `sistema` e só contagens;
+  - o prazo conta de `encerradaEm`, gravado ao encerrar (ao reencerrar
+    uma sessão reaberta, vale o novo). Sessão antiga sem esse campo conta
+    do fim do dia da sessão, no horário de Brasília; sem nenhuma data,
+    nada sai. Sessão aberta ou em rascunho nunca é tocada;
+  - o trabalho anda em lotes de 400 documentos, com teto de 5.000
+    documentos e 10 sessões por execução. O que sobrar fica para o dia
+    seguinte: a rotina é idempotente e só marca a sessão quando todos os
+    passos terminam. Execuções parciais também vão para a auditoria, com
+    `concluida: false`;
+  - os prazos ficam em `POLITICA` (`functions/src/config.js`):
+    `retencaoPiiDias` (90) e `retencaoPiiDemoDias` (sessões de
+    demonstração; hoje também 90, e pode ser reduzido sem mexer nas sessões
+    reais). Mudar o prazo exige rever o aviso de privacidade;
+  - antes do prazo, a exclusão é por pessoa, na ação de titular do admin
+    (ver Limites). A trilha de auditoria não entra nesta rotina: ela não
+    guarda dado pessoal em claro, só e-mails mascarados, e segue a política
+    institucional de logs.
+
+## Limites e pendências antes de publicar
+
+- **Marca oficial CAIXA**: os arquivos da nova marca ainda não chegaram. As
+  páginas do participante mostram um wordmark textual neutro ("CAIXA"); o
+  admin e o telão, o marcador "CAIXA · logo oficial pendente". As cores
+  provisórias ficam num lugar só (`caixa/assets/caixa.css`). Sem
+  `functions/assets/marca/caixa-oficial.png` no deploy, o PDF sai com o
+  marcador "marca oficial pendente", aceito só em sessão de demonstração. O
+  checklist cobra a marca só quando o envio está ligado: aí, sessão real não
+  abre sem o uso das marcas aprovado, sem o arquivo oficial no deploy e sem
+  envio de teste válido. Com o envio desligado, a sessão abre com o motivo
+  da suspensão. Depois da abertura vale a regra do servidor descrita em
+  Operação. Em sessão real com as marcas aprovadas e sem o arquivo, o envio
+  de teste é recusado e o worker não gera o PDF.
+- **Lista oficial de escolas**: "Escola 1" a "Escola 10" são fictícias e só
+  servem para demonstração; sessão real exige a lista recebida da CAIXA.
+- **Remetente institucional**: domínio com SPF, DKIM e DMARC configurados,
+  remetente autorizado, cota diária compatível com o público (ver Operação)
+  e envio de teste aprovado antes do go-live.
+- **Aviso LGPD**: controlador, operador, base legal, retenção, lista de
+  suboperadores e canal do titular estão marcados como "a confirmar" no
+  aviso de privacidade e dependem de aprovação institucional. O prazo
+  proposto para dados pessoais (até 90 dias após a sessão) já é aplicado
+  pela manutenção diária (ver Operação); se a CAIXA aprovar outro prazo,
+  mude `retencaoPiiDias` e o aviso juntos. Backups e cópias em
+  fornecedores (SMTP) ficam fora da rotina e precisam de política própria.
+- **CSP do admin e do telão**: `/caixa/admin/` e `/caixa/apresentacao/`
+  ainda não têm CSP. Ela precisa ser testada com login real (Auth, Safari no
+  iPad) antes de publicar.
+- **Piloto do instrumento**: `q-caixa-v2`, os pontos de corte e o limiar de
+  supressão precisam de piloto e validação antes de uso em escala.
+- **Referências externas**: fonte primária da série EUA a validar; metadados
+  completos da amostra brasileira a receber.

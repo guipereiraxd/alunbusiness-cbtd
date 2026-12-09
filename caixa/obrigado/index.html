@@ -1,0 +1,75 @@
+---
+layout: none
+---
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <!-- CSP (PRD §16), em meta porque o GitHub Pages não permite cabeçalhos.
+       Esta página não tem script: script-src cai no default-src 'none'. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Obrigado por contribuir! · CAIXA × Alun Business</title>
+  <meta name="description" content="Participação registrada no diagnóstico de educação corporativa.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#FFFFFF">
+  <link rel="icon" type="image/svg+xml" href="{{ '/caixa/assets/marca/icone.svg' | relative_url }}">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap">
+  <link rel="stylesheet" href="{{ '/caixa/assets/caixa.css' | relative_url }}">
+
+  <style>
+    /* Só agradecimento: nada de resultado individual, nada de promessa
+       sobre o que vem depois. A régua cheia fecha o motivo das dez
+       perguntas que abriu a jornada na primeira tela. */
+    body{display:flex;flex-direction:column;min-height:100vh;min-height:100svh}
+    main{flex:1 0 auto;display:flex;align-items:center}
+    .ob{width:100%;padding-top:48px;padding-bottom:64px}
+    @media (min-width:720px){ .ob{padding-top:88px;padding-bottom:104px} }
+    .ob-col{max-width:38rem;margin-left:auto;margin-right:auto}
+    .ob-selo{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--cx-azul);
+      color:var(--cx-superficie)}
+    .ob-selo svg{width:30px;height:30px}
+    .ob-regua{max-width:250px;margin-top:28px}
+    .ob-regua i:last-child{background:var(--cx-laranja)}
+    .ob h1{margin-top:22px;font-size:clamp(32px,7.4vw,54px);letter-spacing:-.036em;line-height:1.06}
+    .ob-tx{margin-top:18px;font-size:clamp(17px,2.2vw,20px);line-height:1.6;color:var(--cx-tx)}
+  </style>
+</head>
+<body>
+  <a class="pular" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="cab">
+    <div class="cab-in">
+      <div class="cab-marcas">
+        <span class="cab-caixa">CAIXA</span>
+        <span class="cab-sep" aria-hidden="true"></span>
+        <img class="cab-alun" src="{{ '/caixa/assets/marca/alun-business-preto.png' | relative_url }}" alt="Alun Business" width="448" height="52">
+      </div>
+      <p class="cab-ctx">Diagnóstico de educação corporativa</p>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <div class="wrap ob">
+      <div class="ob-col">
+        <div class="ob-selo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" focusable="false"><path d="M5 12.5 10 17.5 19.5 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <h1>Obrigado por contribuir!</h1>
+        <p class="ob-tx">Sua percepção é importante para construirmos uma educação corporativa cada vez mais conectada aos desafios e às oportunidades da CAIXA. Em instantes, vamos explorar os resultados consolidados juntos.</p>
+        <div class="regua ob-regua" aria-hidden="true"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i></div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="rodape">
+    <div class="rodape-in">
+      <p>Realização <strong>Alun Business × CAIXA</strong></p>
+      <p><a href="{{ '/caixa/privacidade/' | relative_url }}">Aviso de privacidade</a></p>
+    </div>
+  </footer>
+</body>
+</html>

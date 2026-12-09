@@ -1,0 +1,303 @@
+---
+layout: none
+---
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <!-- CSP (PRD §16). O GitHub Pages não permite cabeçalhos, então ela vai
+       em meta (frame-ancestors e report-only não funcionam em meta). O script
+       inline desta página é liberado pelo hash sha256 abaixo: mudou o script
+       (até um comentário)? Recalcule o hash = sha256 em base64 do texto entre
+       a abertura e o fechamento do script, como o Jekyll entrega (sem as
+       marcas raw/endraw do Liquid). Hash velho = script bloqueado e página
+       parada em "Carregando"; o console do navegador mostra o valor esperado
+       ("Refused to execute inline script ... 'sha256-...'"). connect-src:
+       funções (*.cloudfunctions.net; o id do projeto fica fora do repositório)
+       e o emulador local (127.0.0.1:5001, só com ?emu=1 em localhost). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-nHLbucFxGNzk5myYrgreRngtYN8aH1CM1iTrPekgxuA='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Diagnóstico de educação corporativa · CAIXA × Alun Business</title>
+  <meta name="description" content="Dez perguntas sobre como a sua escola temática desenvolve competências, integra aprendizagem ao trabalho e contribui para os resultados do negócio.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#FFFFFF">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="icon" type="image/svg+xml" href="{{ '/caixa/assets/marca/icone.svg' | relative_url }}">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap">
+  <link rel="stylesheet" href="{{ '/caixa/assets/caixa.css' | relative_url }}">
+
+  <style>
+    /* A abertura cabe inteira num celular de 360×640 sem rolar: cabeçalho,
+       título, texto, botão e o apoio "10 perguntas" ficam acima da dobra.
+       O "Como funciona" vem depois e só aparece ao lado no desktop. */
+    body{display:flex;flex-direction:column;min-height:100vh;min-height:100svh}
+    main{flex:1 0 auto}
+
+    .lp{padding-top:26px;padding-bottom:44px}
+    .lp-grade{display:grid;gap:36px;align-items:start}
+    @media (min-width:960px){
+      .lp{display:flex;align-items:center;padding-top:72px;padding-bottom:88px}
+      .lp-grade{grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:72px;align-items:center}
+    }
+
+    .lp-regua{max-width:190px;margin-bottom:20px}
+    @media (min-width:960px){ .lp-regua{max-width:250px;margin-bottom:30px} }
+
+    /* linha da edição: reserva a altura para o título da sessão entrar sem empurrar a página */
+    .lp-edicao{display:flex;align-items:baseline;gap:9px;min-height:1.45em;font-size:14px;font-weight:600;
+      line-height:1.45;color:var(--cx-tx-2)}
+    .lp-edicao::before{content:"";flex:none;width:8px;height:8px;border-radius:1px;background:var(--cx-laranja);
+      transform:translateY(-1px)}
+
+    .lp-hero h1{margin-top:12px;font-size:clamp(30px,7.9vw,62px);font-weight:800;letter-spacing:-.036em;
+      line-height:1.05;max-width:14.5em}
+    .lp-hero h1 .lp-caixa{color:var(--cx-azul)}
+    .lp-lead{margin-top:16px;max-width:34em;font-size:clamp(16.5px,2.1vw,20px);line-height:1.55;color:var(--cx-tx)}
+    @media (min-width:960px){ .lp-lead{margin-top:24px} }
+
+    .lp-acao{margin-top:24px}
+    @media (min-width:960px){ .lp-acao{margin-top:36px} }
+    .lp-cta{width:100%;font-size:17px}
+    .lp-cta svg{flex:none;width:20px;height:20px}
+    .lp-cta[aria-disabled="true"] svg{display:none}
+    @media (min-width:520px){ .lp-cta{width:auto;min-width:300px} }
+
+    .lp-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:14px;font-size:15px;
+      font-weight:600;color:var(--cx-tx-2)}
+    .lp-meta span[aria-hidden]{color:var(--cx-linha-2)}
+    .lp-continua{margin-top:12px;font-size:14.5px;color:var(--cx-tx-2)}
+
+    .lp-estado{padding:18px 20px;border:1px solid var(--cx-linha);border-left:4px solid var(--cx-azul);
+      border-radius:0 var(--cx-raio) var(--cx-raio) 0;background:var(--cx-superficie)}
+    .lp-estado.encerrada{border-left-color:var(--cx-laranja-txt)}
+    .lp-estado-t{font-size:18px;font-weight:700;line-height:1.35;color:var(--cx-tinta)}
+    .lp-estado-tx{margin-top:6px;font-size:15.5px;line-height:1.55;color:var(--cx-tx)}
+    .lp-estado-tx code{font-size:.92em;padding:1px 5px;border-radius:4px;background:var(--cx-fundo-2)}
+    .lp-estado .bt-sec{margin-top:14px}
+
+    /* "Como funciona": ficha lateral, sem nada que antecipe respostas */
+    .lp-como{position:relative;padding:24px 22px 8px;border:1px solid var(--cx-linha);border-radius:var(--cx-raio);
+      background:var(--cx-superficie);box-shadow:var(--cx-sombra)}
+    .lp-como::before{content:"";position:absolute;left:-1px;right:-1px;top:-1px;height:4px;
+      border-radius:var(--cx-raio) var(--cx-raio) 0 0;background:var(--cx-azul)}
+    @media (min-width:960px){ .lp-como{padding:32px 32px 14px} }
+    .lp-como-t{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--cx-tx-2)}
+    .lp-passos{list-style:none;padding:0;margin:14px 0 0}
+    .lp-passos li{display:grid;grid-template-columns:44px 1fr;gap:4px 12px;padding:16px 0;
+      border-top:1px solid var(--cx-linha)}
+    .lp-passos li:first-child{border-top:0;padding-top:6px}
+    .lp-n{font-size:26px;font-weight:800;line-height:1;letter-spacing:-.04em;color:var(--cx-laranja-txt);
+      font-variant-numeric:tabular-nums}
+    .lp-passos b{display:block;font-size:17px;line-height:1.3;color:var(--cx-tinta)}
+    .lp-passos p{margin-top:4px;font-size:15px;line-height:1.5;color:var(--cx-tx-2)}
+  </style>
+</head>
+<body data-url-diagnostico="{{ '/caixa/diagnostico/' | relative_url }}">
+  <a class="pular" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="cab">
+    <div class="cab-in">
+      <div class="cab-marcas">
+        <span class="cab-caixa">CAIXA</span>
+        <span class="cab-sep" aria-hidden="true"></span>
+        <img class="cab-alun" src="{{ '/caixa/assets/marca/alun-business-preto.png' | relative_url }}" alt="Alun Business" width="448" height="52">
+      </div>
+      <p class="cab-ctx">Diagnóstico de educação corporativa</p>
+    </div>
+  </header>
+
+  <main id="conteudo" class="lp">
+    <div class="wrap lp-grade">
+      <section class="lp-hero" aria-labelledby="lp-titulo">
+        <div class="regua lp-regua" aria-hidden="true"><i class="f"></i><i class="f"></i><i class="atual"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <p class="lp-edicao" id="lp-edicao">Diagnóstico de educação corporativa</p>
+        <h1 id="lp-titulo">Qual é o próximo nível da educação corporativa da <span class="lp-caixa">CAIXA</span>?</h1>
+        <p class="lp-lead">Ajude a identificar como a sua escola temática desenvolve competências, integra aprendizagem ao trabalho e contribui para os resultados do negócio.</p>
+
+        <div class="lp-acao" id="lp-acao" aria-live="polite" aria-busy="true">
+          <a class="bt lp-cta" id="lp-cta" role="link" aria-disabled="true">
+            <span id="lp-cta-tx">Carregando…</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10h11M11 5.5 15.5 10 11 14.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+          <div class="lp-estado" id="lp-estado" hidden>
+            <p class="lp-estado-t" id="lp-estado-t"></p>
+            <p class="lp-estado-tx" id="lp-estado-tx"></p>
+            <button class="bt-sec" id="lp-tentar" type="button" hidden>Tentar novamente</button>
+          </div>
+          <p class="lp-continua" id="lp-continua" hidden>Você tem um diagnóstico em andamento neste aparelho.</p>
+        </div>
+
+        <p class="lp-meta" id="lp-meta"><span>10 perguntas</span><span aria-hidden="true">·</span><span>Cerca de 4 minutos</span></p>
+      </section>
+
+      <aside class="lp-como" aria-labelledby="lp-como-t">
+        <h2 class="lp-como-t" id="lp-como-t">Como funciona</h2>
+        <ol class="lp-passos">
+          <li><span class="lp-n" aria-hidden="true">01</span><div><b>Identifique-se</b><p>Nome, e-mail e a escola temática à qual você pertence.</p></div></li>
+          <li><span class="lp-n" aria-hidden="true">02</span><div><b>Responda às 10 perguntas</b><p>Pense no que acontece hoje na sua escola, e não no que está apenas previsto.</p></div></li>
+          <li><span class="lp-n" aria-hidden="true">03</span><div><b>Leitura conjunta</b><p>Os resultados são apresentados de forma consolidada, nunca individualmente.</p></div></li>
+        </ol>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="rodape">
+    <div class="rodape-in">
+      <p>Realização <strong>Alun Business × CAIXA</strong></p>
+      <p><a href="{{ '/caixa/privacidade/' | relative_url }}">Aviso de privacidade</a></p>
+    </div>
+  </footer>
+
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-functions-compat.js"></script>
+  <script src="{{ '/assets/firebase-config.js' | relative_url }}"></script>
+  <script src="{{ '/caixa/assets/caixa-api.js' | relative_url }}"></script>
+  <script>
+  {% raw %}
+  /* ATENÇÃO — CSP: este bloco só roda porque o hash dele está no
+     Content-Security-Policy do <head>. Qualquer mudança aqui (até num
+     comentário) exige recalcular o hash; veja a nota junto do meta.
+
+     Abertura do diagnóstico.
+     Pergunta ao servidor qual sessão está valendo (a padrão, ou a do ?s=slug
+     do QR) e só então libera o botão, já apontando para o diagnóstico DESSA
+     sessão — assim, trocar a sessão padrão no meio do evento não muda a
+     edição de quem já estava respondendo. Nada de resultado aparece aqui. */
+  (function () {
+    "use strict";
+
+    var API = window.CAIXA_API;
+    var CHAVE_LOCAL = "caixa_diag_v1"; // a mesma chave que o diagnóstico usa
+    var URL_DIAG = document.body.getAttribute("data-url-diagnostico");
+
+    function $(id) { return document.getElementById(id); }
+    var acao = $("lp-acao"), cta = $("lp-cta"), ctaTx = $("lp-cta-tx");
+    var caixaEstado = $("lp-estado"), tEstado = $("lp-estado-t"), txEstado = $("lp-estado-tx");
+    var tentar = $("lp-tentar"), continua = $("lp-continua"), edicao = $("lp-edicao"), meta = $("lp-meta");
+
+    var sessaoAtual = null;
+
+    // slug vazio = sessão padrão; null = veio algo que não pode ser slug
+    function lerSlug() {
+      var s = new URLSearchParams(location.search).get("s");
+      s = s ? s.trim() : "";
+      if (!s) return "";
+      return /^[A-Za-z0-9_-]{1,100}$/.test(s) ? s : null;
+    }
+    var slug = lerSlug();
+
+    function lerLocal() {
+      try {
+        var v = JSON.parse(localStorage.getItem(CHAVE_LOCAL));
+        return v && typeof v === "object" && typeof v.token === "string" ? v : null;
+      } catch (e) { return null; }
+    }
+
+    var ESTADOS = {
+      encerrada: ["Esta edição do diagnóstico está encerrada.",
+        "Obrigado pelo interesse. Se tiver alguma dúvida, procure o facilitador.", false],
+      indisponivel: ["Diagnóstico indisponível no momento.",
+        "Este endereço não corresponde a uma edição aberta. Se você está participando da atividade, procure o facilitador.", false],
+      semconexao: ["Não foi possível conectar.",
+        "Verifique sua conexão e tente novamente. Em redes corporativas, os dados móveis do celular costumam funcionar melhor.", true],
+      bloqueado: ["Não foi possível carregar o diagnóstico.",
+        "A rede que você está usando pode estar bloqueando o serviço. Tente pelos dados móveis do celular.", true],
+      limite: ["Muitos acessos ao mesmo tempo.",
+        "Aguarde alguns segundos e tente novamente.", true],
+      erro: ["Não foi possível carregar o diagnóstico.",
+        "Tente novamente em instantes.", true],
+      local: ["Ambiente local sem servidor.",
+        "Esta cópia do site não tem a configuração do Firebase. Para testar com o emulador, abra esta página com ?emu=1 no endereço.", false]
+    };
+
+    function carregando() {
+      acao.setAttribute("aria-busy", "true");
+      caixaEstado.hidden = true;
+      continua.hidden = true;
+      meta.hidden = false;
+      cta.hidden = false;
+      cta.removeAttribute("href");
+      cta.setAttribute("aria-disabled", "true");
+      ctaTx.textContent = "Carregando…";
+    }
+
+    function mostrarEstado(tipo) {
+      var e = ESTADOS[tipo] || ESTADOS.erro;
+      acao.setAttribute("aria-busy", "false");
+      cta.hidden = true;
+      continua.hidden = true;
+      meta.hidden = true; // "10 perguntas" só faz sentido com a edição aberta
+      tEstado.textContent = e[0];
+      txEstado.textContent = e[1];
+      caixaEstado.className = "lp-estado" + (tipo === "encerrada" ? " encerrada" : "");
+      tentar.hidden = !e[2];
+      caixaEstado.hidden = false;
+    }
+
+    function linkDiagnostico(s) {
+      var q = [];
+      var alvo = s.slug || slug;
+      if (alvo) q.push("s=" + encodeURIComponent(alvo));
+      if (API.emulador) q.push("emu=1");
+      return URL_DIAG + (q.length ? "?" + q.join("&") : "");
+    }
+
+    function mostrarAberta(s) {
+      sessaoAtual = s;
+      if (s.titulo) edicao.textContent = s.titulo;
+      cta.setAttribute("href", linkDiagnostico(s));
+      cta.removeAttribute("aria-disabled");
+      atualizarRotuloCta();
+      caixaEstado.hidden = true;
+      cta.hidden = false;
+      acao.setAttribute("aria-busy", "false");
+    }
+
+    // "Continuar" quando este aparelho tem um rascunho DESTA sessão
+    function atualizarRotuloCta() {
+      if (!sessaoAtual) return;
+      var loc = lerLocal();
+      var emAndamento = !!(loc && loc.sessaoId === sessaoAtual.id);
+      ctaTx.textContent = emAndamento ? "Continuar diagnóstico" : "Iniciar diagnóstico";
+      continua.hidden = !emAndamento;
+    }
+
+    function carregar() {
+      carregando();
+      if (slug === null) { mostrarEstado("indisponivel"); return; }
+      if (!API || !API.pronto) {
+        if (API && API.local && API.motivo === "sem-config") mostrarEstado("local");
+        else if (API && API.motivo === "sem-sdk") mostrarEstado("bloqueado");
+        else mostrarEstado("erro");
+        return;
+      }
+      API.chamar("caixaSessaoPublica", slug ? { slug: slug } : {}).then(function (r) {
+        if (r && r.disponivel && r.sessao && r.sessao.id) { mostrarAberta(r.sessao); return; }
+        if (r && r.sessao && r.sessao.titulo) edicao.textContent = r.sessao.titulo;
+        mostrarEstado(r && r.motivo === "encerrada" ? "encerrada" : "indisponivel");
+      }, function (err) {
+        var motivo = err && err.detalhes && err.detalhes.motivo;
+        if (err.codigo === "failed-precondition") mostrarEstado(motivo === "encerrada" ? "encerrada" : "indisponivel");
+        else if (err.codigo === "not-found" || err.codigo === "invalid-argument") mostrarEstado("indisponivel");
+        else if (err.codigo === "resource-exhausted") mostrarEstado("limite");
+        else if (err.rede) mostrarEstado("semconexao");
+        else mostrarEstado("erro");
+      });
+    }
+
+    tentar.addEventListener("click", carregar);
+
+    // Voltar do diagnóstico pelo histórico pode trazer esta página do cache
+    // do navegador: o rótulo do botão precisa refletir o rascunho de agora.
+    window.addEventListener("pageshow", function (ev) { if (ev.persisted) atualizarRotuloCta(); });
+
+    carregar();
+  })();
+  {% endraw %}
+  </script>
+</body>
+</html>

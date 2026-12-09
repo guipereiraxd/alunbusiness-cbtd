@@ -1,0 +1,126 @@
+---
+layout: none
+---
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Administração · Diagnóstico de Maturidade em Educação Corporativa · CAIXA</title>
+  <link rel="icon" type="image/svg+xml" href="{{ '/caixa/assets/marca/icone.svg' | relative_url }}">
+  <!-- Mesma fonte e ícone das demais páginas da /caixa/ (DESIGN §9.1). -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap">
+  <link rel="stylesheet" href="{{ '/caixa/assets/caixa.css' | relative_url }}">
+  <link rel="stylesheet" href="{{ '/caixa/assets/admin.css' | relative_url }}">
+</head>
+<body class="ad" data-base="{{ '/caixa/' | relative_url }}">
+  <a class="ad-pular" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="ad-topo">
+    <div class="ad-topo-in">
+      <div class="ad-marcas">
+        <!-- Logo oficial da nova marca CAIXA ainda não recebido: placeholder
+             textual explícito, sem imitar o desenho (DESIGN §0); mesma marcação
+             .cab-* das outras páginas para trocar tudo num lugar só. -->
+        <span class="cab-caixa pendente">CAIXA <small>· logo oficial pendente</small></span>
+        <span class="cab-sep" aria-hidden="true"></span>
+        <img class="cab-alun" src="{{ '/caixa/assets/marca/alun-business-preto.png' | relative_url }}" alt="Alun Business" width="448" height="52">
+      </div>
+      <div class="ad-produto">
+        <b>Diagnóstico de Maturidade em Educação Corporativa</b>
+        <span>Administração</span>
+      </div>
+      <div class="ad-quem" id="ad-quem" hidden>
+        <span id="ad-quem-txt"></span>
+        <button type="button" class="ad-bt ad-bt--sec" id="ad-sair">Sair</button>
+      </div>
+    </div>
+    <nav class="ad-abas" id="ad-abas" aria-label="Áreas da administração" hidden></nav>
+  </header>
+
+  <main id="conteudo" class="ad-main" tabindex="-1">
+    <section id="v-carregando" class="ad-entrada" aria-labelledby="car-titulo">
+      <h1 id="car-titulo" class="vh">Carregando</h1>
+      <p class="ad-estado ad-estado--carregando" role="status"><span class="ad-giro" aria-hidden="true"></span><span id="car-texto">Carregando a administração…</span></p>
+      <button type="button" class="ad-bt ad-bt--sec" id="car-repetir" hidden>Tentar de novo</button>
+    </section>
+
+    <section id="v-indisponivel" class="ad-entrada" aria-labelledby="ind-titulo" hidden>
+      <h1 id="ind-titulo">Administração indisponível</h1>
+      <p class="ad-alerta ad-alerta--erro" id="ind-texto" role="alert"></p>
+    </section>
+
+    <section id="v-login" class="ad-entrada" aria-labelledby="l-titulo" hidden>
+      <h1 id="l-titulo">Entrar</h1>
+      <p class="ad-sub">Acesso restrito à equipe do diagnóstico. O login vale só enquanto esta aba estiver aberta.</p>
+      <!-- Sem atributo name nos campos e sem action: se o JS falhar, nada vai para a URL. -->
+      <form id="f-login" class="ad-form ad-cartao ad-login" onsubmit="return false" novalidate>
+        <div class="ad-campo">
+          <label for="l-email">E-mail</label>
+          <input id="l-email" type="email" autocomplete="username" inputmode="email" spellcheck="false" required aria-required="true">
+        </div>
+        <div class="ad-campo">
+          <label for="l-senha">Senha</label>
+          <input id="l-senha" type="password" autocomplete="current-password" required aria-required="true">
+        </div>
+        <p id="l-erro" class="ad-form-erro" role="alert"></p>
+        <div class="ad-acoes-form">
+          <button type="submit" class="ad-bt ad-bt--pri" id="l-bt">Entrar</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="v-sem-papel" class="ad-entrada" aria-labelledby="np-titulo" hidden>
+      <h1 id="np-titulo" tabindex="-1">Acesso ainda não liberado</h1>
+      <p>Seu login funcionou, mas este usuário ainda não tem papel na administração do diagnóstico.</p>
+      <p><b>Peça ao administrador para liberar este acesso</b> e envie a ele o identificador abaixo.</p>
+      <div class="ad-campo ad-campo--largo">
+        <label for="np-uid">Seu UID</label>
+        <div class="ad-copiar">
+          <input id="np-uid" type="text" readonly spellcheck="false">
+          <button type="button" class="ad-bt ad-bt--sec" id="np-copiar">Copiar</button>
+        </div>
+      </div>
+      <p><button type="button" class="ad-bt ad-bt--sec" id="np-sair">Sair</button></p>
+    </section>
+
+    <section id="v-app" hidden>
+      <div id="ad-vista" class="ad-vista"></div>
+    </section>
+  </main>
+
+  <footer class="ad-rodape">
+    <p>Realização Alun Business × CAIXA · área restrita · resultados sempre agregados</p>
+  </footer>
+
+  <div id="ad-anuncio" class="ad-toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="ad-alerta" class="ad-toast ad-toast--erro" role="alert" aria-atomic="true"></div>
+
+  <dialog id="ad-dialogo" class="ad-dialogo" aria-labelledby="dlg-titulo" aria-describedby="dlg-texto">
+    <form id="dlg-form" onsubmit="return false" novalidate>
+      <h2 id="dlg-titulo">Confirmar</h2>
+      <div id="dlg-texto" class="ad-dlg-texto"></div>
+      <div id="dlg-campos"></div>
+      <p id="dlg-erro" class="ad-form-erro" role="alert"></p>
+      <div class="ad-dlg-acoes">
+        <button type="button" class="ad-bt ad-bt--sec" id="dlg-cancelar">Cancelar</button>
+        <button type="submit" class="ad-bt ad-bt--pri" id="dlg-ok">Confirmar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-functions-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth-compat.js"></script>
+  <script src="{{ '/assets/firebase-config.js' | relative_url }}"></script>
+  <script src="{{ '/caixa/assets/caixa-api.js' | relative_url }}"></script>
+  <!-- QR gerado no navegador: o link do participante não passa por serviço de terceiros. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha512-ZDSPMa/JM1D+7kdg2x3BsruQ6T/JpJo3jWDWkCZsP+5yVyp1KfESqLI+7RqB5k24F7p2cV7i2YHh/890y6P6Sw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="{{ '/caixa/assets/admin.js' | relative_url }}"></script>
+</body>
+</html>

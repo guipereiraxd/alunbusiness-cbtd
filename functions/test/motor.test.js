@@ -1,0 +1,1604 @@
+"use strict";
+
+// Testes do motor (conteúdo versionado + funções puras).
+// Rodar: cd functions && node --test test/motor.test.js
+//
+// Cobrem os casos do DESIGN §10 que são do motor: fronteiras de pontuação,
+// maiores restos, ponderada × igualitária, supressão de grupos < k
+// (inclusive por diferença entre totais), modo anônimo, recomendações,
+// ROI não numérico sem publicação e CSV contra injeção.
+//
+// Os textos esperados do instrumento q-caixa-v2 e das práticas C19–C28 estão
+// repetidos aqui de propósito: o teste compara o código com a especificação
+// aprovada, e não o código com ele mesmo.
+
+const { test, describe } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const Q = require("../src/conteudo/questionario");
+const NV = require("../src/conteudo/niveis");
+const { NIVEIS, FUNDAMENTOS } = NV;
+const PR = require("../src/conteudo/praticas");
+const { SEMENTES, NOTA_MODELO, validarPercentuais } = require("../src/conteudo/benchmarks");
+const ROI = require("../src/conteudo/roi");
+const { AVISO_PRIVACIDADE } = require("../src/conteudo/aviso");
+const { PONTUACAO_ATUAL, nivelDaMedia, mediaExibicao, pontuar } = require("../src/motor/pontuacao");
+const { maioresRestos, percentuaisExatos } = require("../src/motor/percentuais");
+const AG = require("../src/motor/agregacao");
+const { recomendar, RECOMENDACAO_ATUAL } = require("../src/motor/recomendacoes");
+const { montarVisao } = require("../src/motor/visao");
+const { resumirSessao, compararSessoes } = require("../src/motor/historico");
+const { celula, exportarAgregado, nomeArquivoCsv } = require("../src/motor/csv");
+
+// ---------------------------------------------------------------- ajudantes
+
+const V2 = Q.QUESTIONARIOS[Q.QUESTIONARIO_ATUAL];
+const NOMES_ANTIGOS = ["Transacional & Essencial", "Estabelecida & Florescendo", "Compreensiva & Escalando", "Ágil & Indispensável"];
+const uniforme = (v) => Array(10).fill(v);
+
+function selecoes(pts) {
+  const s = {};
+  V2.perguntas.forEach((p, i) => {
+    s[p.codigo] = p.opcoes.find((o) => o.pontos === pts[i]).id;
+  });
+  return s;
+}
+
+function submissao(escolaId, pts, extra = {}) {
+  const r = pontuar(Q.QUESTIONARIO_ATUAL, selecoes(pts));
+  assert.equal(r.ok, true);
+  return { escolaId, respostas: r.respostas, total: r.total, nivel: r.nivel, valida: true, ...extra };
+}
+
+function repetir(n, escolaId, pts) {
+  return Array.from({ length: n }, () => submissao(escolaId, pts));
+}
+
+// Vetor de 10 pontos (1–4) com a soma pedida.
+function vetorComSoma(soma) {
+  const v = uniforme(1);
+  let resto = soma - 10;
+  for (let i = 0; i < 10 && resto > 0; i++) {
+    const add = Math.min(3, resto);
+    v[i] += add;
+    resto -= add;
+  }
+  return v;
+}
+
+// Nomes e ids reais propositalmente distintos de qualquer texto fixo do
+// motor, para que a busca no JSON do modo anônimo seja conclusiva.
+const ESCOLAS = [
+  { id: "esc_q8w3m", rotulo: "Escola Temática de Varejo", codigo: "C", ordem: 1 },
+  { id: "esc_z2k9p", rotulo: "Escola de Habitação e Infraestrutura", codigo: "A", ordem: 2 },
+  { id: "esc_m5r7t", rotulo: "Escola de Tecnologia Bancária", codigo: "D", ordem: 3 },
+  { id: "esc_b4n6x", rotulo: "Escola de Governança Pública", codigo: "B", ordem: 4 },
+];
+const [VAREJO, HABITACAO, TECNOLOGIA, GOVERNANCA] = ESCOLAS.map((e) => e.id);
+const FRAGMENTOS_REAIS = ESCOLAS.flatMap((e) => [e.id, e.rotulo]).concat([
+  "Varejo",
+  "Habitação",
+  "Bancária",
+  "Governança Pública",
+  "esc_",
+]);
+
+function sessaoBase(over = {}) {
+  const { privacidade, ...resto } = over;
+  return {
+    id: "ses_teste00001",
+    titulo: "Sessão de teste",
+    data: "2026-12-10",
+    status: "aberta",
+    demo: true,
+    escolas: ESCOLAS.map((e) => ({ ...e })),
+    versoes: {
+      questionario: "q-caixa-v2",
+      pontuacao: "pont-v1",
+      praticas: "prat-v2",
+      recomendacao: "rec-v1",
+      benchmarks: { br: "br-educorp-v1", eua: "eua-bersin-v1" },
+      roi: "roi-v1",
+    },
+    privacidade: { k: 5, modo: "anonimo", nominalPermitido: false, amostraLimitadaAbaixoDe: 10, ...(privacidade || {}) },
+    metaPublico: null,
+    ...resto,
+  };
+}
+
+const AGORA = new Date("2026-12-10T13:00:00Z");
+
+function visaoDe(subs, over = {}, extra = {}) {
+  return montarVisao({
+    sessao: sessaoBase(over),
+    agregado: { revisao: 3, ...AG.agregar(subs) },
+    benchmarks: { br: SEMENTES[0], eua: SEMENTES[1] },
+    roiModelo: ROI.SEMENTE_ROI,
+    papel: "palestrante",
+    emAndamento: 7,
+    agora: AGORA,
+    ...extra,
+  });
+}
+
+function escolaPorChave(visao, chave) {
+  return visao.escolas.find((e) => e.chave === chave);
+}
+
+// ---------------------------------------------------------------- conteúdo
+
+describe("conteúdo versionado", () => {
+  test("questionário v2: 10 perguntas × 4 alternativas, pontos 1–4", () => {
+    assert.equal(Q.QUESTIONARIO_ATUAL, "q-caixa-v2");
+    assert.deepEqual(Object.keys(Q.QUESTIONARIOS), ["q-caixa-v2"]);
+    assert.equal(V2.perguntas.length, 10);
+    assert.deepEqual(Q.CODIGOS, ["Q01", "Q02", "Q03", "Q04", "Q05", "Q06", "Q07", "Q08", "Q09", "Q10"]);
+    for (const p of V2.perguntas) {
+      assert.equal(p.opcoes.length, 4);
+      assert.deepEqual(p.opcoes.map((o) => o.pontos).sort(), [1, 2, 3, 4]);
+      assert.ok(p.titulo && p.enunciado);
+    }
+    assert.equal(Q.DIMENSOES.Q01, "Papel estratégico e performance");
+    assert.equal(Q.DIMENSOES.Q09, "IA aplicada à aprendizagem");
+    assert.equal(Q.DIMENSOES.Q10, "Mensuração de impacto");
+  });
+
+  test("ids de opção: 5 chars [a-z0-9], únicos e sem padrão que denuncie o nível", () => {
+    const todas = V2.perguntas.flatMap((p) => p.opcoes);
+    const ids = todas.map((o) => o.id);
+    assert.equal(new Set(ids).size, 40);
+    for (const id of ids) assert.match(id, /^[a-z0-9]{5}$/);
+    // Nenhuma posição tem o mesmo caractere em todos os ids de um nível.
+    for (const nivel of [1, 2, 3, 4]) {
+      const doNivel = todas.filter((o) => o.pontos === nivel).map((o) => o.id);
+      for (let pos = 0; pos < 5; pos++) {
+        assert.ok(new Set(doNivel.map((id) => id[pos])).size > 1, `nível ${nivel} posição ${pos}`);
+      }
+      // E nenhum id carrega o próprio nível como dígito em todas as perguntas.
+      assert.ok(!doNivel.every((id) => id.includes(String(nivel))), `nível ${nivel} como dígito`);
+    }
+  });
+
+  test("paraPublico: sem pontos, opções fora da ordem N1→N4, versão desconhecida → null", () => {
+    const pub = Q.paraPublico("q-caixa-v2");
+    assert.equal(pub.id, "q-caixa-v2");
+    assert.equal(pub.perguntas.length, 10);
+    assert.ok(!JSON.stringify(pub).includes("pontos"));
+    for (const p of pub.perguntas) {
+      for (const o of p.opcoes) assert.deepEqual(Object.keys(o).sort(), ["id", "texto"]);
+      const ids = p.opcoes.map((o) => o.id);
+      assert.deepEqual(ids, ids.slice().sort());
+    }
+    // A ordem pública não coincide com N1..N4 em todas as perguntas.
+    const igualAoNivel = pub.perguntas.filter((p, i) =>
+      p.opcoes.every((o, j) => o.id === V2.perguntas[i].opcoes[j].id)
+    );
+    assert.ok(igualAoNivel.length < 10);
+    assert.equal(Q.paraPublico("q-inexistente"), null);
+    assert.deepEqual(Object.keys(Q.opcoesPorPergunta("q-caixa-v2")), Q.CODIGOS);
+    assert.equal(Q.paraPublico("q-caixa-v1"), null);
+  });
+
+  test("conteúdo público não menciona o envio surpresa", () => {
+    const publico = JSON.stringify([Q.paraPublico("q-caixa-v2"), Q.INSTRUCAO, Q.TEXTO_CADASTRO, AVISO_PRIVACIDADE]);
+    assert.doesNotMatch(publico, /certificad|certificate|envio agendado/i);
+    for (const arq of ["questionario.js", "aviso.js"]) {
+      const fonte = fs.readFileSync(path.join(__dirname, "..", "src", "conteudo", arq), "utf8");
+      assert.doesNotMatch(fonte, /certificad|certificate|envio agendado/i, arq);
+    }
+  });
+
+  test("níveis, fundamentos e aviso", () => {
+    assert.deepEqual(NIVEIS.map((n) => n.nome), [
+      "Treinamento Estático",
+      "Aprendizagem em Escala",
+      "Desenvolvimento Integrado",
+      "Capacitação Dinâmica",
+    ]);
+    assert.equal(FUNDAMENTOS.length, 5);
+    assert.equal(AVISO_PRIVACIDADE.versao, "aviso-v2");
+    assert.ok(Object.isFrozen(V2.perguntas[0].opcoes[0]));
+  });
+
+  test("práticas v2: P01–P38 + C01–C28 com dimensão e nível-alvo válidos", () => {
+    assert.equal(PR.PRATICAS_ATUAL, "prat-v2");
+    assert.deepEqual(Object.keys(PR.PRATICAS), ["prat-v2"]);
+    const lista = PR.PRATICAS[PR.PRATICAS_ATUAL];
+    assert.equal(lista.filter((p) => p.origem === "lista38").length, 38);
+    assert.equal(lista.filter((p) => p.origem === "complementar").length, 18);
+    assert.equal(lista.filter((p) => p.origem === "complementar-2026").length, 10);
+    assert.equal(new Set(lista.map((p) => p.id)).size, 66);
+    for (const p of lista) {
+      assert.ok(PR.CATEGORIAS.includes(p.categoria), p.id);
+      assert.ok(Q.CODIGOS.includes(p.dimensao), p.id);
+      assert.ok([2, 3, 4].includes(p.nivelAlvo), p.id);
+      assert.match(p.texto, /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/, p.id);
+      // Nas P o PRD traz "Categoria: texto"; o prefixo não pode sobrar.
+      if (p.id.startsWith("P")) assert.ok(!p.texto.includes(":"), `${p.id} sem prefixo de categoria`);
+    }
+    const p01 = lista.find((p) => p.id === "P01");
+    assert.deepEqual(
+      { categoria: p01.categoria, texto: p01.texto, dimensao: p01.dimensao, nivelAlvo: p01.nivelAlvo },
+      { categoria: "Empoderamento", texto: "Líderes acolhem notícias desfavoráveis e alertas.", dimensao: "Q06", nivelAlvo: 2 }
+    );
+    assert.deepEqual(Object.keys(PR.ACOES), Q.CODIGOS);
+    assert.deepEqual(PR.HORIZONTE, { 2: 30, 3: 60, 4: 90 });
+    assert.ok(PR.SALVAGUARDA.includes("limites regulatórios da CAIXA"));
+  });
+
+  test("benchmarks semente e validarPercentuais", () => {
+    const br = SEMENTES.find((s) => s.grupo === "br");
+    const eua = SEMENTES.find((s) => s.grupo === "eua");
+    assert.deepEqual(br.percentuais, [46, 32, 14, 8]);
+    assert.deepEqual(eua.percentuais, [15, 38, 35, 12]);
+    assert.equal(br.rotulo, "Brasil — amostra EduCorp (modelo anterior)");
+    assert.equal(eua.rotulo, "Referência EUA* (modelo anterior)");
+    assert.equal(br.modeloOrigem, "Nomenclatura anterior (2025)");
+    assert.equal(eua.modeloOrigem, "Nomenclatura anterior (Josh Bersin Company, 2025)");
+    assert.equal(br.nota, "Não é amostra nacional representativa de empresas.");
+    assert.equal(eua.nota, "Fonte primária, ano, universo e geografia não confirmados independentemente.");
+    assert.equal(
+      NOTA_MODELO,
+      "Benchmarks levantados com a nomenclatura anterior do modelo (2025). Não há equivalência estatística comprovada entre os modelos; a comparação por nível é contextual."
+    );
+    for (const s of SEMENTES) assert.equal(validarPercentuais(s.percentuais).ok, true);
+    assert.equal(validarPercentuais([33.3, 33.3, 33.4, 0]).ok, true);
+    assert.equal(validarPercentuais([50, 50]).ok, false);
+    assert.equal(validarPercentuais([50, 50, 1, -1]).ok, false);
+    assert.equal(validarPercentuais([25, 25, 25, 24]).ok, false);
+    assert.equal(validarPercentuais([25, 25, 25, NaN]).ok, false);
+    assert.equal(validarPercentuais([25, 25, 25, "25"]).ok, false);
+    assert.equal(validarPercentuais(null).ok, false);
+  });
+});
+
+// ---------------------------------------------------------------- pontuação
+
+describe("pontuação individual", () => {
+  test("nivelDaMedia sem arredondar", () => {
+    assert.equal(PONTUACAO_ATUAL, "pont-v1");
+    assert.equal(nivelDaMedia(1), 1);
+    assert.equal(nivelDaMedia(1.4999999), 1);
+    assert.equal(nivelDaMedia(1.5), 2);
+    assert.equal(nivelDaMedia(2.4999999), 2);
+    assert.equal(nivelDaMedia(2.5), 3);
+    assert.equal(nivelDaMedia(3.4999999), 3);
+    assert.equal(nivelDaMedia(3.5), 4);
+    assert.equal(nivelDaMedia(4), 4);
+    assert.equal(nivelDaMedia(NaN), null);
+    assert.equal(nivelDaMedia(null), null);
+  });
+
+  test("fronteiras 10/14/15/24/25/34/35/40", () => {
+    const casos = [
+      [10, 1],
+      [14, 1],
+      [15, 2],
+      [24, 2],
+      [25, 3],
+      [34, 3],
+      [35, 4],
+      [40, 4],
+    ];
+    for (const [soma, nivel] of casos) {
+      const pts = vetorComSoma(soma);
+      const r = pontuar("q-caixa-v2", selecoes(pts));
+      assert.equal(r.ok, true);
+      assert.equal(r.total, soma, `soma ${soma}`);
+      assert.equal(r.media, soma / 10);
+      assert.equal(r.nivel, nivel, `soma ${soma} → N${nivel}`);
+    }
+  });
+
+  test("exemplo do PRD [2,2,3,2,3,2,1,3,2,2] → 22, M 2,2, N2", () => {
+    const r = pontuar("q-caixa-v2", selecoes([2, 2, 3, 2, 3, 2, 1, 3, 2, 2]));
+    assert.equal(r.ok, true);
+    assert.equal(r.total, 22);
+    assert.equal(r.media, 2.2);
+    assert.equal(r.nivel, 2);
+    assert.equal(r.respostas.Q07.pontos, 1);
+    assert.equal(r.respostas.Q07.opcao, selecoes([2, 2, 3, 2, 3, 2, 1, 3, 2, 2]).Q07);
+  });
+
+  test("a ordem das chaves (ordem visual) não altera a pontuação", () => {
+    const pts = [4, 1, 3, 2, 4, 1, 3, 2, 4, 1];
+    const s = selecoes(pts);
+    const invertido = Object.fromEntries(Object.entries(s).reverse());
+    assert.deepEqual(pontuar("q-caixa-v2", invertido), pontuar("q-caixa-v2", s));
+  });
+
+  test("erros: incompleto, opção de outra pergunta, versão desconhecida, chave estranha", () => {
+    const s = selecoes(uniforme(2));
+    const semQ05 = { ...s };
+    delete semQ05.Q05;
+    assert.deepEqual(pontuar("q-caixa-v2", semQ05), { ok: false, erro: "incompleto" });
+    assert.deepEqual(pontuar("q-caixa-v2", { ...s, Q05: "" }), { ok: false, erro: "incompleto" });
+    assert.deepEqual(pontuar("q-caixa-v2", { ...s, Q01: s.Q02 }), { ok: false, erro: "opcao_invalida" });
+    assert.deepEqual(pontuar("q-caixa-v2", { ...s, Q01: 3 }), { ok: false, erro: "opcao_invalida" });
+    assert.deepEqual(pontuar("q-caixa-v2", { ...s, Q11: s.Q01 }), { ok: false, erro: "opcao_invalida" });
+    assert.deepEqual(pontuar("q-x", s), { ok: false, erro: "versao_desconhecida" });
+    assert.deepEqual(pontuar("q-caixa-v2", null), { ok: false, erro: "incompleto" });
+    assert.deepEqual(pontuar("q-caixa-v2", [s.Q01]), { ok: false, erro: "incompleto" });
+    const proto = JSON.parse(`{"__proto__": "x", ${JSON.stringify(s).slice(1)}`);
+    assert.deepEqual(pontuar("q-caixa-v2", proto), { ok: false, erro: "opcao_invalida" });
+  });
+});
+
+// ---------------------------------------------------------------- percentuais
+
+describe("percentuais", () => {
+  test("maiores restos: casos conhecidos e desempate pelo índice menor", () => {
+    assert.deepEqual(maioresRestos([1, 1, 1, 0]), [34, 33, 33, 0]);
+    assert.deepEqual(maioresRestos([2, 1, 0, 0]), [67, 33, 0, 0]);
+    assert.deepEqual(maioresRestos([1, 0, 0, 0]), [100, 0, 0, 0]);
+    assert.deepEqual(maioresRestos([1, 1, 1, 1, 1, 1]), [17, 17, 17, 17, 16, 16]);
+    assert.deepEqual(maioresRestos([46, 32, 14, 8]), [46, 32, 14, 8]);
+    assert.equal(maioresRestos([0, 0, 0, 0]), null);
+    assert.equal(percentuaisExatos([0, 0, 0, 0]), null);
+    assert.throws(() => maioresRestos([1, -1]), TypeError);
+    assert.throws(() => maioresRestos([1.5, 1]), TypeError);
+    assert.throws(() => maioresRestos([]), TypeError);
+  });
+
+  test("maiores restos sempre somam 100 e ficam a menos de 1 p.p. do exato", () => {
+    let semente = 12345;
+    const aleatorio = (max) => {
+      semente = (semente * 1103515245 + 12345) % 2147483648;
+      return semente % max;
+    };
+    for (let i = 0; i < 2000; i++) {
+      const c = [aleatorio(50), aleatorio(50), aleatorio(50), aleatorio(50)];
+      if (c.every((x) => x === 0)) c[aleatorio(4)] = 1;
+      const p = maioresRestos(c);
+      const ex = percentuaisExatos(c);
+      assert.equal(p.reduce((a, b) => a + b, 0), 100, JSON.stringify(c));
+      p.forEach((v, j) => assert.ok(Math.abs(v - ex[j]) < 1, JSON.stringify(c)));
+      assert.ok(Math.abs(ex.reduce((a, b) => a + b, 0) - 100) < 1e-9);
+    }
+  });
+});
+
+// ---------------------------------------------------------------- agregação
+
+describe("agregação", () => {
+  test("ponderada × igualitária (A n=20 m=2,0; B n=10 m=3,0 → 2,333… e 2,5)", () => {
+    const { porEscola } = AG.agregar([...repetir(20, "A", uniforme(2)), ...repetir(10, "B", uniforme(3))]);
+    const a = AG.estatisticas(porEscola.A);
+    const b = AG.estatisticas(porEscola.B);
+    assert.equal(a.n, 20);
+    assert.equal(a.media, 2);
+    assert.equal(b.n, 10);
+    assert.equal(b.media, 3);
+    const caixa = AG.estatisticas(AG.combinar([porEscola.A, porEscola.B]));
+    assert.equal(caixa.n, 30);
+    assert.ok(Math.abs(caixa.media - 7 / 3) < 1e-12, String(caixa.media));
+    assert.equal(caixa.nivel, 2);
+    assert.equal(AG.mediaIgualitaria([a.media, b.media]), 2.5);
+    assert.equal(AG.mediaIgualitaria([]), null);
+  });
+
+  test("ignora inválidas, incompletas e pontos fora de 1–4", () => {
+    const boa = submissao("A", uniforme(3));
+    const invalidada = { ...submissao("A", uniforme(1)), valida: false };
+    const semFlag = { ...submissao("A", uniforme(1)) };
+    delete semFlag.valida;
+    const incompleta = submissao("A", uniforme(1));
+    incompleta.respostas = { ...incompleta.respostas };
+    delete incompleta.respostas.Q10;
+    const foraDaEscala = submissao("A", uniforme(1));
+    foraDaEscala.respostas = { ...foraDaEscala.respostas, Q01: { opcao: "x", pontos: 5 } };
+    const semEscola = { ...submissao("A", uniforme(1)), escolaId: "" };
+    const { porEscola } = AG.agregar([boa, invalidada, semFlag, incompleta, foraDaEscala, semEscola, null]);
+    assert.deepEqual(Object.keys(porEscola), ["A"]);
+    assert.equal(porEscola.A.n, 1);
+    assert.equal(AG.estatisticas(porEscola.A).media, 3);
+  });
+
+  test("estatísticas: n=0 → null; distribuição, dimensões, amplitude, desvio", () => {
+    assert.equal(AG.estatisticas(AG.blocoVazio()), null);
+    assert.equal(AG.estatisticas(null), null);
+    const subs = [
+      submissao("A", uniforme(2)), // total 20, N2
+      submissao("A", uniforme(3)), // total 30, N3
+      submissao("A", [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]), // total 10, N1
+    ];
+    const est = AG.estatisticas(AG.agregar(subs).porEscola.A);
+    assert.equal(est.n, 3);
+    assert.equal(est.media, 2);
+    assert.deepEqual(est.distribuicao.contagens, [1, 1, 1, 0]);
+    assert.deepEqual(est.distribuicao.percentuais, [34, 33, 33, 0]);
+    assert.equal(est.mediasQ.Q01, 2);
+    assert.equal(est.niveisQ.Q01, 2);
+    assert.equal(est.amplitudeQ, 0);
+    // médias individuais 2, 3, 1 → desvio populacional sqrt(2/3)
+    assert.ok(Math.abs(est.desvioPadrao - Math.sqrt(2 / 3)) < 1e-12);
+  });
+
+  test("fronteira agregada exata: 3 pessoas somando 45 → 1,5 → N2", () => {
+    const subs = [submissao("A", vetorComSoma(14)), submissao("A", vetorComSoma(15)), submissao("A", vetorComSoma(16))];
+    const est = AG.estatisticas(AG.agregar(subs).porEscola.A);
+    assert.equal(est.media, 1.5);
+    assert.equal(est.nivel, 2);
+  });
+
+  test("normalizarBloco tolera snapshot incompleto; combinar sem somaQuad → desvio null", () => {
+    const parcial = { n: 5, soma: 100, niveis: [0, 5, 0, 0] };
+    const b = AG.normalizarBloco(parcial);
+    assert.equal(b.somaQ.Q01, 0);
+    assert.equal(b.somaQuadTotais, null);
+    const est = AG.estatisticas(AG.combinar([parcial, AG.blocoVazio()]));
+    assert.equal(est.n, 5);
+    assert.equal(est.media, 2);
+    assert.equal(est.desvioPadrao, null);
+  });
+});
+
+// ---------------------------------------------------------------- visão: proteção de grupos
+
+describe("visão — proteção de grupos (k)", () => {
+  test("escola com 4 respostas sozinha não revela nada", () => {
+    const v = visaoDe(repetir(4, HABITACAO, uniforme(1)));
+    const a = escolaPorChave(v, "A");
+    assert.equal(a.status, "aguardando");
+    for (const campo of ["n", "media", "nivel", "distribuicao", "dimensoes", "destaques"]) {
+      assert.equal(a[campo], null, campo);
+    }
+    assert.equal(v.pulso.respostas, null);
+    assert.equal(v.pulso.rotuloRespostas, "Aguardando respostas suficientes");
+    assert.equal(v.pulso.media, null);
+    assert.equal(v.pulso.nivel, null);
+    assert.equal(v.pulso.cobertura, null);
+    assert.equal(v.pulso.mensagem, "Aguardando respostas suficientes");
+    assert.equal(v.benchmark.series.find((s) => s.id === "caixa").percentuais, null);
+    assert.equal(v.benchmark.series.find((s) => s.id === "caixa").n, null);
+    assert.deepEqual(v.benchmark.porEscola, {});
+    assert.deepEqual(v.roi.porEscola, {});
+    assert.deepEqual(v.recomendacoes, { caixa: null, porEscola: {} });
+    assert.ok(v.roi.estagios.every((e) => e.escolas.length === 0));
+    assert.equal(v.dimensoes.caixa, null);
+  });
+
+  test("as respostas de um grupo < k não alteram NADA na visão (nem pela diferença entre totais)", () => {
+    const eleg = repetir(10, GOVERNANCA, [3, 2, 3, 2, 3, 2, 3, 2, 3, 2]);
+    const com4Baixas = visaoDe([...eleg, ...repetir(4, HABITACAO, uniforme(1))]);
+    const com4Altas = visaoDe([...eleg, ...repetir(4, HABITACAO, uniforme(4))]);
+    const com1 = visaoDe([...eleg, ...repetir(1, HABITACAO, uniforme(2))]);
+    assert.deepEqual(com4Baixas, com4Altas);
+    assert.deepEqual(com4Baixas, com1);
+
+    // Total exibido = só elegíveis; CAIXA = exatamente a escola elegível.
+    const v = com4Baixas;
+    const b = escolaPorChave(v, "B");
+    assert.equal(b.status, "elegivel");
+    assert.equal(v.pulso.respostas, 10);
+    assert.equal(v.pulso.rotuloRespostas, "respostas em escolas elegíveis");
+    assert.equal(v.pulso.cobertura.n, 10);
+    assert.equal(v.pulso.media, b.media);
+    const serie = v.benchmark.series.find((s) => s.id === "caixa");
+    assert.deepEqual(serie.contagens, b.distribuicao.contagens);
+    assert.deepEqual(v.dimensoes.caixa, b.dimensoes);
+    const somaElegiveis = v.escolas.filter((e) => e.status === "elegivel").reduce((s, e) => s + e.n, 0);
+    assert.equal(v.pulso.respostas - somaElegiveis, 0);
+    assert.equal(v.pulso.cobertura.n - somaElegiveis, 0);
+  });
+
+  test("residual ≥ k NÃO entra na cobertura CAIXA (só elegíveis, com rótulo)", () => {
+    const subs = [
+      ...repetir(10, GOVERNANCA, uniforme(3)),
+      ...repetir(4, HABITACAO, uniforme(1)),
+      ...repetir(3, VAREJO, uniforme(2)),
+    ];
+    const v = visaoDe(subs);
+    assert.equal(escolaPorChave(v, "A").status, "aguardando");
+    assert.equal(escolaPorChave(v, "C").status, "aguardando");
+    assert.equal(escolaPorChave(v, "A").n, null);
+    assert.equal(escolaPorChave(v, "C").n, null);
+    // 7 respostas protegidas somam ≥ k, mas ficam fora: CAIXA = só a elegível.
+    assert.equal(v.pulso.respostas, 10);
+    assert.equal(v.pulso.rotuloRespostas, "respostas em escolas elegíveis");
+    assert.deepEqual(v.pulso.cobertura, { n: 10, escolas: 1, residual: false });
+    const somaElegiveis = v.escolas.filter((e) => e.status === "elegivel").reduce((s, e) => s + e.n, 0);
+    assert.equal(v.pulso.respostas - somaElegiveis, 0);
+    assert.deepEqual(v.benchmark.series.find((s) => s.id === "caixa").contagens, [0, 0, 10, 0]);
+    assert.deepEqual(v.dimensoes.caixa, escolaPorChave(v, "B").dimensoes);
+  });
+
+  test("retratos sucessivos: resposta em escola protegida não muda número nenhum da CAIXA (A13)", () => {
+    // Recorte do que o telão mostra e a API entrega como número da CAIXA.
+    const numeros = (v) => {
+      const serie = v.benchmark.series.find((s) => s.id === "caixa");
+      return {
+        respostas: v.pulso.respostas,
+        rotulo: v.pulso.rotuloRespostas,
+        media: v.pulso.media,
+        nivel: v.pulso.nivel,
+        cobertura: v.pulso.cobertura,
+        desvio: v.pulso.desvioPadrao,
+        serie: { n: serie.n, contagens: serie.contagens, percentuais: serie.percentuais },
+        dimensoes: v.dimensoes.caixa,
+        recomendacoes: v.recomendacoes.caixa,
+        roi: JSON.stringify(v.roi),
+      };
+    };
+    const eleg = repetir(6, GOVERNANCA, [3, 2, 3, 2, 3, 2, 3, 2, 3, 2]);
+    // Protegidas já somando ≥ k (4 + 3), e uma escola ainda sem respostas.
+    const base = [...eleg, ...repetir(4, HABITACAO, uniforme(1)), ...repetir(3, VAREJO, uniforme(2))];
+    const chegadas = [
+      submissao(TECNOLOGIA, [4, 1, 3, 2, 4, 1, 3, 2, 4, 1]), // 1ª da escola: sem_respostas → aguardando
+      submissao(TECNOLOGIA, uniforme(4)),
+      submissao(VAREJO, uniforme(3)),
+      submissao(TECNOLOGIA, uniforme(1)),
+    ];
+    let subs = base;
+    let anterior = visaoDe(subs);
+    for (const s of chegadas) {
+      subs = [...subs, s];
+      const atual = visaoDe(subs);
+      // Nenhuma escola cruzou k: a diferença entre os dois retratos não pode
+      // isolar o grupo pequeno — só status e "escolas com respostas" andam.
+      assert.deepEqual(
+        atual.escolas.filter((e) => e.status === "elegivel").map((e) => e.chave),
+        anterior.escolas.filter((e) => e.status === "elegivel").map((e) => e.chave)
+      );
+      assert.deepEqual(numeros(atual), numeros(anterior));
+      anterior = atual;
+    }
+    assert.equal(escolaPorChave(anterior, "D").status, "aguardando");
+    // Quando uma escola cruza k, a CAIXA salta de uma vez por ≥ k.
+    const cruzou = visaoDe([...subs, submissao(HABITACAO, uniforme(2))]);
+    assert.equal(escolaPorChave(cruzou, "A").status, "elegivel");
+    assert.ok(cruzou.pulso.cobertura.n - anterior.pulso.cobertura.n >= cruzou.sessao.k);
+  });
+
+  test("dois grupos pequenos somando < k: nada da CAIXA é exibido", () => {
+    const v = visaoDe([...repetir(2, HABITACAO, uniforme(1)), ...repetir(2, VAREJO, uniforme(4))]);
+    assert.equal(v.pulso.respostas, null);
+    assert.equal(v.pulso.media, null);
+    assert.equal(v.pulso.status, "aguardando_respostas");
+    assert.equal(v.pulso.escolasElegiveis, 0);
+    assert.equal(v.pulso.escolasComRespostas, 2);
+  });
+
+  test("sem respostas: 'Aguardando participantes', sem zeros fictícios", () => {
+    const v = visaoDe([]);
+    assert.equal(v.pulso.respostas, 0);
+    assert.equal(v.pulso.mensagem, "Aguardando participantes");
+    assert.equal(v.pulso.media, null);
+    assert.ok(v.escolas.every((e) => e.status === "sem_respostas" && e.n === null && e.media === null));
+    assert.equal(v.benchmark.agrupado.baixo.caixa, null);
+  });
+
+  test("k nunca abaixo de 5 e respeita k maior; amostra limitada abaixo de 10", () => {
+    const subs = [...repetir(6, GOVERNANCA, uniforme(2)), ...repetir(12, TECNOLOGIA, uniforme(3))];
+    const k3 = visaoDe(repetir(4, GOVERNANCA, uniforme(2)), { privacidade: { k: 3 } });
+    assert.equal(k3.sessao.k, 5);
+    assert.equal(escolaPorChave(k3, "B").status, "aguardando");
+    const k7 = visaoDe(subs, { privacidade: { k: 7 } });
+    assert.equal(k7.sessao.k, 7);
+    assert.equal(escolaPorChave(k7, "B").status, "aguardando");
+    assert.equal(escolaPorChave(k7, "D").status, "elegivel");
+    const k5 = visaoDe(subs);
+    assert.equal(escolaPorChave(k5, "B").amostraLimitada, true);
+    assert.equal(escolaPorChave(k5, "D").amostraLimitada, false);
+  });
+
+  test("em andamento só para admin; meta opcional", () => {
+    const subs = repetir(10, GOVERNANCA, uniforme(2));
+    assert.equal(visaoDe(subs).pulso.emAndamento, null);
+    assert.equal(visaoDe(subs, {}, { papel: "admin" }).pulso.emAndamento, 7);
+    assert.equal(visaoDe(subs).pulso.meta, null);
+    assert.deepEqual(visaoDe(subs, { metaPublico: 40 }).pulso.meta, { valor: 40, progresso: 0.25 });
+  });
+
+  test("ritmo anômalo só para admin (nunca palestrante nem telão)", () => {
+    const subs = repetir(10, GOVERNANCA, uniforme(2));
+    const ritmo = { ultimoMinuto: 40, limite: 30, anomalo: true };
+    assert.deepEqual(visaoDe(subs, {}, { papel: "admin", ritmo }).pulso.ritmo, ritmo);
+    assert.equal(visaoDe(subs, {}, { papel: "admin" }).pulso.ritmo, null, "sem contagem, sem alerta");
+    assert.equal(visaoDe(subs, {}, { papel: "admin", ritmo: { limite: 30 } }).pulso.ritmo, null, "contagem inválida");
+    for (const papel of ["palestrante", "telao", undefined]) {
+      assert.equal(visaoDe(subs, {}, { papel, ritmo }).pulso.ritmo, null, String(papel));
+    }
+  });
+});
+
+// ---------------------------------------------------------------- visão: modos
+
+describe("visão — modo anônimo e nominal", () => {
+  const subs = [
+    ...repetir(10, GOVERNANCA, uniforme(3)),
+    ...repetir(6, HABITACAO, [1, 2, 1, 2, 1, 2, 1, 2, 1, 2]),
+    ...repetir(12, TECNOLOGIA, uniforme(4)),
+    ...repetir(2, VAREJO, uniforme(2)),
+  ];
+
+  test("JSON da visão anônima não contém nenhum nome nem escolaId real", () => {
+    const v = visaoDe(subs);
+    const json = JSON.stringify(v);
+    for (const frag of FRAGMENTOS_REAIS) assert.ok(!json.includes(frag), `vazou: ${frag}`);
+    assert.equal(v.sessao.modo, "anonimo");
+    assert.deepEqual(
+      v.escolas.map((e) => [e.chave, e.rotulo]),
+      [
+        ["A", "Escola A"],
+        ["B", "Escola B"],
+        ["C", "Escola C"],
+        ["D", "Escola D"],
+      ]
+    );
+    // Toda estrutura por escola segue a ordem dos códigos, não a da configuração.
+    assert.deepEqual(Object.keys(v.benchmark.porEscola), ["A", "B", "D"]);
+    assert.deepEqual(Object.keys(v.roi.porEscola), ["A", "B", "D"]);
+    assert.deepEqual(Object.keys(v.recomendacoes.porEscola), ["A", "B", "D"]);
+  });
+
+  test("nominal sem autorização cai para anônimo", () => {
+    const v = visaoDe(subs, { privacidade: { modo: "nominal", nominalPermitido: false } });
+    assert.equal(v.sessao.modo, "anonimo");
+    const json = JSON.stringify(v);
+    for (const frag of FRAGMENTOS_REAIS) assert.ok(!json.includes(frag), `vazou: ${frag}`);
+    const forcado = visaoDe(subs, { privacidade: { modo: "nominal", nominalPermitido: true } }, { modo: "anonimo" });
+    assert.equal(forcado.sessao.modo, "anonimo");
+  });
+
+  test("nominal autorizado: id + nome, ordem alfabética pt-BR; classificação idêntica à anônima", () => {
+    const anon = visaoDe(subs);
+    const nom = visaoDe(subs, { privacidade: { modo: "nominal", nominalPermitido: true } });
+    assert.equal(nom.sessao.modo, "nominal");
+    assert.deepEqual(
+      nom.escolas.map((e) => e.rotulo),
+      [
+        "Escola de Governança Pública",
+        "Escola de Habitação e Infraestrutura",
+        "Escola de Tecnologia Bancária",
+        "Escola Temática de Varejo",
+      ]
+    );
+    assert.equal(nom.escolas[0].chave, GOVERNANCA);
+    const assinatura = (v) =>
+      v.escolas.map((e) => JSON.stringify([e.status, e.n, e.media, e.nivel, e.distribuicao])).sort();
+    assert.deepEqual(assinatura(nom), assinatura(anon));
+    assert.deepEqual(nom.pulso, anon.pulso);
+  });
+
+  test("ordem nominal numérica: Escola 2 antes de Escola 10", () => {
+    const escolas = [10, 2, 1].map((i) => ({ id: `e${i}`, rotulo: `Escola ${i}`, codigo: String.fromCharCode(64 + i % 26 || 26), ordem: i }));
+    const v = montarVisao({
+      sessao: sessaoBase({ escolas, privacidade: { modo: "nominal", nominalPermitido: true } }),
+      agregado: null,
+      agora: AGORA,
+    });
+    assert.deepEqual(v.escolas.map((e) => e.rotulo), ["Escola 1", "Escola 2", "Escola 10"]);
+  });
+
+  test("sessão aberta sem códigos não monta o anônimo; rascunho usa códigos provisórios", () => {
+    const semCodigo = ESCOLAS.map(({ codigo, ...e }) => e);
+    assert.throws(() => montarVisao({ sessao: sessaoBase({ escolas: semCodigo }), agregado: null, agora: AGORA }));
+    const duplicado = ESCOLAS.map((e) => ({ ...e, codigo: "A" }));
+    assert.throws(() => montarVisao({ sessao: sessaoBase({ escolas: duplicado }), agregado: null, agora: AGORA }));
+    const v = montarVisao({ sessao: sessaoBase({ escolas: semCodigo, status: "rascunho" }), agregado: null, agora: AGORA });
+    assert.equal(v.sessao.codigosProvisorios, true);
+    assert.deepEqual(v.escolas.map((e) => e.chave), ["A", "B", "C", "D"]);
+    const json = JSON.stringify(v);
+    for (const frag of FRAGMENTOS_REAIS) assert.ok(!json.includes(frag), `vazou: ${frag}`);
+  });
+
+  test("estrutura do contrato VISAO", () => {
+    const v = visaoDe(subs);
+    assert.deepEqual(Object.keys(v).sort(), [
+      "benchmark",
+      "catalogo",
+      "dimensoes",
+      "escolas",
+      "modeloMaturidade",
+      "niveis",
+      "notas",
+      "pulso",
+      "recomendacoes",
+      "revisao",
+      "roi",
+      "sessao",
+      "versoes",
+    ].concat(["atualizadoEm"]).sort());
+    assert.equal(v.atualizadoEm, "2026-12-10T13:00:00.000Z");
+    assert.equal(v.revisao, 3);
+    assert.equal(v.niveis.length, 4);
+    assert.equal(v.dimensoes.colunas.length, 10);
+    assert.equal(v.catalogo.length, 66);
+    assert.deepEqual(v.benchmark.series.map((s) => s.id), ["br", "eua", "caixa"]);
+    assert.equal(v.benchmark.series[0].rotulo, "Brasil — amostra EduCorp (modelo anterior)");
+    assert.equal(v.benchmark.series[1].rotulo, "Referência EUA* (modelo anterior)");
+    assert.equal(v.benchmark.series[2].rotulo, "CAIXA — percepções de participantes");
+    assert.deepEqual(v.benchmark.agrupado.baixo, { br: 78, eua: 53, caixa: v.benchmark.agrupado.baixo.caixa });
+    assert.deepEqual(v.benchmark.agrupado.alto.br, 22);
+    assert.equal(v.benchmark.agrupado.baixo.caixa + v.benchmark.agrupado.alto.caixa, 100);
+    const notas = v.notas.metodologia.join(" ");
+    assert.match(notas, /percepções/);
+    assert.match(notas, /amostragem representativa/);
+    assert.match(notas, /Referência EUA\*: números fornecidos, fonte não verificada/);
+    assert.match(notas, /EduCorp/);
+    assert.match(notas, /contextual e exploratória/);
+    const b = escolaPorChave(v, "B");
+    assert.equal(b.destaques.frageis.length, 3);
+    assert.equal(b.destaques.fortes.length, 2);
+    assert.ok(b.destaques.fortes.every((c) => !b.destaques.frageis.includes(c)));
+    assert.equal(v.pulso.mediaIgualitaria.escolas, 3);
+    assert.equal(v.versoes.praticas, "prat-v2");
+  });
+});
+
+// ---------------------------------------------------------------- recomendações
+
+describe("recomendações", () => {
+  const alto = (over) => ({ ...Object.fromEntries(Q.CODIGOS.map((c) => [c, 3.6])), ...over });
+
+  test("Q03 1,4 → P20, 30 dias; Q10 2,2 → C08, 60 dias", () => {
+    const r = recomendar({ mediasQ: alto({ Q03: 1.4, Q10: 2.2 }), n: 12, praticasVersao: "prat-v2" });
+    assert.equal(RECOMENDACAO_ATUAL, "rec-v1");
+    assert.equal(r.prioridades.length, 2);
+    const [q03, q10] = r.prioridades;
+    assert.equal(q03.dimensao, "Q03");
+    assert.equal(q03.nivelDimensao, 1);
+    assert.equal(q03.alvo, 2);
+    assert.deepEqual(q03.praticas.map((p) => p.id), ["P20"]);
+    assert.equal(q03.horizonteDias, 30);
+    assert.equal(q03.consolidacao, false);
+    assert.equal(q03.acao, "Proteger bloco recorrente de aprendizagem e aplicar um conteúdo em tarefa real.");
+    assert.equal(q03.indicador, "% de equipes com tempo protegido e exemplos de aplicação");
+    assert.equal(q03.porQueAgora, "Média 1,40 em 12 respostas: a dimensão está no nível 1 e o passo seguinte é o nível 2.");
+    assert.equal(q10.dimensao, "Q10");
+    assert.equal(q10.alvo, 3);
+    assert.deepEqual(q10.praticas.map((p) => p.id), ["C08"]);
+    assert.equal(q10.horizonteDias, 60);
+    assert.equal(q10.indicador, "% de programas prioritários com indicadores definidos");
+    assert.equal(r.salvaguarda, PR.SALVAGUARDA);
+  });
+
+  test("até 3 dimensões < 3,5, menor média primeiro, empate por código", () => {
+    const r = recomendar({
+      mediasQ: alto({ Q07: 2.0, Q02: 2.0, Q05: 2.0, Q01: 2.0, Q09: 1.9 }),
+      n: 8,
+      praticasVersao: "prat-v2",
+    });
+    assert.deepEqual(r.prioridades.map((p) => p.dimensao), ["Q09", "Q01", "Q02"]);
+  });
+
+  test("sem duplicatas, no máximo 2 práticas, nunca acima do próximo nível", () => {
+    const r = recomendar({ mediasQ: alto({ Q08: 1.2, Q09: 1.3, Q06: 2.4 }), n: 20, praticasVersao: "prat-v2" });
+    const ids = r.prioridades.flatMap((p) => p.praticas.map((x) => x.id));
+    assert.equal(new Set(ids).size, ids.length);
+    for (const p of r.prioridades) {
+      assert.ok(p.praticas.length <= 2);
+      for (const x of p.praticas) assert.ok(x.nivelAlvo <= p.alvo, `${x.id} acima do alvo`);
+    }
+    // Q08 alvo 2 → P25, P28; Q09 alvo 2 → C19, C20 (só complementares de IA
+    // na Q09); Q06 alvo 3 → P17, P36 (P antes de C, id crescente; P38 fica de fora)
+    assert.deepEqual(r.prioridades[0].praticas.map((x) => x.id), ["P25", "P28"]);
+    assert.deepEqual(r.prioridades[1].praticas.map((x) => x.id), ["C19", "C20"]);
+    assert.deepEqual(r.prioridades[2].praticas.map((x) => x.id), ["P17", "P36"]);
+
+    // Catálogo com a mesma prática em duas dimensões: a segunda não a repete.
+    const catalogo = [
+      { id: "P90", categoria: "Suporte", texto: "x", dimensao: "Q01", nivelAlvo: 2, origem: "lista38" },
+      { id: "P90", categoria: "Suporte", texto: "x", dimensao: "Q02", nivelAlvo: 2, origem: "lista38" },
+      { id: "P91", categoria: "Suporte", texto: "y", dimensao: "Q02", nivelAlvo: 2, origem: "lista38" },
+    ];
+    const d = recomendar({ mediasQ: alto({ Q01: 1.1, Q02: 1.2 }), n: 9, catalogo });
+    assert.deepEqual(d.prioridades.map((p) => p.praticas.map((x) => x.id)), [["P90"], ["P91"]]);
+  });
+
+  test("N4 em tudo → até 2 dimensões de consolidação com a menor média", () => {
+    const r = recomendar({
+      mediasQ: { Q01: 3.9, Q02: 3.7, Q03: 3.8, Q04: 3.6, Q05: 4, Q06: 3.6, Q07: 3.95, Q08: 3.85, Q09: 3.75, Q10: 3.99 },
+      n: 15,
+      media: 3.8,
+      praticasVersao: "prat-v2",
+    });
+    assert.equal(r.nivel, 4);
+    assert.deepEqual(r.prioridades.map((p) => p.dimensao), ["Q04", "Q06"]);
+    for (const p of r.prioridades) {
+      assert.equal(p.consolidacao, true);
+      assert.equal(p.alvo, 4);
+      assert.equal(p.horizonteDias, 90);
+      assert.ok(p.praticas.length > 0);
+      assert.ok(p.praticas.every((x) => x.nivelAlvo === 4));
+      assert.match(p.porQueAgora, /consolidar e renovar capacidades/);
+    }
+    assert.deepEqual(r.prioridades[0].praticas.map((x) => x.id), ["C07", "C25"]);
+    assert.deepEqual(r.prioridades[1].praticas.map((x) => x.id), ["P06", "C16"]);
+  });
+
+  test("sem prática no nível-alvo: recua um nível (consolidação) ou usa a complementar", () => {
+    const catalogo = [
+      { id: "P50", categoria: "Suporte", texto: "a", dimensao: "Q01", nivelAlvo: 2, origem: "lista38" },
+      { id: "P51", categoria: "Suporte", texto: "b", dimensao: "Q01", nivelAlvo: 4, origem: "lista38" },
+      { id: "C50", categoria: "Complementar", texto: "c", dimensao: "Q02", nivelAlvo: 2, origem: "complementar" },
+      // Única prática de Q03 está ACIMA do próximo nível: não pode ser indicada.
+      { id: "C60", categoria: "Complementar", texto: "d", dimensao: "Q03", nivelAlvo: 4, origem: "complementar" },
+    ];
+    const r = recomendar({ mediasQ: alto({ Q01: 2.1, Q02: 3.2, Q03: 1.2 }), n: 6, catalogo });
+    const [q03, q01, q02] = r.prioridades;
+    assert.equal(q03.alvo, 2);
+    assert.deepEqual(q03.praticas, []);
+    assert.equal(q03.consolidacao, false);
+    assert.equal(q01.alvo, 3);
+    assert.deepEqual(q01.praticas.map((x) => x.id), ["P50"]);
+    assert.equal(q01.consolidacao, true);
+    assert.match(q01.porQueAgora, /consolidam/);
+    assert.equal(q02.alvo, 4);
+    assert.deepEqual(q02.praticas.map((x) => x.id), ["C50"]);
+    assert.equal(q02.consolidacao, true);
+  });
+
+  test("determinístico e com versão; versão desconhecida falha alto", () => {
+    const entrada = { mediasQ: alto({ Q04: 2.4, Q05: 1.7 }), n: 11, praticasVersao: "prat-v2" };
+    assert.deepEqual(recomendar(entrada), recomendar(entrada));
+    assert.deepEqual(recomendar(entrada).versoes, { praticas: "prat-v2", recomendacao: "rec-v1" });
+    assert.throws(() => recomendar({ ...entrada, praticasVersao: "prat-v1" }));
+    assert.throws(() => recomendar({ ...entrada, praticasVersao: "prat-v9" }));
+    assert.equal(recomendar({ ...entrada, n: 1 }).prioridades[0].porQueAgora.includes("1 resposta:"), true);
+  });
+
+  test("visão aplica as recomendações por escola elegível e à CAIXA protegida", () => {
+    const v = visaoDe([
+      ...repetir(10, GOVERNANCA, [3, 3, 1, 3, 3, 3, 3, 3, 3, 2]),
+      ...repetir(4, HABITACAO, uniforme(1)),
+    ]);
+    const recB = v.recomendacoes.porEscola.B;
+    assert.equal(recB.n, 10);
+    assert.equal(recB.prioridades[0].dimensao, "Q03");
+    assert.deepEqual(recB.prioridades[0].praticas.map((p) => p.id), ["P20"]);
+    assert.deepEqual(v.recomendacoes.caixa, recB);
+    assert.ok(!("A" in v.recomendacoes.porEscola));
+  });
+});
+
+// ---------------------------------------------------------------- ROI
+
+describe("ROI", () => {
+  const publicado = {
+    id: "roi-v2",
+    versao: 2,
+    rotulo: "Modelo aprovado",
+    status: "publicado",
+    fonte: "Metodologia oficial",
+    niveis: [1, 2, 3, 4].map((nivel) => ({
+      nivel,
+      rotuloCalculadora: `Faixa ${nivel}`,
+      unidade: "%",
+      min: nivel * 10,
+      max: nivel * 20,
+      central: null,
+      periodo: "12 meses",
+      premissas: "premissas documentadas",
+    })),
+  };
+
+  test("roiNumericoDisponivel só com modelo publicado e completo", () => {
+    assert.equal(ROI.roiNumericoDisponivel(ROI.SEMENTE_ROI), false);
+    assert.equal(ROI.roiNumericoDisponivel(null), false);
+    assert.equal(ROI.roiNumericoDisponivel({ ...publicado, status: "validado" }), false);
+    assert.equal(ROI.roiNumericoDisponivel({ ...publicado, status: "rascunho" }), false);
+    assert.equal(ROI.roiNumericoDisponivel(publicado), true);
+    assert.equal(ROI.roiNumericoDisponivel({ ...publicado, niveis: publicado.niveis.slice(0, 3) }), false);
+    const semUnidade = { ...publicado, niveis: publicado.niveis.map((l) => ({ ...l, unidade: null })) };
+    assert.equal(ROI.roiNumericoDisponivel(semUnidade), false);
+    const semNumero = { ...publicado, niveis: publicado.niveis.map((l) => ({ ...l, min: null, max: null })) };
+    assert.equal(ROI.roiNumericoDisponivel(semNumero), false);
+    const soCentral = { ...publicado, niveis: publicado.niveis.map((l) => ({ ...l, min: null, max: null, central: 5 })) };
+    assert.equal(ROI.roiNumericoDisponivel(soCentral), true);
+    assert.ok(ROI.SEMENTE_ROI.niveis.every((l) => l.min === null && l.max === null && l.central === null));
+  });
+
+  test("sem publicação a visão é só qualitativa; N4 não tem próximo nível", () => {
+    const subs = [...repetir(10, GOVERNANCA, uniforme(4)), ...repetir(8, TECNOLOGIA, uniforme(2))];
+    for (const roiModelo of [ROI.SEMENTE_ROI, { ...publicado, status: "validado" }, null]) {
+      const v = visaoDe(subs, {}, { roiModelo });
+      assert.equal(v.roi.modelo.numerico, false);
+      assert.equal(v.roi.modelo.aviso, "Potencial qualitativo — estimativa financeira não validada");
+      assert.ok(v.roi.estagios.every((e) => e.faixa === null));
+      for (const r of Object.values(v.roi.porEscola)) {
+        assert.equal(r.faixaAtual, null);
+        assert.equal(r.faixaProxima, null);
+      }
+      assert.ok(!JSON.stringify(v.roi).includes("%"));
+    }
+    const v = visaoDe(subs);
+    assert.equal(v.roi.porEscola.B.nivel, 4);
+    assert.equal(v.roi.porEscola.B.proximo, "Consolidar e renovar capacidades");
+    assert.deepEqual(v.roi.porEscola.D.proximo, { nivel: 3, potencial: ROI.MATRIZ[2].potencial });
+    assert.deepEqual(v.roi.estagios.find((e) => e.nivel === 4).escolas, ["B"]);
+    assert.deepEqual(v.roi.estagios.find((e) => e.nivel === 2).escolas, ["D"]);
+  });
+
+  test("modelo publicado completo libera as faixas", () => {
+    const v = visaoDe(repetir(10, GOVERNANCA, uniforme(2)), {}, { roiModelo: publicado });
+    assert.equal(v.roi.modelo.numerico, true);
+    assert.equal(v.roi.estagios[0].faixa.unidade, "%");
+    assert.equal(v.roi.porEscola.B.faixaAtual.min, 20);
+    assert.equal(v.roi.porEscola.B.faixaProxima.min, 30);
+  });
+});
+
+// ---------------------------------------------------------------- CSV
+
+describe("CSV", () => {
+  test("celula: injeção de fórmula, aspas, separador e números", () => {
+    assert.equal(celula("=SUM(A1)"), "'=SUM(A1)");
+    assert.equal(celula("+55 61"), "'+55 61");
+    assert.equal(celula("-2+3"), "'-2+3");
+    assert.equal(celula("@cmd"), "'@cmd");
+    assert.equal(celula("\tx"), "'\tx");
+    assert.equal(celula("\r=1"), "\"'\r=1\"");
+    assert.equal(celula("=1;2"), "\"'=1;2\"");
+    assert.equal(celula('diz "oi"'), '"diz ""oi"""');
+    assert.equal(celula("a;b"), '"a;b"');
+    assert.equal(celula("linha\nnova"), '"linha\nnova"');
+    assert.equal(celula("texto normal"), "texto normal");
+    assert.equal(celula(2.5), "2,5");
+    assert.equal(celula(-1), "-1");
+    assert.equal(celula(null), "");
+    assert.equal(celula(undefined), "");
+    assert.equal(celula(NaN), "");
+    assert.equal(celula(true), "sim");
+  });
+
+  const subs = [
+    ...repetir(10, GOVERNANCA, uniforme(3)),
+    ...repetir(4, HABITACAO, uniforme(1)),
+    ...repetir(7, TECNOLOGIA, [2, 2, 3, 2, 3, 2, 1, 3, 2, 2]),
+  ];
+
+  test("exportação: BOM, ; e CRLF; nome malicioso neutralizado no nominal", () => {
+    const escolas = ESCOLAS.map((e) =>
+      e.id === GOVERNANCA ? { ...e, rotulo: '=HYPERLINK("http://exemplo.invalido","x")' } : e
+    );
+    const sessao = sessaoBase({ escolas, privacidade: { modo: "nominal", nominalPermitido: true }, titulo: "+Sessão" });
+    const v = montarVisao({ sessao, agregado: AG.agregar(subs), benchmarks: { br: SEMENTES[0], eua: SEMENTES[1] }, agora: AGORA });
+    const csv = exportarAgregado(v, sessao);
+    assert.ok(csv.startsWith("﻿"));
+    assert.ok(csv.includes("\r\n"));
+    assert.ok(!/[^\r]\n/.test(csv), "toda quebra deve ser CRLF");
+    assert.ok(csv.includes("'=HYPERLINK"));
+    assert.ok(csv.includes("'+Sessão"));
+    // Nenhuma célula (início de linha, após ; ou após aspas de abertura) começa com fórmula.
+    assert.ok(!/(^|;|\r\n|﻿)"?[=+@-]/.test(csv));
+  });
+
+  test("exportação anônima: só códigos, supressão igual à visão", () => {
+    const v = visaoDe(subs);
+    const csv = exportarAgregado(v, sessaoBase());
+    for (const frag of FRAGMENTOS_REAIS) assert.ok(!csv.includes(frag), `vazou: ${frag}`);
+    const linhaA = csv.split("\r\n").find((l) => l.startsWith("Escola A;"));
+    assert.ok(linhaA.includes("Aguardando respostas suficientes"));
+    // Após status, n/média/nível/distribuição/dimensões ficam vazios.
+    const cols = linhaA.split(";");
+    assert.ok(cols.slice(3).every((c) => c === ""), linhaA);
+    assert.ok(csv.includes("Escola B;B;Elegível;10;3;"));
+    assert.ok(csv.includes("Notas metodológicas"));
+    assert.ok(csv.includes("q-caixa-v2"));
+    assert.equal(nomeArquivoCsv({ slug: "Edição Março!" }, AGORA), "caixa-agregado-edicao-marco-2026-12-10.csv");
+  });
+});
+
+// ---------------------------------------------------------------- histórico
+
+describe("histórico", () => {
+  const sessao1 = sessaoBase({ id: "ses_a", data: "2026-12-10" });
+  const sessao2 = sessaoBase({ id: "ses_b", data: "2027-03-15" });
+  const r1 = resumirSessao({ sessao: sessao1, agregado: AG.agregar([...repetir(10, GOVERNANCA, uniforme(2)), ...repetir(3, VAREJO, uniforme(4))]) });
+  const r2 = resumirSessao({ sessao: sessao2, agregado: AG.agregar([...repetir(20, GOVERNANCA, uniforme(3)), ...repetir(6, VAREJO, uniforme(4))]) });
+
+  test("resumo já protegido", () => {
+    assert.equal(r1.escolas[VAREJO].status, "aguardando");
+    assert.equal(r1.escolas[VAREJO].media, null);
+    assert.equal(r1.escolas[VAREJO].n, null);
+    assert.equal(r1.escolas[GOVERNANCA].n, 10);
+    assert.equal(r1.respostas, 10);
+  });
+
+  test("compatível: variação de média e distribuição com n", () => {
+    const c = compararSessoes([r2, r1], GOVERNANCA);
+    assert.equal(c.compativel, true);
+    assert.deepEqual(c.pontos.map((p) => p.sessaoId), ["ses_a", "ses_b"]);
+    assert.equal(c.variacoes.length, 1);
+    assert.equal(c.variacoes[0].deltaMedia, 1);
+    assert.equal(c.variacoes[0].nDe, 10);
+    assert.equal(c.variacoes[0].nPara, 20);
+    assert.deepEqual(c.variacoes[0].deltaPercentuais, [0, -100, 100, 0]);
+    assert.ok(c.aviso.includes("composição"));
+    const v = compararSessoes([r1, r2], VAREJO);
+    assert.equal(v.variacoes[0].disponivel, false);
+    assert.equal(v.pontos[0].media, null);
+    assert.equal(compararSessoes([r1, r2], null).pontos[1].n, 26);
+  });
+
+  test("versões diferentes: sem variação, só lado a lado", () => {
+    const r3 = { ...r2, versoes: { questionario: "q-caixa-v3", pontuacao: "pont-v1" } };
+    const c = compararSessoes([r1, r3], GOVERNANCA);
+    assert.equal(c.compativel, false);
+    assert.equal(c.motivo, "versoes_diferentes");
+    assert.equal(c.lado.length, 2);
+    assert.equal(c.variacoes, undefined);
+  });
+});
+
+// ---------------------------------------------------------------- instrumento q-caixa-v2
+
+describe("instrumento q-caixa-v2", () => {
+  // [código, título, enunciado, [[id, pontos, texto] × 4]]
+  const ESPERADO = [
+    ["Q01", "Papel estratégico e performance", "Qual é o papel da sua escola na definição das prioridades de desenvolvimento?", [
+      ["h5upd", 1, "Atendemos principalmente a pedidos de treinamento, obrigações e necessidades imediatas."],
+      ["7nsd8", 2, "Planejamos um portfólio de programas a partir de levantamentos de necessidades, com integração limitada às prioridades das áreas de negócio."],
+      ["um5xu", 3, "Construímos as prioridades com as áreas de negócio, ligadas a competências, objetivos e indicadores das operações."],
+      ["061ge", 4, "Atuamos como parceiros de performance: participamos das decisões e do redesenho do trabalho, antecipamos necessidades e ajustamos as prioridades continuamente."],
+    ]],
+    ["Q02", "Competências críticas e velocidade", "Como a sua escola identifica e desenvolve as competências de que o negócio precisa?", [
+      ["hqga6", 1, "Identificamos necessidades principalmente quando surgem problemas, solicitações ou exigências de capacitação."],
+      ["sbqiv", 2, "Mapeamos competências e lacunas periodicamente, com foco nas necessidades atuais e no calendário de programas."],
+      ["omhmo", 3, "Mantemos um mapa de competências críticas conectado aos processos e às áreas de negócio, com evidências de lacunas e de evolução."],
+      ["9plde", 4, "Detectamos cedo competências emergentes e respondemos em semanas, acompanhando o tempo até a proficiência e ajustando prioridades com evidências."],
+    ]],
+    ["Q03", "Aprendizagem no fluxo de trabalho", "Como o aprendizado se conecta ao trabalho real das pessoas atendidas pela sua escola?", [
+      ["ppntb", 1, "A maior parte do aprendizado ocorre em treinamentos separados das atividades do dia a dia."],
+      ["3m4g0", 2, "Incentivamos a aplicação dos conteúdos no trabalho, mas ela depende principalmente da iniciativa de cada pessoa ou gestor."],
+      ["yimyx", 3, "Projetamos experiências com desafios reais, apoio à aplicação e recursos acessíveis durante a execução do trabalho."],
+      ["u9z3u", 4, "Aprender faz parte da rotina: as pessoas encontram orientação no momento da necessidade, experimentam melhorias e retroalimentam processos e conteúdos continuamente."],
+    ]],
+    ["Q04", "Governança e escala do ecossistema", "Como a sua escola organiza, amplia e aprimora as soluções de aprendizagem?", [
+      ["kdzkh", 1, "Criamos ou contratamos soluções para necessidades específicas, com pouca reutilização ou padronização."],
+      ["kktbg", 2, "Ampliamos o acesso com catálogo, plataformas e conteúdos reutilizáveis, geridos de forma centralizada pela escola."],
+      ["72pgw", 3, "Combinamos padrões comuns com adaptação local: replicamos soluções entre públicos e áreas e revisamos sua efetividade com dados."],
+      ["qlr96", 4, "Operamos uma governança federada: escolas, áreas de negócio e especialistas criam e publicam soluções rapidamente, com padrões, papéis e controles comuns."],
+    ]],
+    ["Q05", "Protagonismo e cultura de aprendizagem", "Como é a cultura de aprendizagem entre as pessoas atendidas pela sua escola?", [
+      ["axveh", 1, "Em geral, as pessoas participam quando convocadas ou para cumprir requisitos, e predomina a preocupação em evitar falhas."],
+      ["f7365", 2, "Existem oportunidades de escolha e abertura para novas ideias, mas o engajamento depende de campanhas e da liderança de cada área."],
+      ["aau7u", 3, "As pessoas assumem o próprio desenvolvimento, com tempo e apoio para aplicar o que aprendem e momentos estruturados para refletir sobre resultados e erros."],
+      ["chytz", 4, "As pessoas propõem soluções, experimentam com limites claros e compartilham aprendizados, inclusive erros e riscos, em ambiente de confiança."],
+    ]],
+    ["Q06", "Liderança comprometida", "Como as lideranças participam da agenda de aprendizagem da sua escola?", [
+      ["ieq3m", 1, "A participação ocorre principalmente na aprovação de treinamentos ou liberação de pessoas quando necessário."],
+      ["mjfpv", 2, "Algumas lideranças apoiam programas e acompanham a participação, mas a responsabilidade permanece concentrada em T&D."],
+      ["mzadt", 3, "As lideranças ajudam a definir prioridades, participam do desenvolvimento, dão feedback e acompanham a aplicação no trabalho."],
+      ["fey47", 4, "A liderança incorpora aprendizagem às decisões de negócio, protege espaço para desenvolvimento e experimentação responsável e responde pela evolução das capacidades das equipes."],
+    ]],
+    ["Q07", "Carreira, reconhecimento e mobilidade", "Como a aprendizagem se conecta à carreira e ao reconhecimento das pessoas atendidas pela sua escola?", [
+      ["suc24", 1, "Treinamentos e decisões de carreira funcionam, em geral, de forma independente."],
+      ["s99yw", 2, "Existem planos de desenvolvimento e trilhas relacionados à carreira, mas a conexão com oportunidades e reconhecimento é irregular."],
+      ["pvkrz", 3, "Competências desenvolvidas orientam planos de carreira, oportunidades internas, feedback e reconhecimento, com critérios claros."],
+      ["9g6vi", 4, "Desenvolvimento, mobilidade e reconhecimento são coordenados pelas capacidades de hoje e do futuro, incluindo funções novas ou transformadas pela IA, com evidências de aplicação."],
+    ]],
+    ["Q08", "Conhecimento e aprendizagem integrados", "Como o conhecimento da organização se conecta às soluções de aprendizagem da sua escola?", [
+      ["jwp7c", 1, "O conhecimento fica concentrado em pessoas, cursos ou equipes específicas, com compartilhamento informal."],
+      ["nyng4", 2, "Temos repositórios e canais de compartilhamento, mas funcionam separados dos cursos e são atualizados por esforços pontuais."],
+      ["qjo1h", 3, "Gestão do conhecimento e educação trabalham juntas: especialistas cocriam e atualizam conteúdos, e comunidades trocam soluções entre equipes e áreas."],
+      ["hylhc", 4, "Trabalho, conhecimento e aprendizagem convergem: o que se aprende nas operações, com clientes e entre escolas é capturado e chega a quem precisa no momento do uso."],
+    ]],
+    ["Q09", "IA aplicada à aprendizagem", "Como a inteligência artificial é usada no desenvolvimento das pessoas atendidas pela sua escola?", [
+      ["x23il", 1, "O uso é inexistente ou individual e informal, sem orientação da escola."],
+      ["60egc", 2, "Há iniciativas pontuais, como apoio à produção de conteúdos, e orientações iniciais de uso responsável."],
+      ["ycgby", 3, "A IA apoia de forma planejada a criação, a curadoria e a personalização das soluções, com diretrizes de segurança, privacidade e revisão humana."],
+      ["ubkmu", 4, "A IA faz parte da experiência de aprendizagem no trabalho: orienta no momento da necessidade, adapta trilhas e gera dados para decisões, com governança e supervisão humana."],
+    ]],
+    ["Q10", "Mensuração de impacto", "Como a sua escola acompanha os resultados das iniciativas de aprendizagem?", [
+      ["fzu5t", 1, "Acompanhamos principalmente oferta, presença, horas de treinamento, conclusão ou satisfação."],
+      ["sifbh", 2, "Além da participação, avaliamos aprendizagem e evolução de competências em algumas iniciativas."],
+      ["ontqz", 3, "Medimos aplicação no trabalho e indicadores de negócio definidos com as áreas, com linha de base quando possível."],
+      ["svh2n", 4, "Usamos evidências de aplicação, resultados e custos para decidir investimentos, estimar contribuição e ROI quando viável, ajustar programas e testar continuamente novas hipóteses de valor."],
+    ]],
+  ];
+
+  test("40 ids únicos, 10 perguntas, 4 opções cada, pontos {1,2,3,4} por pergunta", () => {
+    assert.equal(V2.id, "q-caixa-v2");
+    assert.equal(V2.perguntas.length, 10);
+    const ids = V2.perguntas.flatMap((p) => p.opcoes.map((o) => o.id));
+    assert.equal(ids.length, 40);
+    assert.equal(new Set(ids).size, 40);
+    for (const p of V2.perguntas) {
+      assert.equal(p.opcoes.length, 4, p.codigo);
+      assert.deepEqual(new Set(p.opcoes.map((o) => o.pontos)), new Set([1, 2, 3, 4]), p.codigo);
+    }
+  });
+
+  test("títulos, enunciados, textos e ids idênticos à especificação", () => {
+    assert.deepEqual(
+      V2.perguntas.map((p) => [p.codigo, p.titulo, p.enunciado, p.opcoes.map((o) => [o.id, o.pontos, o.texto])]),
+      ESPERADO
+    );
+  });
+
+  test("ids das opções reescritas da v1 não existem mais", () => {
+    const antigos = [
+      "polcb", "5w0bf", "4b9uo", "no87p", "xnzee", "zpagw", "2y6uk", "b0pvk", "k6ntb", "jon3c", "krhs1", "xv27d",
+      "m47fu", "r7dzy", "vzzu5", "7pnlp", "8wyfh", "m4551", "mm026", "mr4zy", "ye89o", "186m7", "3shgw", "4z3dq", "4pphu",
+    ];
+    const ids = new Set(V2.perguntas.flatMap((p) => p.opcoes.map((o) => o.id)));
+    for (const id of antigos) assert.ok(!ids.has(id), id);
+    assert.deepEqual(pontuar("q-caixa-v1", selecoes(uniforme(2))), { ok: false, erro: "versao_desconhecida" });
+  });
+
+  test("JSON público do questionário: sem nível, pontos, pontuação nem certificado", () => {
+    const json = JSON.stringify(Q.paraPublico(Q.QUESTIONARIO_ATUAL));
+    assert.doesNotMatch(json, /n[íi]vel/i);
+    assert.doesNotMatch(json, /"pontos"|pontua[çc]/i);
+    assert.doesNotMatch(json, /certific/i);
+    assert.doesNotMatch(json, /benchmark/i);
+  });
+});
+
+// ---------------------------------------------------------------- modelo 2026 e práticas prat-v2
+
+describe("modelo de maturidade 2026", () => {
+  test("níveis com nome, original, foco e característica", () => {
+    assert.deepEqual(
+      NIVEIS.map((n) => [n.nivel, n.nome, n.original, n.foco]),
+      [
+        [1, "Treinamento Estático", "Static Training", "Entregar treinamentos"],
+        [2, "Aprendizagem em Escala", "Scaled Learning", "Democratizar o acesso"],
+        [3, "Desenvolvimento Integrado", "Integrated Development", "Desenvolver capacidades"],
+        [4, "Capacitação Dinâmica", "Dynamic Enablement", "Potencializar a performance"],
+      ]
+    );
+    assert.equal(
+      NIVEIS[3].caracteristica,
+      "Convergência entre conhecimento, trabalho e aprendizagem, potencializada por IA e recursos adaptáveis às necessidades do momento."
+    );
+    assert.equal(NV.nomeDoNivel(2), "Aprendizagem em Escala");
+    assert.equal(NV.nomeDoNivel(5), null);
+    assert.equal(NV.FONTE_MODELO, "Adaptado do Corporate Learning Maturity Model — The Josh Bersin Company, 2026");
+    assert.deepEqual(Object.values(NV.NOMENCLATURA_ANTERIOR), NOMES_ANTIGOS);
+    assert.ok(NIVEIS.every((n) => !NOMES_ANTIGOS.includes(n.nome)));
+  });
+
+  test("evidências do nível 4 sempre com contexto, ressalva e fonte; paradigma", () => {
+    const e = NV.EVIDENCIAS_NIVEL4;
+    assert.equal(e.titulo, "Resultados das organizações no nível 4");
+    assert.deepEqual(e.itens.map((x) => x.mult), ["10×", "6×", "16×"]);
+    assert.equal(e.itens[1].texto, "mais chances de atingir ou superar metas financeiras");
+    assert.equal(e.contexto, "Só 5% das organizações pesquisadas chegaram à Capacitação Dinâmica.");
+    assert.equal(e.ressalva, "São associações identificadas na pesquisa, e não garantias de retorno financeiro nem relação causal.");
+    assert.match(e.fonte, /^The Josh Bersin Company, The Definitive Guide to Corporate Learning \(2026\)/);
+    assert.ok(Object.isFrozen(e.itens[0]));
+    assert.match(NV.PARADIGMA, /^A maturidade da educação corporativa deixa de ser definida/);
+    assert.match(NV.PARADIGMA, /no momento em que precisam\.$/);
+  });
+});
+
+describe("práticas prat-v2", () => {
+  const lista = PR.PRATICAS["prat-v2"];
+  const porId = (id) => lista.find((p) => p.id === id);
+
+  test("Q09 só tem as práticas de IA C19–C24", () => {
+    assert.deepEqual(lista.filter((p) => p.dimensao === "Q09").map((p) => p.id), ["C19", "C20", "C21", "C22", "C23", "C24"]);
+  });
+
+  test("práticas da antiga Q09 remapeadas para Q05 e Q06, com o nível-alvo de antes", () => {
+    const esperado = { P02: ["Q05", 2], P05: ["Q05", 3], P32: ["Q05", 3], P33: ["Q05", 2], P34: ["Q05", 3], P37: ["Q05", 2], C12: ["Q05", 4], P01: ["Q06", 2], P38: ["Q06", 3] };
+    for (const [id, [dimensao, alvo]] of Object.entries(esperado)) {
+      assert.equal(porId(id).dimensao, dimensao, id);
+      assert.equal(porId(id).nivelAlvo, alvo, id);
+    }
+  });
+
+  test("C19–C28: texto, dimensão, nível-alvo e origem", () => {
+    const esperado = [
+      ["C19", "Q09", 2, "Publicar diretrizes de uso responsável de IA na aprendizagem, alinhadas às políticas de segurança e dados."],
+      ["C20", "Q09", 2, "Capacitar a equipe da escola para criar e revisar conteúdos com apoio de IA."],
+      ["C21", "Q09", 3, "Pilotar IA na produção ou atualização de uma solução, com revisão humana e métricas de tempo e qualidade."],
+      ["C22", "Q09", 3, "Testar personalização de trilhas ou recomendações com IA em um público definido."],
+      ["C23", "Q09", 4, "Oferecer assistente de IA com base de conhecimento curada no fluxo de trabalho, com supervisão humana."],
+      ["C24", "Q09", 4, "Usar dados de uso e desempenho para ajustar as soluções continuamente."],
+      ["C25", "Q04", 4, "Instituir governança federada: padrões, papéis e controles comuns para que áreas e especialistas publiquem soluções."],
+      ["C26", "Q08", 3, "Integrar gestão do conhecimento e educação: especialistas cocriam e atualizam conteúdos em base curada."],
+      ["C27", "Q02", 3, "Medir o tempo até a proficiência nas competências críticas."],
+      ["C28", "Q07", 4, "Mapear funções novas ou transformadas pela IA e abrir trilhas de desenvolvimento para elas."],
+    ];
+    assert.deepEqual(
+      lista.filter((p) => p.origem === "complementar-2026").map((p) => [p.id, p.dimensao, p.nivelAlvo, p.texto]),
+      esperado
+    );
+    for (const [id] of esperado) assert.equal(porId(id).categoria, "Complementar", id);
+  });
+
+  test("salvaguardas: COM_SALVAGUARDA (somente leitura) e SALVAGUARDA_IA", () => {
+    const ids = ["P02", "P06", "P09", "P38", "C19", "C20", "C21", "C22", "C23", "C24"];
+    assert.ok(PR.COM_SALVAGUARDA instanceof Set);
+    assert.deepEqual([...PR.COM_SALVAGUARDA].sort(), ids.slice().sort());
+    assert.deepEqual(lista.filter((p) => p.salvaguarda).map((p) => p.id), ids);
+    assert.throws(() => PR.COM_SALVAGUARDA.add("P01"), TypeError);
+    assert.throws(() => PR.COM_SALVAGUARDA.delete("P02"), TypeError);
+    assert.throws(() => PR.COM_SALVAGUARDA.clear(), TypeError);
+    assert.equal(PR.COM_SALVAGUARDA.size, 10);
+    assert.equal(
+      PR.SALVAGUARDA_IA,
+      "Não insira dados de clientes, dados pessoais ou informações sigilosas em ferramentas de IA não homologadas pela CAIXA."
+    );
+  });
+
+  test("ações e indicadores revisados; exemplos por alvo inalterados", () => {
+    const esperado = {
+      Q02: ["Mapear competências críticas e medir o tempo até a proficiência.", "tempo até a proficiência nas competências críticas"],
+      Q04: ["Definir padrões comuns e reutilizar soluções entre escolas e áreas.", "taxa de reutilização e tempo para publicar ou escalar solução"],
+      Q05: ["Tornar oportunidades visíveis e criar rotina de reflexão sem retaliação.", "adesão voluntária e melhorias propostas pelas equipes"],
+      Q08: ["Conectar especialistas e base de conhecimento às soluções da escola.", "conteúdos atualizados por especialistas e soluções reutilizadas"],
+      Q09: ["Publicar diretrizes e pilotar IA em uma solução, com revisão humana.", "% de soluções produzidas ou atualizadas com IA e revisão humana; tempo de produção"],
+    };
+    for (const [q, [acao, indicador]] of Object.entries(esperado)) {
+      assert.deepEqual(PR.ACOES[q], { acao, indicador }, q);
+    }
+    assert.deepEqual(Object.keys(PR.ACOES_POR_ALVO), ["Q03:2", "Q10:3"]);
+  });
+});
+
+// ---------------------------------------------------------------- recomendações com prat-v2
+
+describe("recomendações — prat-v2", () => {
+  const alto = (over) => ({ ...Object.fromEntries(Q.CODIGOS.map((c) => [c, 3.6])), ...over });
+
+  test("Q09 traz SALVAGUARDA_IA além da geral; as demais dimensões só a geral", () => {
+    const entrada = { mediasQ: alto({ Q09: 1.2, Q05: 2.6, Q04: 3.0 }), n: 14, praticasVersao: "prat-v2" };
+    const r = recomendar(entrada);
+    assert.deepEqual(r.prioridades.map((p) => p.dimensao), ["Q09", "Q05", "Q04"]);
+    const [q09, q05, q04] = r.prioridades;
+    assert.deepEqual(q09.salvaguardas, [PR.SALVAGUARDA, PR.SALVAGUARDA_IA]);
+    assert.deepEqual(q05.salvaguardas, [PR.SALVAGUARDA]);
+    assert.deepEqual(q04.salvaguardas, [PR.SALVAGUARDA]);
+    assert.equal(r.salvaguarda, PR.SALVAGUARDA);
+    assert.deepEqual(q09.praticas.map((p) => p.id), ["C19", "C20"]);
+    assert.equal(q09.acao, PR.ACOES.Q09.acao);
+    assert.equal(q09.indicador, PR.ACOES.Q09.indicador);
+    // Q05 alvo 4: práticas remapeadas da antiga Q09 entram aqui.
+    assert.deepEqual(q05.praticas.map((p) => p.id), ["P09", "P14"]);
+    assert.deepEqual(recomendar(entrada), r);
+  });
+
+  test("Q09 nos níveis-alvo 3 e 4 indica as práticas de IA correspondentes", () => {
+    assert.deepEqual(
+      recomendar({ mediasQ: alto({ Q09: 2.0 }), n: 9 }).prioridades[0].praticas.map((p) => p.id),
+      ["C21", "C22"]
+    );
+    assert.deepEqual(
+      recomendar({ mediasQ: alto({ Q09: 3.0 }), n: 9 }).prioridades[0].praticas.map((p) => p.id),
+      ["C23", "C24"]
+    );
+  });
+
+  test("Q05 alvo 2 e alvo 3 combinam práticas originais e remapeadas", () => {
+    assert.deepEqual(
+      recomendar({ mediasQ: alto({ Q05: 1.2 }), n: 9 }).prioridades[0].praticas.map((p) => p.id),
+      ["P02", "P23"]
+    );
+    assert.deepEqual(
+      recomendar({ mediasQ: alto({ Q05: 2.0 }), n: 9 }).prioridades[0].praticas.map((p) => p.id),
+      ["P04", "P05"]
+    );
+  });
+});
+
+// ---------------------------------------------------------------- ROI: calculadora
+
+describe("ROI — calculadora (roi-calculadora-v1)", () => {
+  const C = ROI.SEMENTE_CALCULADORA;
+  const publicada = { ...C, status: "publicado", responsavel: "uid-teste", aprovadoEm: "2026-12-08T12:00:00Z" };
+
+  test("semente: faixas, ROI% coerente com a razão, rótulo de origem e referências", () => {
+    assert.deepEqual(ROI.SEMENTES_ROI.map((m) => m.id), ["roi-v1", "roi-calculadora-v1"]);
+    assert.equal(ROI.SEMENTES_ROI[0], ROI.SEMENTE_ROI);
+    assert.equal(C.status, "validado");
+    assert.equal(C.responsavel, null);
+    assert.equal(C.aprovadoEm, null);
+    assert.equal(C.unidade, "R$ por R$ 1 investido (benefício ÷ custo)");
+    assert.deepEqual(
+      C.niveis.map((l) => [l.nivel, l.rotuloCalculadora, l.min, l.max, l.roiPctMin, l.roiPctMax]),
+      [
+        [1, "Transacional & Essencial", 0.8, 1.2, -20, 20],
+        [2, "Estabelecida & Florescendo", 1.2, 2.0, 20, 100],
+        [3, "Compreensiva & Escalando", 2.0, 4.0, 100, 300],
+        [4, "Ágil & Indispensável", 4.0, 8.0, 300, 700],
+      ]
+    );
+    for (const l of C.niveis) {
+      assert.equal(l.unidade, C.unidade);
+      assert.equal(l.central, null);
+      assert.equal(typeof l.premissas, "string");
+      assert.ok(Math.abs((l.min - 1) * 100 - l.roiPctMin) < 1e-9, `nível ${l.nivel} mín.`);
+      assert.ok(Math.abs((l.max - 1) * 100 - l.roiPctMax) < 1e-9, `nível ${l.nivel} máx.`);
+    }
+    assert.equal(C.premissas.length, 3);
+    assert.equal(C.referencias.length, 8);
+    for (const r of C.referencias) assert.deepEqual(Object.keys(r), ["programa", "contexto", "retorno", "fonte"]);
+    assert.ok(Object.isFrozen(C.niveis[0]));
+  });
+
+  test("MATRIZ: faixa com a nomenclatura anterior; potencial do nível 4 revisado", () => {
+    assert.deepEqual(ROI.MATRIZ.map((m) => m.faixa), NOMES_ANTIGOS);
+    assert.equal(ROI.MATRIZ[3].potencial, "Capacidade adaptativa, inovação e performance");
+    assert.ok(ROI.MATRIZ.every((m) => !/a confirmar/.test(m.faixa)));
+  });
+
+  test("roiNumericoDisponivel: validado → false; publicado → true; nível incompleto → false", () => {
+    assert.equal(ROI.roiNumericoDisponivel(C), false);
+    assert.equal(ROI.roiNumericoDisponivel(publicada), true);
+    const semMin = { ...publicada, niveis: publicada.niveis.map((l) => (l.nivel === 3 ? { ...l, min: null } : l)) };
+    assert.equal(ROI.roiNumericoDisponivel(semMin), false);
+    const semMax = { ...publicada, niveis: publicada.niveis.map((l) => (l.nivel === 1 ? { ...l, max: undefined } : l)) };
+    assert.equal(ROI.roiNumericoDisponivel(semMax), false);
+    const semNivel4 = { ...publicada, niveis: publicada.niveis.filter((l) => l.nivel !== 4) };
+    assert.equal(ROI.roiNumericoDisponivel(semNivel4), false);
+  });
+
+  const subs = [
+    ...repetir(10, GOVERNANCA, uniforme(2)), // B: N2
+    ...repetir(8, TECNOLOGIA, uniforme(4)), // D: N4
+    ...repetir(4, HABITACAO, uniforme(3)), // A: aguardando
+  ];
+
+  test("visão com o modelo publicado: faixas, unidade, origem, premissas e referências", () => {
+    const v = visaoDe(subs, {}, { roiModelo: publicada });
+    const m = v.roi.modelo;
+    assert.equal(m.id, "roi-calculadora-v1");
+    assert.equal(m.numerico, true);
+    assert.equal(m.unidade, C.unidade);
+    assert.equal(m.modeloOrigem, C.modeloOrigem);
+    assert.deepEqual(m.premissas, C.premissas.slice());
+    assert.deepEqual(m.referencias, C.referencias.map((r) => ({ ...r })));
+    assert.deepEqual(
+      v.roi.estagios.map((e) => [e.nivel, e.faixa.min, e.faixa.max, e.faixa.roiPctMin, e.faixa.roiPctMax, e.faixa.rotuloCalculadora]),
+      C.niveis.map((l) => [l.nivel, l.min, l.max, l.roiPctMin, l.roiPctMax, l.rotuloCalculadora])
+    );
+    assert.deepEqual(
+      v.roi.estagios.map((e) => [e.nome, e.original, e.foco]),
+      NIVEIS.map((n) => [n.nome, n.original, n.foco])
+    );
+    assert.equal(v.roi.porEscola.B.faixaAtual.min, 1.2);
+    assert.equal(v.roi.porEscola.B.faixaProxima.max, 4.0);
+    assert.equal(v.roi.porEscola.D.faixaAtual.roiPctMax, 700);
+    assert.equal(v.roi.porEscola.D.faixaProxima, null);
+    // CAIXA = 10×N2 + 8×N4 → média 2,89 → N3
+    assert.deepEqual(Object.keys(v.roi.caixa), ["nivel", "valorAtual", "proximo", "faixaAtual", "faixaProxima"]);
+    assert.equal(v.roi.caixa.nivel, v.pulso.nivel);
+    assert.equal(v.roi.caixa.nivel, 3);
+    assert.equal(v.roi.caixa.faixaAtual.min, 2.0);
+    assert.equal(v.roi.caixa.faixaProxima.min, 4.0);
+    assert.deepEqual(v.roi.caixa.proximo, { nivel: 4, potencial: ROI.MATRIZ[3].potencial });
+  });
+
+  test("escola suprimida não ganha faixa nem aparece na escada", () => {
+    const v = visaoDe(subs, {}, { roiModelo: publicada });
+    assert.equal(escolaPorChave(v, "A").status, "aguardando");
+    assert.ok(!("A" in v.roi.porEscola));
+    assert.ok(v.roi.estagios.every((e) => !e.escolas.includes("A")));
+    assert.deepEqual(Object.keys(v.roi.porEscola), ["B", "D"]);
+  });
+
+  test("com modelo publicado, um grupo < k continua sem alterar NADA na visão", () => {
+    const eleg = repetir(10, GOVERNANCA, [3, 2, 3, 2, 3, 2, 3, 2, 3, 2]);
+    const extra = { roiModelo: publicada };
+    const a = visaoDe([...eleg, ...repetir(4, HABITACAO, uniforme(1))], {}, extra);
+    const b = visaoDe([...eleg, ...repetir(4, HABITACAO, uniforme(4))], {}, extra);
+    const c = visaoDe([...eleg, ...repetir(1, HABITACAO, uniforme(2))], {}, extra);
+    assert.deepEqual(a, b);
+    assert.deepEqual(a, c);
+  });
+
+  test("roi.caixa é null quando a CAIXA está suprimida", () => {
+    for (const roiModelo of [publicada, ROI.SEMENTE_ROI]) {
+      const v = visaoDe([...repetir(2, HABITACAO, uniforme(1)), ...repetir(2, VAREJO, uniforme(4))], {}, { roiModelo });
+      assert.equal(v.pulso.media, null);
+      assert.equal(v.roi.caixa, null);
+      assert.deepEqual(v.roi.porEscola, {});
+      assert.equal(visaoDe([], {}, { roiModelo }).roi.caixa, null);
+    }
+  });
+
+  test("sem publicação: detalhes numéricos nulos e roi.caixa só qualitativo", () => {
+    for (const roiModelo of [C, ROI.SEMENTE_ROI, null]) {
+      const v = visaoDe(subs, {}, { roiModelo });
+      const m = v.roi.modelo;
+      assert.equal(m.numerico, false);
+      for (const campo of ["unidade", "modeloOrigem", "premissas", "referencias"]) assert.equal(m[campo], null, campo);
+      assert.equal(v.roi.caixa.nivel, 3);
+      assert.equal(v.roi.caixa.faixaAtual, null);
+      assert.equal(v.roi.caixa.faixaProxima, null);
+      assert.ok(v.roi.estagios.every((e) => e.faixa === null));
+      assert.ok(!/R\$|0,8|1\.2/.test(JSON.stringify(v.roi)));
+    }
+  });
+
+  test("modelo cadastrado no admin (unidade só por nível) também expõe a unidade", () => {
+    const admin = {
+      id: "roi-v3-abcd",
+      versao: 3,
+      rotulo: "Outro modelo",
+      status: "publicado",
+      fonte: "Fonte",
+      niveis: [1, 2, 3, 4].map((nivel) => ({ nivel, unidade: "x", min: nivel, max: nivel + 1, premissas: "texto" })),
+    };
+    const v = visaoDe(subs, {}, { roiModelo: admin });
+    assert.equal(v.roi.modelo.unidade, "x");
+    assert.deepEqual(v.roi.modelo.premissas, []);
+    assert.deepEqual(v.roi.modelo.referencias, []);
+    assert.equal(v.roi.modelo.modeloOrigem, null);
+    assert.equal(v.roi.estagios[0].faixa.roiPctMin, null);
+  });
+});
+
+// ---------------------------------------------------------------- VISAO: campos do modelo 2026
+
+describe("visão — modelo 2026 e benchmarks do modelo anterior", () => {
+  const subs = [...repetir(10, GOVERNANCA, uniforme(3)), ...repetir(6, TECNOLOGIA, uniforme(2))];
+
+  test("níveis 2026 com original e foco; nenhum nome antigo em VISAO.niveis", () => {
+    const v = visaoDe(subs);
+    assert.deepEqual(
+      v.niveis,
+      NIVEIS.map((n) => ({ nivel: n.nivel, nome: n.nome, original: n.original, foco: n.foco, caracteristica: n.caracteristica }))
+    );
+    const json = JSON.stringify(v.niveis);
+    for (const nome of NOMES_ANTIGOS) assert.ok(!json.includes(nome), nome);
+    assert.ok(!JSON.stringify(v.roi.estagios).includes("&"));
+  });
+
+  test("modeloMaturidade constante, sem depender de dados", () => {
+    const v = visaoDe(subs);
+    const esperado = { fonte: NV.FONTE_MODELO, evidenciasNivel4: NV.EVIDENCIAS_NIVEL4, paradigma: NV.PARADIGMA };
+    assert.deepEqual(v.modeloMaturidade, esperado);
+    assert.deepEqual(visaoDe([]).modeloMaturidade, esperado);
+    // Cópia: quem recebe a visão não mexe no conteúdo compartilhado.
+    assert.ok(!Object.isFrozen(v.modeloMaturidade.evidenciasNivel4));
+  });
+
+  test("séries com modeloOrigem; notaModelo também nas notas", () => {
+    const v = visaoDe(subs);
+    assert.deepEqual(
+      v.benchmark.series.map((s) => [s.id, s.modeloOrigem]),
+      [
+        ["br", "Nomenclatura anterior (2025)"],
+        ["eua", "Nomenclatura anterior (Josh Bersin Company, 2025)"],
+        ["caixa", null],
+      ]
+    );
+    assert.equal(v.benchmark.notaModelo, NOTA_MODELO);
+    assert.ok(v.benchmark.notas.includes(NOTA_MODELO));
+  });
+
+  test("documento-semente antigo ganha rótulo e origem do código; percentuais do documento", () => {
+    const antigoEua = { id: "eua-bersin-v1", grupo: "eua", versao: 1, rotulo: "Referência EUA*", percentuais: [15, 38, 35, 12] };
+    const antigoBr = { id: "br-educorp-v1", grupo: "br", versao: 1, rotulo: "Brasil — amostra Alura + FIAP / Alun Business", percentuais: [46, 32, 14, 8] };
+    const v = visaoDe(subs, {}, { benchmarks: { br: antigoBr, eua: antigoEua } });
+    const [br, eua] = v.benchmark.series;
+    assert.equal(br.rotulo, "Brasil — amostra EduCorp (modelo anterior)");
+    assert.equal(eua.rotulo, "Referência EUA* (modelo anterior)");
+    assert.equal(eua.modeloOrigem, "Nomenclatura anterior (Josh Bersin Company, 2025)");
+    assert.deepEqual(eua.percentuais, [15, 38, 35, 12]);
+  });
+
+  test("benchmark cadastrado no admin: usa rótulo e origem próprios; EUA mantém o asterisco", () => {
+    const novo = { id: "eua-x-v2", grupo: "eua", versao: 2, rotulo: "Referência EUA* verificada", modeloOrigem: "Modelo 2026", percentuais: [10, 40, 40, 10] };
+    const semAsterisco = { ...novo, id: "eua-x-v3", rotulo: "EUA", modeloOrigem: null };
+    const v1 = visaoDe(subs, {}, { benchmarks: { br: SEMENTES[0], eua: novo } });
+    assert.equal(v1.benchmark.series[1].rotulo, "Referência EUA* verificada");
+    assert.equal(v1.benchmark.series[1].modeloOrigem, "Modelo 2026");
+    const v2 = visaoDe(subs, {}, { benchmarks: { br: SEMENTES[0], eua: semAsterisco } });
+    assert.equal(v2.benchmark.series[1].rotulo, "Referência EUA* (modelo anterior)");
+    assert.equal(v2.benchmark.series[1].modeloOrigem, "Nomenclatura anterior (Josh Bersin Company, 2025)");
+  });
+
+  test("A23: catálogo com salvaguarda (texto ou null); SALVAGUARDA_IA só em C19–C24, a mesma dos cartões da Q09", () => {
+    const v = visaoDe(subs);
+    assert.equal(v.catalogo.length, 66);
+    for (const p of v.catalogo) {
+      assert.deepEqual(Object.keys(p).sort(), ["categoria", "dimensao", "id", "nivelAlvo", "origem", "salvaguarda", "texto"], p.id);
+      assert.ok(p.salvaguarda === null || typeof p.salvaguarda === "string", p.id);
+    }
+    const comAviso = v.catalogo.filter((p) => p.salvaguarda !== null);
+    assert.deepEqual(comAviso.map((p) => p.id), ["C19", "C20", "C21", "C22", "C23", "C24"]);
+    for (const p of comAviso) assert.equal(p.salvaguarda, PR.SALVAGUARDA_IA, p.id);
+    const porId = Object.fromEntries(v.catalogo.map((p) => [p.id, p]));
+    // Estão em COM_SALVAGUARDA, mas a salvaguarda de contexto regulado já
+    // está no próprio texto: sem aviso repetido.
+    for (const id of ["P02", "P06", "P09", "P38"]) {
+      assert.ok(PR.COM_SALVAGUARDA.has(id), id);
+      assert.equal(porId[id].salvaguarda, null, id);
+    }
+    // A salvaguarda geral não se repete item a item (vai em recomendacoes.*.salvaguarda).
+    assert.ok(!v.catalogo.some((p) => p.salvaguarda === PR.SALVAGUARDA));
+    // Mesmo texto do cartão de prioridade: a Q09 recomendada traz, entre as
+    // salvaguardas, a de cada prática que o catálogo marca.
+    const mediasQ = Object.fromEntries(Q.CODIGOS.map((c) => [c, c === "Q09" ? 1.2 : 3.6]));
+    const q09 = recomendar({ mediasQ, n: 14, praticasVersao: "prat-v2" }).prioridades.find((p) => p.dimensao === "Q09");
+    assert.ok(q09 && q09.praticas.length > 0);
+    for (const pr of q09.praticas) {
+      assert.ok(porId[pr.id].salvaguarda, pr.id);
+      assert.ok(q09.salvaguardas.includes(porId[pr.id].salvaguarda), pr.id);
+    }
+  });
+});
+
+// ---------------------------------------------------------------- CSV com o modelo 2026
+
+describe("CSV — modelo 2026", () => {
+  const subs = [
+    ...repetir(10, GOVERNANCA, [3, 3, 3, 3, 3, 3, 3, 3, 1, 3]),
+    ...repetir(7, TECNOLOGIA, uniforme(2)),
+  ];
+
+  test("nomes de nível 2026, versões v2 e nota de modelo dos benchmarks", () => {
+    const v = visaoDe(subs);
+    const csv = exportarAgregado(v, sessaoBase());
+    assert.ok(csv.includes("Questionário;q-caixa-v2"));
+    assert.ok(csv.includes("Práticas;prat-v2"));
+    assert.ok(csv.includes(NOTA_MODELO));
+    assert.ok(csv.includes(NV.FONTE_MODELO));
+    assert.ok(csv.includes("3 — Desenvolvimento Integrado"));
+    assert.ok(csv.includes("2 — Aprendizagem em Escala"));
+    assert.ok(csv.includes("Brasil — amostra EduCorp (modelo anterior)"));
+    assert.ok(csv.includes("Nomenclatura anterior (2025)"));
+    // Verificação dos benchmarks com rótulo legível, não o código interno.
+    assert.ok(csv.includes(";Não verificado;"), "coluna Verificação legível");
+    assert.ok(!csv.includes("nao_verificado"));
+    for (const nome of NOMES_ANTIGOS) assert.ok(!csv.includes(nome), nome);
+    // Q09 recomendada → salvaguarda de IA na exportação.
+    assert.ok(csv.includes(`Salvaguarda (IA);${PR.SALVAGUARDA_IA}`));
+  });
+
+  test("com a calculadora publicada, nomes antigos só como origem da faixa", () => {
+    const publicada = { ...ROI.SEMENTE_CALCULADORA, status: "publicado" };
+    const v = visaoDe(subs, {}, { roiModelo: publicada });
+    const linhas = exportarAgregado(v, sessaoBase()).split("\r\n");
+    const comNomeAntigo = linhas.filter((l) => NOMES_ANTIGOS.some((n) => l.includes(n)));
+    assert.equal(comNomeAntigo.length, 4);
+    comNomeAntigo.forEach((l, i) => {
+      const cols = l.split(";");
+      assert.equal(cols[0], `${i + 1} — ${NIVEIS[i].nome}`);
+      assert.equal(cols[1], NOMES_ANTIGOS[i]);
+    });
+    assert.ok(linhas.includes("Unidade;R$ por R$ 1 investido (benefício ÷ custo)"));
+    assert.ok(linhas.some((l) => l.startsWith("Premissa;")));
+    assert.ok(linhas.some((l) => l.startsWith("Apoio educacional;Cigna (EUA), 2012–2014;2,29;")));
+  });
+
+  test("sessão sem versões congeladas cita as versões que a visão usou", () => {
+    const sessao = sessaoBase({ status: "rascunho", versoes: {} });
+    const v = montarVisao({ sessao, agregado: null, agora: AGORA });
+    const csv = exportarAgregado(v, sessao);
+    assert.ok(csv.includes(`Questionário;${Q.QUESTIONARIO_ATUAL}`));
+    assert.ok(csv.includes(`Práticas;${PR.PRATICAS_ATUAL}`));
+  });
+});
+
+// A29 (servidor): a média exibida com duas casas nunca contradiz o nível —
+// mesma regra de G.media (telão) e fmtMedia (admin). O cartão de "Próximos
+// passos" mostra lado a lado o número do telão e o texto daqui.
+describe("A29: média de exibição no servidor (texto e CSV)", () => {
+  test("arredonda normal e só na beira do corte mostra corte − 0,01", () => {
+    assert.equal(mediaExibicao(524 / 210), 2.49);
+    assert.equal(mediaExibicao(3499 / 1000), 3.49);
+    assert.equal(mediaExibicao(502 / 201), 2.49);
+    assert.equal(mediaExibicao(2.3), 2.3);
+    assert.equal(mediaExibicao(2.5), 2.5);
+    assert.equal(mediaExibicao(2.81), 2.81);
+    assert.equal(mediaExibicao(null), null);
+    for (let n = 1; n <= 300; n++) {
+      for (let soma = n; soma <= 4 * n; soma++) {
+        const m = soma / n;
+        assert.equal(nivelDaMedia(mediaExibicao(m)), nivelDaMedia(m), `${soma}/${n}`);
+        assert.ok(Math.abs(mediaExibicao(m) - m) <= 0.0100001, `${soma}/${n}`);
+      }
+    }
+  });
+
+  test("'por que agora' não diz 'Média 2,50' para dimensão no nível 2", () => {
+    const mediasQ = Object.fromEntries(V2.perguntas.map((p) => [p.codigo, 3.2]));
+    mediasQ.Q04 = 502 / 201;
+    const r = recomendar({ mediasQ, n: 201 });
+    const q04 = r.prioridades.find((p) => p.dimensao === "Q04");
+    assert.ok(q04, "Q04 prioritária");
+    assert.equal(q04.nivelDimensao, 2);
+    assert.match(q04.porQueAgora, /^Média 2,49 em 201 respostas: a dimensão está no nível 2/);
+  });
+});

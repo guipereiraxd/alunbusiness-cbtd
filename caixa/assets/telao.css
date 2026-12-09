@@ -1,0 +1,579 @@
+/* CAIXA · Telão (/caixa/apresentacao/) — layout 16:9 para projeção.
+
+   Cores e fonte vêm dos tokens de caixa.css (DESIGN §9.1). Aqui cada token é
+   espelhado num nome local --tl-* com um valor de reserva: se caixa.css não
+   carregar (ou ainda não tiver o token), o telão continua legível em vez de
+   ficar sem cor. Os valores de reserva são PROVISÓRIOS e não são códigos da
+   marca — os oficiais saem do manual da nova marca e entram só em caixa.css.
+
+   Paleta dos gráficos validada com o validador da skill dataviz
+   (scripts/validate_palette.js), sobre a superfície branca dos gráficos:
+   - séries br → eua → caixa → escola, pares adjacentes (colunas agrupadas):
+     reserva #008a17, #1b8fd6, #e8710a, #7a4fd0 → banda de luminosidade,
+     croma, separação para daltonismo (pior ΔE 23,9) e piso de visão normal
+     (pior ΔE 25,8) aprovados; contraste ≥ 3:1 com a superfície.
+   - rampa de níveis (ordinal, um matiz): reserva #84b9f3, #338ced, #1b64be,
+     #0e3d7e → monotônica, ΔL ≥ 0,06, ponta clara 2,06:1, matiz único.
+   Valores REAIS de caixa.css (revalidados com o mesmo script):
+   - séries #2E7D4F, #3D6FD1, #D2680A + escola #7a4fd0: tudo aprovado
+     (pior ΔE daltonismo 20,9; visão normal 22,0; contraste ≥ 3:1 sobre
+     #FFFFFF e sobre #F7F9FB);
+   - rampa #C7D3E1, #8FA4BC, #557090, #1F3550: monotônica, ΔL ok, matiz
+     único, mas a ponta clara REPROVA o piso (1,52:1 < 2:1). Mitigação aqui:
+     todo preenchimento com contraste < 2:1 ganha aro fino (.tl-aro) e leva
+     rótulo de texto (valor da célula, "N1"), e há tabela alternativa.
+     Sugestão registrada para caixa.css: #A3B3C6, #7A90AA, #506A89, #1F3550
+     (passa: ponta clara 2,14:1).
+
+   Escala: a fonte-base acompanha o MENOR lado relativo da tela 16:9
+   (1,25vw = 2,222vh). Em 1280×720 dá 16px; em 1920×1080, 24px — o telão
+   inteiro cresce junto e a composição não muda.
+
+   Piso de leitura (PRD §15, A26): nenhum texto informativo abaixo de
+   .75rem (12px em 1280×720, 18px em 1920×1080). Nos blocos que o telão
+   encolhe para caber (--tl-k), os textos pequenos usam max(.75rem, …em):
+   o auto-ajuste reduz títulos e corpo, nunca rótulos, fontes e ressalvas
+   abaixo do piso. Só controles do palestrante e metadados (versões, marca
+   provisória) ficam fora da regra. */
+
+:root{
+  --tl-fundo:        var(--cx-fundo, #f5f7fa);
+  --tl-fundo-2:      var(--cx-fundo-2, #e9eef5);
+  --tl-superficie:   var(--cx-superficie, #ffffff); /* superfície dos gráficos (a mesma usada na validação) */
+  --tl-tinta:        var(--cx-tinta, #0b1f33);
+  --tl-tx:           var(--cx-tx, #1f2d3d);
+  --tl-tx2:          var(--cx-tx-2, #4a5a6b);
+  --tl-linha:        var(--cx-linha, #d5dde6);
+  --tl-linha-2:      var(--cx-linha-2, #aab6c3);
+  --tl-azul:         var(--cx-azul, #005ca9);
+  --tl-azul-escuro:  var(--cx-azul-escuro, #003f7a);
+  --tl-azul-claro:   var(--cx-azul-claro, #e6f0fa);
+  --tl-laranja:      var(--cx-laranja, #f39200);
+  --tl-laranja-txt:  var(--cx-laranja-txt, #a85400);
+  --tl-cta-fundo:    var(--cx-cta-fundo, #005ca9);
+  --tl-cta-tx:       var(--cx-cta-tx, #ffffff);
+  --tl-ok:           var(--cx-ok, #1a7f37);
+  --tl-erro:         var(--cx-erro, #b42318);
+  --tl-erro-fundo:   var(--cx-erro-fundo, #fdecea);
+  --tl-aviso:        var(--cx-aviso, #8a5a00);
+  --tl-fonte:        var(--cx-fonte, Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  --tl-fonte-disp:   var(--cx-fonte-disp, var(--tl-fonte));
+  --tl-raio:         var(--cx-raio, 8px);
+  --tl-foco:         var(--cx-foco, #0b3466);
+
+  /* níveis 1–4: rampa sequencial de um matiz (ordinal) */
+  --tl-nivel-1: var(--cx-rampa-1, #84b9f3);
+  --tl-nivel-2: var(--cx-rampa-2, #338ced);
+  --tl-nivel-3: var(--cx-rampa-3, #1b64be);
+  --tl-nivel-4: var(--cx-rampa-4, #0e3d7e);
+
+  /* séries do benchmark: identidade, ordem fixa br → eua → caixa → escola */
+  --tl-serie-br:     var(--cx-serie-br, #008a17);
+  --tl-serie-eua:    var(--cx-serie-eua, #1b8fd6);
+  --tl-serie-caixa:  var(--cx-serie-caixa, #e8710a);
+  /* 4ª série, só do telão: a escola escolhida para comparar no benchmark.
+     Não existe em caixa.css (o contrato tem três séries); validada junto. */
+  --tl-serie-escola: #7a4fd0;
+  /* média por escola: uma série só, uma cor só (a estrutural) */
+  --tl-serie-media:  var(--tl-azul);
+
+  /* mobília do gráfico: grade um tom acima da superfície, eixo um pouco mais firme */
+  --tl-grade: var(--tl-linha);
+  --tl-eixo:  var(--tl-linha-2);
+
+  color-scheme: light;
+}
+
+html{font-size:clamp(13px, min(1.25vw, 2.222vh), 30px)}
+html,body{margin:0;padding:0}
+body.tl{
+  background:var(--tl-fundo);color:var(--tl-tx);font-family:var(--tl-fonte);
+  font-size:1rem;line-height:1.35;height:100vh;overflow:hidden;
+  display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;
+}
+/* tela pequena (notebook com o admin ao lado, celular): rola a página inteira
+   em vez de esmagar o gráfico */
+@media (max-width:899px), (max-height:519px){
+  body.tl{height:auto;min-height:100vh;overflow:auto}
+}
+.tl [hidden]{display:none !important}
+.tl-vh{position:absolute !important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.tl :focus-visible{outline:3px solid var(--tl-foco);outline-offset:2px}
+
+/* ── botões ─────────────────────────────────────────────────── */
+.tl-bt,.tl-bt-sec,.tl-bt-txt{
+  font:inherit;font-size:.82rem;font-weight:700;line-height:1.1;cursor:pointer;
+  min-height:2.15rem;padding:.4rem .8rem;border-radius:calc(var(--tl-raio) * .75);
+  display:inline-flex;align-items:center;gap:.4rem;white-space:nowrap;
+}
+.tl-bt{background:var(--tl-cta-fundo);color:var(--tl-cta-tx);border:1px solid var(--tl-cta-fundo)}
+.tl-bt:hover{filter:brightness(1.08)}
+.tl-bt-sec{background:var(--tl-superficie);color:var(--tl-tinta);border:1px solid var(--tl-linha-2)}
+.tl-bt-sec:hover{border-color:var(--tl-tinta)}
+.tl-bt-sec[aria-pressed="true"]{background:var(--tl-tinta);color:#fff;border-color:var(--tl-tinta)}
+.tl-bt-txt{background:none;border:0;color:var(--tl-azul-escuro);text-decoration:underline;padding:.2rem .3rem;min-height:0}
+.tl-bt:disabled,.tl-bt-sec:disabled{opacity:.5;cursor:not-allowed}
+
+/* ── cabeçalho (wireframe do PRD §10) ───────────────────────── */
+.tl-cab{background:var(--tl-superficie);border-bottom:1px solid var(--tl-linha);padding:.35rem 1.25rem .4rem;flex:0 0 auto}
+.tl-cab-l1{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.tl-marcas{display:flex;align-items:center;gap:.6rem;flex:0 0 auto}
+/* placeholder explícito: os arquivos da nova marca CAIXA ainda não chegaram e
+   o PRD proíbe recriar o logo — então é só texto, dentro de moldura tracejada */
+.tl-logo-caixa{display:inline-flex;align-items:baseline;gap:.3rem;border:1.5px dashed var(--tl-linha-2);color:var(--tl-tinta);
+  font-family:var(--cx-fonte-sistema, system-ui, sans-serif);font-size:.85rem;font-weight:700;letter-spacing:.06em;line-height:1;
+  padding:.25rem .5rem;border-radius:4px;white-space:nowrap}
+.tl-logo-caixa small{font-size:.56rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--tl-tx2)}
+.tl-x{color:var(--tl-tx2);font-weight:700}
+.tl-logo-alun{display:block;height:.95rem;width:auto}
+.tl-sobre{margin:0;font-size:.75rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--tl-tx2);text-align:right;
+  flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl-cab-l2{display:flex;align-items:center;gap:.5rem .75rem;margin-top:.3rem;flex-wrap:wrap}
+/* título da sessão: no máximo duas linhas (o completo fica no title e na
+   aba do navegador) — o telão não pode perder altura de gráfico para ele */
+.tl-titulo{margin:0;flex:1 1 20rem;min-width:0;font-family:var(--tl-fonte-disp);font-size:1.2rem;font-weight:800;
+  letter-spacing:-.015em;line-height:1.15;color:var(--tl-tinta);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-wrap:balance}
+.tl-info{font-size:.75rem;font-weight:600;color:var(--tl-tx2);white-space:nowrap;margin-left:.3rem}
+.tl-selo-demo{font-size:.75rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:.2rem .5rem;border-radius:4px;white-space:nowrap;
+  background:var(--tl-fundo-2);color:var(--tl-tinta);border:1px solid var(--tl-linha-2)}
+.tl-ctl-cab{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+
+/* indicador de conexão: texto sempre presente, o ponto só reforça */
+.tl-vivo{display:inline-flex;align-items:center;gap:.4rem;font-size:.8rem;font-weight:700;color:var(--tl-tinta);white-space:nowrap}
+.tl-vivo::before{content:"";width:.6rem;height:.6rem;border-radius:50%;background:var(--tl-tx2);flex:0 0 auto}
+.tl-vivo[data-estado="ao-vivo"]::before{background:var(--tl-ok);box-shadow:0 0 0 0 rgba(26,127,55,.5);animation:tl-pulso 2.4s ease-out infinite}
+.tl-vivo[data-estado="congelado"]::before{background:var(--tl-azul);border-radius:2px}
+.tl-vivo[data-estado="interrompida"]{color:var(--tl-erro)}
+.tl-vivo[data-estado="interrompida"]::before{background:var(--tl-erro)}
+@keyframes tl-pulso{0%{box-shadow:0 0 0 0 rgba(26,127,55,.45)}70%{box-shadow:0 0 0 .45rem rgba(26,127,55,0)}100%{box-shadow:0 0 0 0 rgba(26,127,55,0)}}
+.tl-hora{font-size:.75rem;color:var(--tl-tx2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tl-modo-fixo{font-size:.78rem;font-weight:700;color:var(--tl-tinta);padding:.3rem .6rem;border:1px solid var(--tl-linha);border-radius:999px;white-space:nowrap}
+
+/* ── vistas que não são o telão (login, mensagens, sessões) ─── */
+.tl-vista{flex:1 1 auto;min-height:0;overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:3rem 1.25rem}
+.tl-cartao{background:var(--tl-superficie);border:1px solid var(--tl-linha);border-radius:var(--tl-raio);padding:1.5rem 1.6rem;width:min(30rem,100%)}
+.tl-cartao h2{margin:.2rem 0 .5rem;font-family:var(--tl-fonte-disp);font-size:1.4rem;font-weight:800;color:var(--tl-tinta);letter-spacing:-.01em}
+.tl-cartao p{margin:.4rem 0;font-size:.95rem;color:var(--tl-tx)}
+.tl-rot{display:block;font-size:.75rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--tl-tx2)}
+.tl-campo{margin-top:.9rem}
+.tl-campo label{display:block;font-size:.85rem;font-weight:700;color:var(--tl-tinta);margin-bottom:.3rem}
+.tl-campo input{box-sizing:border-box;width:100%;font:inherit;font-size:1rem;padding:.6rem .7rem;border:1px solid var(--tl-linha-2);
+  border-radius:calc(var(--tl-raio) * .6);background:#fff;color:var(--tl-tinta)}
+.tl-erro-txt{margin-top:.7rem;color:var(--tl-erro);font-size:.88rem}
+.tl-erro-txt:empty{display:none}
+.tl-acoes{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1.1rem}
+.tl-uid{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.85rem;background:var(--tl-fundo-2);padding:.15rem .4rem;border-radius:4px;word-break:break-all}
+.tl-carregando::after{content:"";display:inline-block;width:.9rem;height:.9rem;margin-left:.5rem;vertical-align:-.1rem;border:2px solid var(--tl-linha-2);border-top-color:var(--tl-tinta);border-radius:50%;animation:tl-gira .9s linear infinite}
+@keyframes tl-gira{to{transform:rotate(360deg)}}
+.tl-lista-sessoes{list-style:none;margin:1rem 0 0;padding:0;display:grid;gap:.5rem}
+.tl-lista-sessoes button{width:100%;text-align:left;font:inherit;cursor:pointer;background:var(--tl-superficie);border:1px solid var(--tl-linha-2);
+  border-radius:calc(var(--tl-raio) * .75);padding:.7rem .9rem;color:var(--tl-tinta)}
+.tl-lista-sessoes button:hover{border-color:var(--tl-tinta)}
+.tl-lista-sessoes b{display:block;font-size:1rem}
+.tl-lista-sessoes span{font-size:.8rem;color:var(--tl-tx2)}
+
+/* ── telão ──────────────────────────────────────────────────── */
+#v-telao{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.tl-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--tl-linha);border-bottom:1px solid var(--tl-linha);flex:0 0 auto}
+.tl-kpi{background:var(--tl-superficie);padding:.4rem 1.25rem .45rem;min-width:0}
+.tl-kpi-rot{display:block;font-size:.78rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tl-tx2)}
+.tl-kpi-linha{display:flex;align-items:baseline;gap:.6rem;min-width:0}
+/* valor grande em algarismos proporcionais: tabular deixa "121" frouxo */
+.tl-kpi-val{font-family:var(--tl-fonte-disp);font-size:2rem;font-weight:800;letter-spacing:-.03em;line-height:1.05;color:var(--tl-tinta)}
+.tl-kpi-sub{font-size:.78rem;color:var(--tl-tx2);line-height:1.2;min-width:0}
+
+.tl-abas{display:flex;gap:.15rem;padding:0 1.25rem;background:var(--tl-superficie);border-bottom:1px solid var(--tl-linha);flex:0 0 auto;overflow-x:auto}
+.tl-aba{font:inherit;font-size:.9rem;font-weight:700;color:var(--tl-tx2);background:none;border:0;border-bottom:3px solid transparent;
+  padding:.5rem .75rem .45rem;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:.4rem}
+.tl-aba:hover{color:var(--tl-tinta)}
+.tl-aba[aria-selected="true"]{color:var(--tl-tinta);border-bottom-color:var(--tl-laranja)}
+.tl-aba-k{display:inline-grid;place-items:center;min-width:1.25rem;height:1.25rem;font-size:.7rem;font-weight:800;border-radius:4px;
+  background:var(--tl-fundo-2);color:var(--tl-tinta)}
+.tl-aba[aria-selected="true"] .tl-aba-k{background:var(--tl-tinta);color:#fff}
+
+.tl-paineis{flex:1 1 auto;min-height:0;position:relative;padding:.6rem 1.25rem .45rem}
+.tl-painel{height:100%;min-height:0;display:flex;flex-direction:column;gap:.45rem}
+@media (max-width:899px), (max-height:519px){ .tl-painel{height:auto;min-height:30rem} }
+
+/* linha de controles: uma só, acima do que ela afeta */
+/* altura mínima fixa: a área do gráfico é medida antes de os botões de
+   página entrarem, e a linha não pode crescer depois disso */
+.tl-ctl{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .9rem;flex:0 0 auto;font-size:.82rem;color:var(--tl-tx);min-height:2.15rem}
+.tl-ctl label{font-weight:700;color:var(--tl-tinta)}
+.tl-ctl select{font:inherit;font-size:.82rem;padding:.3rem .5rem;border:1px solid var(--tl-linha-2);border-radius:6px;background:#fff;color:var(--tl-tinta);max-width:22rem}
+.tl-ctl .tl-esp{flex:1 1 auto}
+/* comparar escolas: dois seletores na mesma linha das vistas (o nome inteiro
+   está no título de cada cartão) */
+.tl-ctl #e-a,.tl-ctl #e-b{max-width:8rem}
+.tl-pag{display:inline-flex;align-items:center;gap:.4rem;font-variant-numeric:tabular-nums}
+.tl-pag span{font-weight:700;color:var(--tl-tinta);min-width:6.5rem;text-align:center}
+.tl-seg{display:inline-flex;border:1px solid var(--tl-linha-2);border-radius:6px;overflow:hidden}
+.tl-seg button{font:inherit;font-size:.82rem;font-weight:700;padding:.32rem .7rem;border:0;background:#fff;color:var(--tl-tinta);cursor:pointer}
+.tl-seg button + button{border-left:1px solid var(--tl-linha-2)}
+.tl-seg button[aria-pressed="true"]{background:var(--tl-tinta);color:#fff}
+
+.tl-fig{margin:0;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;background:var(--tl-superficie);
+  border:1px solid var(--tl-linha);border-radius:var(--tl-raio);padding:.55rem .8rem .45rem}
+.tl-grafico{flex:1 1 auto;min-height:0;position:relative;overflow:hidden}
+.tl-grafico.tl-modo-tabela{overflow:auto}
+.tl-resumo{flex:0 0 auto;margin:.35rem 0 0;font-size:.8rem;color:var(--tl-tx);line-height:1.3}
+.tl-notas{flex:0 0 auto;margin:0;font-size:.75rem;color:var(--tl-tx2);line-height:1.3}
+
+/* legenda: sempre presente com 2+ séries; amostra retangular espelha a marca */
+.tl-legenda{list-style:none;margin:0 0 .25rem;padding:0;display:flex;flex-wrap:wrap;gap:.2rem 1.1rem;font-size:.8rem;color:var(--tl-tx)}
+.tl-legenda li{display:inline-flex;align-items:center;gap:.35rem}
+.tl-sw{display:inline-block;width:.8rem;height:.8rem;border-radius:3px;flex:0 0 auto}
+.tl-sw-linha{height:3px;width:1rem}
+.tl-leg-rot{font-weight:700;color:var(--tl-tinta)}
+.tl-leg-extra{color:var(--tl-tx2)}
+
+/* ── SVG ────────────────────────────────────────────────────── */
+.tl-svg{overflow:visible;font-family:var(--tl-fonte)}
+.tl-svg text{font-family:var(--tl-fonte)}
+.tl-grade{stroke:var(--tl-grade);stroke-width:1;shape-rendering:crispEdges}
+.tl-eixo{stroke:var(--tl-eixo);stroke-width:1;shape-rendering:crispEdges}
+.tl-tinta{fill:var(--tl-tinta)}
+.tl-tx2{fill:var(--tl-tx2)}
+.tl-num{font-variant-numeric:tabular-nums}
+.tl-colchete{fill:none;stroke:var(--tl-eixo);stroke-width:1.5}
+.tl-ponteiro{stroke:var(--tl-tinta);stroke-width:2}
+.tl-ponteiro-p{fill:var(--tl-tinta);stroke:var(--tl-superficie);stroke-width:2}
+.tl-hm-vazio{fill:none;stroke:var(--tl-linha);stroke-width:1}
+.tl-marca{transition:opacity .15s}
+.tl-marca.tl-ativo{opacity:.78}
+.tl-svg [tabindex]{outline:none}
+.tl-svg [tabindex]:focus-visible{stroke:var(--tl-foco);stroke-width:2.5}
+/* aro fino em preenchimento claro demais contra a superfície (< 2:1),
+   calculado em graficos.js — ver comentário do topo sobre a rampa */
+.tl-svg .tl-aro{stroke:var(--tl-linha-2);stroke-width:1}
+.tl-sw.tl-aro{box-shadow:inset 0 0 0 1px var(--tl-linha-2)}
+/* o contorno de foco é herdado em SVG: no grupo focado ele fica no retângulo
+   de clique, e o texto (nome da escola) só ganha sublinhado */
+.tl-svg g[tabindex]:focus-visible text{text-decoration:underline;stroke:none}
+.tl-svg g[tabindex]:focus-visible > rect{stroke:var(--tl-foco);stroke-width:2.5}
+.tl-clicavel{cursor:pointer}
+.tl-clicavel:hover text{text-decoration:underline}
+
+/* dica: valor forte primeiro, chave de série em traço curto */
+.tl-tip{position:fixed;z-index:60;pointer-events:none;background:var(--tl-tinta);color:#fff;border-radius:6px;
+  padding:.45rem .6rem;font-size:.8rem;line-height:1.3;max-width:24rem;box-shadow:0 6px 18px rgba(11,31,51,.25)}
+.tl-tip-l{display:flex;align-items:center;gap:.4rem}
+.tl-tip-l + .tl-tip-l{margin-top:.15rem}
+.tl-tip-k{display:inline-block;width:.9rem;height:3px;border-radius:2px;flex:0 0 auto}
+.tl-tip strong{font-weight:800;color:#fff}
+.tl-tip span{opacity:.88}
+
+/* tabela alternativa */
+.tl-tabela{border-collapse:collapse;width:100%;font-size:.8rem;color:var(--tl-tx)}
+.tl-tabela caption{text-align:left;font-weight:700;color:var(--tl-tinta);padding:0 0 .3rem;font-size:.82rem}
+.tl-tabela th,.tl-tabela td{padding:.22rem .5rem;line-height:1.25;border-bottom:1px solid var(--tl-linha);text-align:left;vertical-align:top}
+.tl-tabela thead th{font-size:max(.75rem,.86em);font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--tl-tx2);border-bottom-color:var(--tl-linha-2)}
+.tl-tabela tbody th{font-weight:700;color:var(--tl-tinta)}
+.tl-tabela .tl-num-c{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* cabeçalhos de série são longos ("… (modelo anterior) (n não informado)"): quebram */
+.tl-tabela thead th.tl-num-c,.tl-tabela .tl-linha-texto td{white-space:normal}
+
+/* nome original do nível (modelo de origem, em inglês): menor e em
+   itálico, depois do nome em português; herda a cor onde o fundo é colorido */
+.tl-orig{font-style:italic;font-weight:500;font-size:max(.75rem,.82em);color:var(--tl-tx2);margin-left:.4em;white-space:nowrap}
+.tl-nw{white-space:nowrap}
+
+/* ── A · Pulso ──────────────────────────────────────────────── */
+.tl-pulso{flex:1 1 auto;min-height:0;display:grid;grid-template-rows:auto 1fr;gap:.6rem}
+.tl-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.6rem}
+.tl-tile{background:var(--tl-superficie);border:1px solid var(--tl-linha);border-radius:var(--tl-raio);padding:.55rem .85rem;min-width:0}
+.tl-tile-rot{display:block;font-size:.78rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tl-tx2)}
+.tl-tile-val{display:block;font-family:var(--tl-fonte-disp);font-size:2.3rem;font-weight:800;letter-spacing:-.03em;line-height:1.05;color:var(--tl-tinta)}
+.tl-tile-val.tl-heroi{font-size:3.4rem}
+.tl-tile-val small{font-size:.45em;font-weight:700;color:var(--tl-tx2);letter-spacing:0;margin-left:.25rem}
+.tl-tile-sub{display:block;font-size:.76rem;color:var(--tl-tx2);line-height:1.25;margin-top:.1rem}
+.tl-tile-adm{background:var(--tl-fundo-2);border-style:dashed}
+/* medidor da meta: trilho em tom claro do mesmo azul, preenchimento no azul */
+.tl-medidor{height:.55rem;border-radius:999px;background:var(--tl-azul-claro);margin-top:.35rem;overflow:hidden}
+.tl-medidor i{display:block;height:100%;border-radius:999px;background:var(--tl-azul)}
+
+/* ── B · Benchmark ──────────────────────────────────────────── */
+.tl-bench{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(0,2.15fr) minmax(15rem,1fr);grid-template-rows:minmax(0,1fr);gap:.7rem}
+.tl-lado{min-height:0;display:flex;flex-direction:column;gap:.5em;overflow:hidden;font-size:calc(1rem * var(--tl-k, 1))}
+.tl-agrup{background:var(--tl-superficie);border:1px solid var(--tl-linha);border-radius:var(--tl-raio);padding:.55em .75em}
+.tl-agrup h3{margin:0 0 .25em;font-size:max(.75rem,.82em);font-weight:800;color:var(--tl-tinta)}
+.tl-agrup section + section{margin-top:.45em;padding-top:.45em;border-top:1px solid var(--tl-linha)}
+.tl-ag-l{display:grid;grid-template-columns:.7em minmax(0,1fr) 4.2em 2.9em;align-items:center;gap:.4em;font-size:max(.75rem,.78em);min-height:1.2em}
+.tl-ag-l .tl-sw{width:.75em;height:.75em}
+.tl-ag-l .tl-ag-n{color:var(--tl-tinta);font-weight:600;overflow-wrap:anywhere;line-height:1.15}
+.tl-ag-tr{height:.45em;border-radius:999px;background:var(--tl-fundo-2);overflow:hidden}
+.tl-ag-tr i{display:block;height:100%;border-radius:999px}
+.tl-ag-v{text-align:right;font-weight:800;color:var(--tl-tinta);font-variant-numeric:tabular-nums}
+.tl-ag-v.tl-ag-vazio{font-weight:600;color:var(--tl-tx2);font-style:italic;font-size:max(.75rem,.9em)}
+.tl-ag-dif{margin:.25em 0 0;font-size:max(.75rem,.74em);color:var(--tl-tx)}
+.tl-notas-b{background:var(--tl-fundo-2);border-radius:var(--tl-raio);padding:.5em .7em;font-size:max(.75rem,.74em);line-height:1.25;color:var(--tl-tx)}
+.tl-notas-b h3{margin:0 0 .2em;font-size:1em;font-weight:800;color:var(--tl-tinta)}
+.tl-notas-b ul{margin:0;padding-left:1.1em}
+.tl-notas-b li + li{margin-top:.2em}
+/* nota de modelo dos benchmarks: visível sem hover, antes das demais */
+.tl-nota-modelo{margin:0 0 .35em;font-weight:700;color:var(--tl-tinta);border-left:3px solid var(--tl-laranja);padding-left:.5em}
+
+/* ── C · Escolas ────────────────────────────────────────────── */
+/* coluna do nível com largura para "Desenvolvimento Integrado" em uma linha */
+.tl-esc{--tl-esc-cols:minmax(9rem,1.2fr) minmax(0,2.3fr) 11.5rem 3.2rem minmax(0,2.1fr);flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+/* no modo nominal os nomes são longos: a coluna do nome ganha espaço */
+.tl-esc.tl-nominal{--tl-esc-cols:minmax(11rem,1.75fr) minmax(0,2fr) 11.5rem 3.2rem minmax(0,1.9fr)}
+.tl-esc-nome.tl-cortado > span:first-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tl-esc-cab,.tl-esc-l{display:grid;grid-template-columns:var(--tl-esc-cols);gap:0 .9rem;align-items:center}
+.tl-esc-cab{font-size:.78rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tl-tx2);
+  border-bottom:1px solid var(--tl-linha-2);padding-bottom:.15rem;min-height:1.6rem}
+.tl-esc-cab .tl-esc-eixo{height:1.3rem}
+.tl-esc-l{border-bottom:1px solid var(--tl-linha)}
+.tl-esc-nome{font-size:.9rem;font-weight:700;color:var(--tl-tinta);line-height:1.15;overflow-wrap:anywhere;padding:.15rem 0}
+.tl-selo{display:inline-block;margin:.1rem 0 0 .3rem;font-size:.75rem;font-weight:800;letter-spacing:.03em;text-transform:uppercase;line-height:1.2;
+  color:var(--tl-tinta);border:1px solid var(--tl-tx2);border-radius:3px;padding:0 .25rem;white-space:nowrap}
+.tl-esc-barra,.tl-esc-dist{height:100%;min-width:0}
+.tl-esc-nivel{font-size:.78rem;line-height:1.15;color:var(--tl-tx2)}
+.tl-esc-nivel b{display:block;font-size:.88rem;color:var(--tl-tinta)}
+.tl-esc-n{text-align:right;font-weight:700;color:var(--tl-tinta);font-variant-numeric:tabular-nums;font-size:.9rem}
+.tl-esc-status{grid-column:2 / -1;font-size:.85rem;font-style:italic;color:var(--tl-tx2)}
+
+/* ── D · Dimensões ──────────────────────────────────────────── */
+.tl-hm-leg{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem 1rem;font-size:.76rem;color:var(--tl-tx);margin-bottom:.3rem}
+.tl-hm-leg span{display:inline-flex;align-items:center;gap:.3rem}
+.tl-hm-leg b{color:var(--tl-tinta)}
+
+/* ── E · Potencial de valor ─────────────────────────────────── */
+.tl-ajusta{font-size:calc(1rem * var(--tl-k, 1));flex:1 1 auto;min-height:0;overflow:auto}
+.tl-aviso-roi{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .8rem;background:var(--tl-azul-claro);
+  border-left:4px solid var(--tl-azul);border-radius:4px;padding:.35rem .7rem;font-size:.8rem;color:var(--tl-tx)}
+.tl-aviso-roi strong{color:var(--tl-tinta)}
+.tl-escada{height:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5em;align-items:end}
+/* o degrau 4 leva o cartão de evidências: ganha largura em vez de apertar o texto */
+.tl-escada.tl-escada-ev{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,2fr)}
+.tl-degrau{display:flex;flex-direction:column;background:var(--tl-superficie);border:1px solid var(--tl-linha);
+  border-radius:var(--tl-raio) var(--tl-raio) 0 0;min-height:0;overflow:hidden}
+.tl-degrau:nth-child(1){height:73%}
+.tl-degrau:nth-child(2){height:82%}
+.tl-degrau:nth-child(3){height:91%}
+.tl-degrau:nth-child(4){height:100%}
+.tl-degrau-topo{padding:.4em .6em;line-height:1.15}
+.tl-degrau-nome{display:block;font-size:max(.75rem,.98em);font-weight:800}
+.tl-degrau-n{font-size:max(.75rem,.78em);font-weight:800;letter-spacing:.04em;margin-right:.35em}
+.tl-degrau-topo .tl-orig{display:block;margin:.05em 0 0;color:inherit;font-size:max(.75rem,.74em)}
+.tl-degrau-corpo{flex:1 1 auto;padding:.45em .6em .55em;display:flex;flex-direction:column;gap:.35em;min-height:0}
+.tl-degrau-corpo.tl-degrau-corpo-ev{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:.7em;align-items:start}
+.tl-degrau-col{display:flex;flex-direction:column;gap:.35em;min-width:0}
+.tl-degrau h4{margin:0;font-size:max(.75rem,.64em);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tl-tx2)}
+.tl-degrau p{margin:0;font-size:max(.75rem,.8em);line-height:1.25;color:var(--tl-tx)}
+.tl-degrau .tl-pot{font-size:max(.8rem,.9em);font-weight:700;color:var(--tl-tinta)}
+.tl-foco{font-weight:700;color:var(--tl-tinta)}
+.tl-degrau .tl-foco{font-size:max(.75rem,.84em);color:var(--tl-tinta)}
+.tl-foco-r{font-size:max(.75rem,.74em);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tl-tx2);margin-right:.25em}
+.tl-chips{display:flex;flex-wrap:wrap;gap:.2em .25em}
+.tl-chip{font-size:max(.75rem,.74em);font-weight:700;color:var(--tl-tinta);background:var(--tl-fundo-2);border-radius:999px;padding:.06em .5em;line-height:1.3}
+.tl-chip.tl-chip-caixa{background:var(--tl-superficie);border:1.5px solid var(--tl-tinta)}
+.tl-chip-vazio{font-size:max(.75rem,.72em);color:var(--tl-tx2);font-style:italic}
+/* degrau lotado resumido (ajustarEscada): contagem e onde ver a lista */
+.tl-chip.tl-chip-resumo{background:none;border:1px dashed var(--tl-linha-2);font-weight:600;font-style:italic;border-radius:6px}
+
+/* faixa de referência por R$ 1: valor em destaque, unidade e ROI% embaixo */
+.tl-faixa{display:flex;flex-direction:column;gap:.08em;background:var(--tl-azul-claro);border-radius:4px;padding:.3em .45em;color:var(--tl-tinta)}
+.tl-faixa-rot{font-size:max(.75rem,.6em);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tl-tx2)}
+.tl-faixa-v{font-size:max(.8rem,.95em);font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--tl-tinta)}
+.tl-faixa-u,.tl-faixa-pct{font-size:max(.75rem,.72em);line-height:1.25;color:var(--tl-tx)}
+.tl-faixa-pct{font-weight:700;color:var(--tl-tinta)}
+.tl-faixa-calc{font-size:max(.75rem,.68em);line-height:1.25;font-style:italic;color:var(--tl-tx2)}
+.tl-faixa-g{padding:.38em .6em}
+.tl-faixa-g .tl-faixa-v{font-size:1.45em;letter-spacing:-.01em}
+.tl-faixa-g .tl-faixa-u,.tl-faixa-g .tl-faixa-pct{font-size:max(.75rem,.8em)}
+
+/* resultados das organizações no nível 4: stat tiles + contexto, ressalva e
+   fonte no mesmo bloco, sempre visíveis juntos */
+.tl-ev4{border-left:1px solid var(--tl-linha);padding-left:.7em;display:flex;flex-direction:column;gap:.4em;min-width:0}
+.tl-ev4 .tl-ev4-t{margin:0;font-size:max(.75rem,.74em);font-weight:800;letter-spacing:.02em;text-transform:none;color:var(--tl-tinta)}
+/* no degrau, um tile por linha: número à esquerda, frase ao lado */
+.tl-ev4-tiles{list-style:none;margin:0;padding:0;display:grid;gap:.3em}
+.tl-ev4-tiles li{background:var(--tl-azul-claro);border-radius:6px;padding:.3em .55em;display:grid;grid-template-columns:auto minmax(0,1fr);
+  align-items:center;gap:.55em;min-width:0}
+/* largura mínima comum: 6×, 10× e 16× alinham a frase na mesma coluna */
+.tl-ev4-m{font-family:var(--tl-fonte-disp);font-size:1.75em;font-weight:800;line-height:1;letter-spacing:-.02em;color:var(--tl-azul-escuro);min-width:1.9em}
+
+.tl-ev4-tiles span{font-size:max(.75rem,.76em);line-height:1.22;color:var(--tl-tinta)}
+.tl-ev4-rod{display:flex;flex-direction:column;gap:.15em}
+.tl-ev4 .tl-ev4-rod p{margin:0;font-size:max(.75rem,.72em);line-height:1.25}
+.tl-ev4 .tl-ev4-ctx{color:var(--tl-tinta)}
+.tl-ev4 .tl-ev4-res{font-weight:700;color:var(--tl-tinta)}
+.tl-ev4 .tl-ev4-fonte{color:var(--tl-tx2)}
+/* versão compacta, sob a tabela alternativa da escada: título e os três
+   números numa linha só; logo abaixo, contexto, ressalva e fonte em texto
+   corrido. Continuam juntos e visíveis (A28), na menor altura possível,
+   para a tabela caber sem rolar. Tudo no piso de .75rem. */
+.tl-ev4.tl-ev4-h{flex:0 0 auto;margin:0;border:1px solid var(--tl-linha);border-radius:var(--tl-raio);background:var(--tl-superficie);
+  padding:.3rem .75rem .35rem;display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:.2rem .7rem}
+.tl-ev4.tl-ev4-h .tl-ev4-t{flex:0 0 auto;font-size:.75rem}
+.tl-ev4.tl-ev4-h .tl-ev4-tiles{flex:0 1 auto;display:flex;flex-wrap:wrap;gap:.2rem .45rem}
+.tl-ev4.tl-ev4-h .tl-ev4-tiles li{display:inline-flex;align-items:baseline;gap:.35rem;padding:.08rem .45rem}
+.tl-ev4.tl-ev4-h .tl-ev4-m{font-size:1.05rem;min-width:0}
+.tl-ev4.tl-ev4-h .tl-ev4-tiles span{font-size:.75rem;line-height:1.2}
+.tl-ev4.tl-ev4-h .tl-ev4-rod{flex:1 1 100%;display:block;line-height:1.3}
+.tl-ev4.tl-ev4-h .tl-ev4-rod p{display:inline;font-size:.75rem;margin-right:.45em}
+
+/* tabela da escada: colunas fixas (as do gráfico) e escolas com a maior
+   largura, que é onde a lista cresce */
+.tl-tab-escada{table-layout:fixed}
+.tl-tab-escada .tl-c-est{width:21%}
+.tl-tab-escada .tl-c-foco{width:15%}
+.tl-tab-escada .tl-c-pot{width:28%}
+/* com faixa: largura para valor e ROI numa linha e a calculadora na outra */
+.tl-tab-escada-roi .tl-c-est{width:18%}
+.tl-tab-escada-roi .tl-c-foco{width:11%}
+.tl-tab-escada-roi .tl-c-pot{width:18%}
+.tl-tab-escada .tl-c-faixa{width:24%}
+.tl-tab-escada .tl-orig{display:block;margin-left:0;white-space:normal}
+.tl-tab-sub{display:block;font-size:max(.75rem,.9em);color:var(--tl-tx2)}
+.tl-tab-outras{color:var(--tl-tx2);font-style:italic}
+.tl-pag-slot{display:inline-flex}
+.tl-pag-slot:empty{display:none}
+
+/* navegação entre as vistas da aba E: botões visíveis e posição "2/5" */
+.tl-subnav{display:inline-flex;align-items:center;gap:.25rem;flex-wrap:wrap}
+.tl-subnav .tl-bt-sec{min-height:1.95rem;padding:.25rem .55rem}
+.tl-subnav-b{font:inherit;font-size:.82rem;font-weight:700;line-height:1.1;color:var(--tl-tx2);background:none;border:1px solid transparent;
+  border-radius:999px;padding:.3rem .7rem;cursor:pointer;white-space:nowrap}
+.tl-subnav-b:hover{color:var(--tl-tinta);border-color:var(--tl-linha-2)}
+.tl-subnav-b[aria-current="step"]{background:var(--tl-tinta);color:#fff;border-color:var(--tl-tinta)}
+.tl-subnav-pos{font-size:.82rem;font-weight:800;color:var(--tl-tinta);font-variant-numeric:tabular-nums;min-width:2.4rem;text-align:center}
+
+/* vista "atual e próximo" */
+/* a coluna "Onde começar" sobra em altura: os cartões dos níveis ficam mais
+   largos e quebram menos linha (faixa, evidências para mensurar) */
+.tl-atual{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) minmax(0,.8fr);gap:.6em;align-items:stretch}
+.tl-seta{align-self:center;font-size:2em;font-weight:800;color:var(--tl-tx2)}
+.tl-nv{background:var(--tl-superficie);border:1px solid var(--tl-linha);border-radius:var(--tl-raio);padding:.5em .8em .6em;
+  display:flex;flex-direction:column;gap:.3em;min-width:0}
+.tl-nv-rot{font-size:max(.75rem,.66em);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tl-tx2)}
+/* nome do alvo (escola no modo nominal pode ter 80+ letras) sem caixa-alta:
+   ocupa menos linhas que o rótulo espaçado */
+.tl-nv-quem{text-transform:none;letter-spacing:0;color:var(--tl-tinta)}
+.tl-nv-tit{margin:0;font-size:1.25em;font-weight:800;line-height:1.2;color:var(--tl-tinta)}
+.tl-nv-selo{display:inline-block;font-size:max(.75rem,.72em);font-weight:800;line-height:1.25;border-radius:4px;padding:.1em .42em;letter-spacing:.02em;
+  margin-right:.45em;vertical-align:.12em}
+.tl-nv-selo.tl-aro{box-shadow:inset 0 0 0 1px var(--tl-linha-2)}
+.tl-nv h4{margin:.1em 0 0;font-size:max(.75rem,.64em);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tl-tx2)}
+.tl-nv p{margin:0;font-size:max(.75rem,.86em);line-height:1.3;color:var(--tl-tx)}
+.tl-nv .tl-pot{font-size:max(.75rem,1em);font-weight:700;color:var(--tl-tinta)}
+.tl-nv .tl-foco{font-size:max(.75rem,.9em);color:var(--tl-tinta)}
+.tl-nv .tl-faixa{margin-top:.2em}
+/* "Evidências para mensurar: …" (a coluna que saiu da tabela da escada) */
+.tl-nv .tl-nv-evid{font-size:max(.75rem,.8em);line-height:1.3;color:var(--tl-tx)}
+.tl-nv-evid b{font-weight:800;color:var(--tl-tinta)}
+.tl-nv .tl-nv-meta{margin-top:auto;font-size:max(.75rem,.74em);color:var(--tl-tx2)}
+.tl-nv ul{margin:0;padding-left:1.05em;font-size:max(.75rem,.8em);line-height:1.28;display:grid;gap:.2em;color:var(--tl-tx)}
+.tl-nv ul b{color:var(--tl-tinta)}
+.tl-nv-prat{background:var(--tl-fundo-2);border-color:transparent}
+.tl-comoler{margin-top:.5em;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:.4em 1.4em;background:var(--tl-superficie);
+  border:1px solid var(--tl-linha);border-radius:var(--tl-raio);padding:.55em .8em}
+.tl-comoler h4{margin:0;font-size:max(.75rem,.64em);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tl-tx2)}
+.tl-comoler dl{margin:.25em 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:.15em .6em;font-size:max(.75rem,.76em);line-height:1.3}
+.tl-comoler dt{font-weight:800;color:var(--tl-tinta)}
+.tl-comoler dd{margin:0;color:var(--tl-tx)}
+.tl-comoler ul{margin:.25em 0 0;padding-left:1.05em;font-size:max(.75rem,.76em);line-height:1.3;color:var(--tl-tx);display:grid;gap:.15em}
+.tl-vazio.tl-vazio-curto{height:auto;min-height:8rem}
+
+/* vista "referências de valor": tabela compacta que cresce com --tl-k */
+.tl-refs{background:var(--tl-superficie);border:1px solid var(--tl-linha);border-radius:var(--tl-raio);padding:.55em .8em}
+.tl-refs .tl-tabela{font-size:max(.75rem,.86em)}
+.tl-refs .tl-tabela caption{font-size:.95em}
+.tl-refs .tl-tabela thead th{font-size:max(.75rem,.76em)}
+.tl-refs .tl-notas{margin-top:.5em;font-size:max(.75rem,.76em)}
+
+/* fechamento da aba E: a frase de mudança de paradigma em destaque */
+.tl-paradigma{display:flex;flex-direction:column;justify-content:center;gap:1.1em;padding:0 3%}
+.tl-paradigma-rot{margin:0;font-size:max(.75rem,.78em);font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--tl-laranja-txt)}
+.tl-paradigma-frase{margin:0;max-width:50em;font-family:var(--tl-fonte-disp);font-size:2.05em;font-weight:500;line-height:1.28;
+  letter-spacing:-.015em;color:var(--tl-tx);border-left:.16em solid var(--tl-laranja);padding-left:.7em;text-wrap:pretty}
+.tl-paradigma-frase strong{font-weight:800;color:var(--tl-tinta)}
+.tl-percurso{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.1em}
+.tl-percurso li{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:.2em;background:var(--tl-superficie);
+  border:1px solid var(--tl-linha);border-radius:var(--tl-raio);padding:.5em .7em}
+.tl-percurso li + li::before{content:"→";content:"→" / "";position:absolute;left:-.55em;top:50%;transform:translate(-50%,-50%);
+  font-weight:800;color:var(--tl-tx2)}
+.tl-percurso b{font-size:.98em;line-height:1.2;color:var(--tl-tinta)}
+.tl-percurso span:last-child{font-size:max(.75rem,.74em);color:var(--tl-tx2)}
+.tl-comp{display:grid;grid-template-columns:1fr 1fr;gap:.7em;align-content:start}
+.tl-comp-c{background:var(--tl-superficie);border:1px solid var(--tl-linha);border-radius:var(--tl-raio);padding:.7em .85em}
+.tl-comp-c h3{margin:0;font-size:1.15em;font-weight:800;color:var(--tl-tinta)}
+.tl-comp-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:0 1.1em}
+.tl-comp-c dl{margin:.4em 0 0;display:grid;gap:.4em;align-content:start}
+.tl-comp-c dt{font-size:max(.75rem,.66em);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tl-tx2)}
+.tl-comp-c dd{margin:.05em 0 0;font-size:max(.75rem,.86em);color:var(--tl-tx);line-height:1.3}
+.tl-comp-c dd b{color:var(--tl-tinta)}
+.tl-comp-c ul{margin:.1em 0 0;padding-left:1.1em}
+.tl-comp-mais{display:block;margin-top:.2em;color:var(--tl-tx2)}
+
+/* ── F · Próximos passos ────────────────────────────────────── */
+.tl-passos-cab{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2em 1em;margin-bottom:.45em}
+.tl-passos-cab h3{margin:0;font-size:1.25em;font-weight:800;color:var(--tl-tinta)}
+.tl-passos-cab span{font-size:max(.75rem,.86em);color:var(--tl-tx)}
+.tl-prios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6em;align-items:start}
+.tl-prio{background:var(--tl-superficie);border:1px solid var(--tl-linha);border-top:4px solid var(--tl-azul);border-radius:var(--tl-raio);padding:.55em .7em}
+.tl-prio-cod{font-size:max(.75rem,.7em);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--tl-tx2)}
+.tl-prio h4{margin:.05em 0 .15em;font-size:1em;font-weight:800;color:var(--tl-tinta);line-height:1.2}
+.tl-prio-ev{font-size:max(.75rem,.78em);color:var(--tl-tinta);font-weight:600}
+.tl-prio-pq{margin:.25em 0 0;font-size:max(.75rem,.74em);color:var(--tl-tx2);line-height:1.3}
+.tl-prio ul{list-style:none;margin:.4em 0 0;padding:0;display:grid;gap:.3em}
+.tl-prio li{font-size:max(.75rem,.8em);line-height:1.25;color:var(--tl-tx)}
+.tl-prio li b{color:var(--tl-tinta);margin-right:.25em}
+.tl-prio dl{margin:.45em 0 0;display:grid;grid-template-columns:auto 1fr;gap:.2em .5em;font-size:max(.75rem,.76em);line-height:1.25}
+.tl-prio dt{font-weight:800;color:var(--tl-tinta)}
+.tl-prio dd{margin:0;color:var(--tl-tx)}
+.tl-tag{display:inline-block;font-size:max(.75rem,.62em);font-weight:800;letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--tl-tx2);
+  color:var(--tl-tinta);border-radius:3px;padding:0 .3em;margin-left:.3em;vertical-align:.15em}
+.tl-salva{margin:.55em 0 0;font-size:max(.75rem,.74em);color:var(--tl-tx2)}
+/* salvaguarda específica da prioridade (IA na Q09): dentro do cartão, em tinta */
+.tl-prio .tl-salva-prio{margin:.45em 0 0;color:var(--tl-tinta);border-left:3px solid var(--tl-laranja);padding-left:.45em;line-height:1.3}
+
+/* ── mensagem vazia (sem zeros fictícios) ───────────────────── */
+.tl-vazio{display:flex;align-items:center;justify-content:center;height:100%;min-height:6rem;text-align:center;
+  font-size:1.05rem;color:var(--tl-tx2);font-style:italic;padding:1rem}
+
+/* ── rodapé: fonte, n, notas e atualização ──────────────────── */
+/* duas linhas: a nota da aba ocupa a largura toda (cabe numa linha na
+   maioria das abas); embaixo, o crédito do modelo à esquerda e versão e
+   botões à direita */
+.tl-rodape{flex:0 0 auto;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.08rem 1rem;padding:.28rem 1.25rem .3rem;
+  border-top:1px solid var(--tl-linha);background:var(--tl-superficie);font-size:.75rem;color:var(--tl-tx2)}
+.tl-rodape p{margin:0;line-height:1.3;min-width:0}
+.tl-rodape #r-nota{grid-column:1 / -1}
+/* crédito do modelo de maturidade: em todas as abas, discreto mas legível */
+.tl-fonte-modelo{font-size:.75rem;font-weight:600;color:var(--tl-tx2)}
+.tl-rodape-acoes{display:flex;align-items:center;gap:.3rem .9rem;min-width:0;justify-content:flex-end}
+/* a versão cede espaço antes dos botões (texto completo no title) */
+.tl-rodape .tl-versao{font-variant-numeric:tabular-nums;white-space:nowrap;flex:0 1 auto;min-width:0;max-width:24rem;overflow:hidden;text-overflow:ellipsis}
+.tl-rodape .tl-bt-txt{font-size:.75rem;white-space:nowrap;flex:0 0 auto}
+
+/* ── diálogos ───────────────────────────────────────────────── */
+.tl-dlg{border:0;border-radius:var(--tl-raio);padding:1.1rem 1.3rem 1.2rem;width:min(38rem,92vw);max-height:88vh;
+  color:var(--tl-tx);background:var(--tl-superficie);box-shadow:0 18px 48px rgba(11,31,51,.3)}
+.tl-dlg::backdrop{background:rgba(11,31,51,.55)}
+.tl-dlg.tl-dlg-largo{width:min(64rem,94vw)}
+.tl-dlg h2{margin:0 0 .4rem;font-size:1.25rem;font-weight:800;color:var(--tl-tinta)}
+.tl-dlg p{margin:.4rem 0;font-size:.9rem}
+.tl-dlg ul{margin:.4rem 0;padding-left:1.1rem;font-size:.86rem}
+.tl-dlg li + li{margin-top:.25rem}
+.tl-dlg-fechar{position:absolute;top:.6rem;right:.7rem}
+.tl-dlg-graf{height:clamp(12rem,42vh,22rem);margin-top:.5rem}
+.tl-dlg-dist{height:2rem;margin-top:.4rem}
+.tl-cat-filtros{display:flex;flex-wrap:wrap;gap:.4rem 1rem;align-items:center;font-size:.85rem;margin:.3rem 0 .6rem}
+.tl-cat-filtros select{font:inherit;font-size:.85rem;padding:.25rem .45rem;border:1px solid var(--tl-linha-2);border-radius:6px}
+.tl-cat-lista{max-height:58vh;overflow:auto;border-top:1px solid var(--tl-linha)}
+.tl-cat-lista .tl-tabela td:first-child{white-space:nowrap}
+/* salvaguarda da prática (PRD §9: IA em C19–C24 e contexto regulado):
+   texto visível com rótulo, em tinta sobre a superfície (contraste AA); a
+   borda laranja é só reforço, a informação não depende dela */
+.tl-cat-salva{display:block;margin-top:.25rem;padding-left:.45rem;border-left:3px solid var(--tl-laranja);color:var(--tl-tinta);line-height:1.3}
+.tl-cat-salva b{font-weight:800}
+
+@media (prefers-reduced-motion: reduce){
+  .tl *,.tl *::before,.tl *::after{animation:none !important;transition:none !important}
+}
+@media (forced-colors: active){
+  .tl-vivo::before,.tl-sw,.tl-tip-k{forced-color-adjust:none}
+}

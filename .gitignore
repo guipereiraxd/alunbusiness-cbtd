@@ -18,3 +18,13 @@ radardesinais/radar-repositorio/*
 !radardesinais/radar-repositorio/*.html
 !radardesinais/radar-repositorio/*.py
 radardesinais/radar-repositorio/_*.html
+
+# Backend do /caixa/ (Cloud Functions): projeto, parâmetros e segredos locais
+# nunca vão para o repositório público. O exemplo sem valores fica versionado.
+.firebaserc
+functions/.env*
+!functions/.env.example
+functions/.secret.local
+functions/node_modules/
+firebase-debug*.log
+firestore-debug*.log

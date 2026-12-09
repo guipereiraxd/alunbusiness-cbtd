@@ -56,6 +56,8 @@ Sem esse bloco as páginas caem no `layout: default` e a área aparece com a
 cara do site antigo. É o erro mais comum, e o mais difícil de diagnosticar
 porque **nada quebra** — só fica feio.
 
+**Área interna fica fora do `sitemap.xml` pelo `_config.yml`:** além do `noindex`, ponha `sitemap: false` em `values:` do bloco `defaults` da área (o `sitemap.xml` pula `page.sitemap == false`; o `/caixa/` é o modelo) e **nunca** use `Disallow` no `robots.txt`, porque aí o buscador deixa de ler a página e não vê o `noindex`.
+
 **Não é preciso adicionar a área na lista `include:`.** Ela existe no arquivo,
 mas é vestigial: `/recode/` não está nela e funciona normalmente. O `include:`
 do Jekyll serve para forçar arquivos que seriam excluídos por padrão (nomes
