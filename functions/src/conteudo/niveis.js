@@ -1,10 +1,13 @@
 "use strict";
 
-// Os quatro níveis de maturidade (PRD §3.1), na nomenclatura do Corporate
-// Learning Maturity Model da Josh Bersin Company (2026). As características
-// são sínteses adaptadas às escolas temáticas, não a reprodução de um
-// instrumento validado pelo autor — por isso o painel cita a fonte como
-// "adaptado" e mostra a nota metodológica junto.
+// Os quatro níveis de maturidade (PRD §3.1), adaptados do Corporate Learning
+// Maturity Model da Josh Bersin Company (2026). Nomes e focos são a
+// nomenclatura consolidada pelo responsável pelo projeto em 09/12/2026; o
+// campo `original` guarda o nome do nível correspondente no modelo da Bersin,
+// para rastrear a fonte. As características são sínteses adaptadas às
+// escolas temáticas, não a reprodução de um instrumento validado pelo autor —
+// por isso o painel cita a fonte como "adaptado" e mostra a nota
+// metodológica junto.
 //
 // NOMENCLATURA_ANTERIOR existe só para rotular a ORIGEM dos benchmarks e da
 // calculadora de ROI, que foram construídos com os nomes de 2025. Ela nunca
@@ -22,9 +25,9 @@ function congelar(obj) {
 const NIVEIS = congelar([
   {
     nivel: 1,
-    nome: "Treinamento Estático",
+    nome: "Treinamento Transacional",
     original: "Static Training",
-    foco: "Entregar treinamentos",
+    foco: "Responder às demandas imediatas de capacitação",
     caracteristica:
       "Treinamentos formais, obrigatórios e reativos. Foco na transmissão de conteúdo e no cumprimento de requisitos.",
   },
@@ -32,7 +35,7 @@ const NIVEIS = congelar([
     nivel: 2,
     nome: "Aprendizagem em Escala",
     original: "Scaled Learning",
-    foco: "Democratizar o acesso",
+    foco: "Democratizar o acesso e ampliar o alcance da aprendizagem",
     caracteristica:
       "Ampliação da oferta de conteúdos, plataformas, vídeos e recursos educacionais. O colaborador assume maior responsabilidade pela aprendizagem.",
   },
@@ -40,15 +43,15 @@ const NIVEIS = congelar([
     nivel: 3,
     nome: "Desenvolvimento Integrado",
     original: "Integrated Development",
-    foco: "Desenvolver capacidades",
+    foco: "Conectar competências, aprendizagem, carreira e estratégia de negócio",
     caracteristica:
       "Programas estruturados em torno de competências, funções, necessidades do negócio e jornadas de carreira.",
   },
   {
     nivel: 4,
-    nome: "Capacitação Dinâmica",
+    nome: "Aprendizado Ágil",
     original: "Dynamic Enablement",
-    foco: "Potencializar a performance",
+    foco: "Antecipar necessidades e desenvolver continuamente as capacidades necessárias à evolução do negócio",
     caracteristica:
       "Convergência entre conhecimento, trabalho e aprendizagem, potencializada por IA e recursos adaptáveis às necessidades do momento.",
   },
@@ -73,7 +76,7 @@ const EVIDENCIAS_NIVEL4 = congelar({
     { mult: "6×", texto: "mais chances de atingir ou superar metas financeiras" },
     { mult: "16×", texto: "mais chances de se adaptar bem às mudanças" },
   ],
-  contexto: "Só 5% das organizações pesquisadas chegaram à Capacitação Dinâmica.",
+  contexto: "Só 5% das organizações pesquisadas chegaram ao nível 4.",
   ressalva: "São associações identificadas na pesquisa, e não garantias de retorno financeiro nem relação causal.",
   fonte:
     "The Josh Bersin Company, The Definitive Guide to Corporate Learning (2026) — estudo com mais de 800 organizações em 60 países",

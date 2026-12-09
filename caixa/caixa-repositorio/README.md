@@ -85,13 +85,16 @@ sessão congela os ids das versões em uso.
 ### Níveis (modelo 2026)
 
 Adaptado do Corporate Learning Maturity Model — The Josh Bersin Company, 2026.
+Nomes e focos são a nomenclatura consolidada pelo projeto em 09/12/2026; a
+coluna "Original" é o nível correspondente no modelo da Bersin, mostrado no
+telão como referência da fonte.
 
 | Nível | Nome | Original | Foco |
 |---|---|---|---|
-| 1 | Treinamento Estático | Static Training | Entregar treinamentos |
-| 2 | Aprendizagem em Escala | Scaled Learning | Democratizar o acesso |
-| 3 | Desenvolvimento Integrado | Integrated Development | Desenvolver capacidades |
-| 4 | Capacitação Dinâmica | Dynamic Enablement | Potencializar a performance |
+| 1 | Treinamento Transacional | Static Training | Responder às demandas imediatas de capacitação |
+| 2 | Aprendizagem em Escala | Scaled Learning | Democratizar o acesso e ampliar o alcance da aprendizagem |
+| 3 | Desenvolvimento Integrado | Integrated Development | Conectar competências, aprendizagem, carreira e estratégia de negócio |
+| 4 | Aprendizado Ágil | Dynamic Enablement | Antecipar necessidades e desenvolver continuamente as capacidades necessárias à evolução do negócio |
 
 Fontes:
 - The Josh Bersin Company, *The Definitive Guide to Corporate Learning*

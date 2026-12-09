@@ -319,7 +319,8 @@ body.tl{
 .tl-nota-modelo{margin:0 0 .35em;font-weight:700;color:var(--tl-tinta);border-left:3px solid var(--tl-laranja);padding-left:.5em}
 
 /* ── C · Escolas ────────────────────────────────────────────── */
-/* coluna do nível com largura para "Desenvolvimento Integrado" em uma linha */
+/* coluna do nível com largura para os nomes mais longos ("Desenvolvimento
+   Integrado", "Treinamento Transacional") em uma linha */
 .tl-esc{--tl-esc-cols:minmax(9rem,1.2fr) minmax(0,2.3fr) 11.5rem 3.2rem minmax(0,2.1fr);flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 /* no modo nominal os nomes são longos: a coluna do nome ganha espaço */
 .tl-esc.tl-nominal{--tl-esc-cols:minmax(11rem,1.75fr) minmax(0,2fr) 11.5rem 3.2rem minmax(0,1.9fr)}

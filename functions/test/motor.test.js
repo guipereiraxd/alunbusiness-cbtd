@@ -196,10 +196,10 @@ describe("conteúdo versionado", () => {
 
   test("níveis, fundamentos e aviso", () => {
     assert.deepEqual(NIVEIS.map((n) => n.nome), [
-      "Treinamento Estático",
+      "Treinamento Transacional",
       "Aprendizagem em Escala",
       "Desenvolvimento Integrado",
-      "Capacitação Dinâmica",
+      "Aprendizado Ágil",
     ]);
     assert.equal(FUNDAMENTOS.length, 5);
     assert.equal(AVISO_PRIVACIDADE.versao, "aviso-v4");
@@ -1100,7 +1100,7 @@ describe("CSV", () => {
     const linhaA = linhas.find((l) => l.startsWith("Escola A;"));
     // A (4 respostas) sai inteira: n, média, nível, amostra limitada (não:
     // o selo é só para 1 ou 2 respostas), distribuição e dimensões.
-    assert.ok(linhaA.startsWith("Escola A;A;Com respostas;4;1;1 — Treinamento Estático;não;4;0;0;0;100;0;0;0;1;"), linhaA);
+    assert.ok(linhaA.startsWith("Escola A;A;Com respostas;4;1;1 — Treinamento Transacional;não;4;0;0;0;100;0;0;0;1;"), linhaA);
     assert.ok(linhaA.split(";").slice(3, 25).every((c) => c !== ""), linhaA);
     assert.ok(csv.includes("Escola B;B;Com respostas;10;3;"));
     assert.ok(linhas.some((l) => l.startsWith("Escola C;C;Sem respostas;;")));
@@ -1312,12 +1312,20 @@ describe("modelo de maturidade 2026", () => {
     assert.deepEqual(
       NIVEIS.map((n) => [n.nivel, n.nome, n.original, n.foco]),
       [
-        [1, "Treinamento Estático", "Static Training", "Entregar treinamentos"],
-        [2, "Aprendizagem em Escala", "Scaled Learning", "Democratizar o acesso"],
-        [3, "Desenvolvimento Integrado", "Integrated Development", "Desenvolver capacidades"],
-        [4, "Capacitação Dinâmica", "Dynamic Enablement", "Potencializar a performance"],
+        [1, "Treinamento Transacional", "Static Training", "Responder às demandas imediatas de capacitação"],
+        [2, "Aprendizagem em Escala", "Scaled Learning", "Democratizar o acesso e ampliar o alcance da aprendizagem"],
+        [3, "Desenvolvimento Integrado", "Integrated Development", "Conectar competências, aprendizagem, carreira e estratégia de negócio"],
+        [
+          4,
+          "Aprendizado Ágil",
+          "Dynamic Enablement",
+          "Antecipar necessidades e desenvolver continuamente as capacidades necessárias à evolução do negócio",
+        ],
       ]
     );
+    // O foco é frase sem ponto final: o telão o põe depois do rótulo "Foco"
+    // e na lista do paradigma, onde o ponto sobraria.
+    assert.ok(NIVEIS.every((n) => n.foco && !/[.;:]\s*$/.test(n.foco)));
     assert.equal(
       NIVEIS[3].caracteristica,
       "Convergência entre conhecimento, trabalho e aprendizagem, potencializada por IA e recursos adaptáveis às necessidades do momento."
@@ -1334,7 +1342,7 @@ describe("modelo de maturidade 2026", () => {
     assert.equal(e.titulo, "Resultados das organizações no nível 4");
     assert.deepEqual(e.itens.map((x) => x.mult), ["10×", "6×", "16×"]);
     assert.equal(e.itens[1].texto, "mais chances de atingir ou superar metas financeiras");
-    assert.equal(e.contexto, "Só 5% das organizações pesquisadas chegaram à Capacitação Dinâmica.");
+    assert.equal(e.contexto, "Só 5% das organizações pesquisadas chegaram ao nível 4.");
     assert.equal(e.ressalva, "São associações identificadas na pesquisa, e não garantias de retorno financeiro nem relação causal.");
     assert.match(e.fonte, /^The Josh Bersin Company, The Definitive Guide to Corporate Learning \(2026\)/);
     assert.ok(Object.isFrozen(e.itens[0]));
