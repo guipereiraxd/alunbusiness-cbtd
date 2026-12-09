@@ -61,6 +61,12 @@ const SHA256_FUNDO = '10a2d2f2e5849dc307f77e9d74cde12e0078fbcde6f7dcf74fd3bc20a2
 const FUNDO_PX = { largura: 1491, altura: 1055 };
 // Respiro mínimo entre o bloco central e o cabeçalho ou o rodapé.
 const RESPIRO_MINIMO = 30;
+// Embaixo o respiro é menor desde o agradecimento (o signatário fecha o
+// texto como numa carta): 24 pt, travado aqui com tolerância de centésimos,
+// porque o código mede a base do bloco pela descendente, como caixaDaLinha.
+const RESPIRO_MINIMO_RODAPE = 24 - 0.01;
+// Corpo de referência do nome curto (DESIGN §8).
+const NOME_REFERENCIA = 40;
 
 const BASE = {
   titulo: 'Qual é o próximo nível da educação corporativa da Caixa?',
@@ -75,6 +81,16 @@ const NOME_LONGO = 'Maria da Conceição Albuquerque de Sá Figueiredo Nogueira 
 const NOME_DUAS = 'Maria da Conceição Albuquerque de Sá Figueiredo Nogueira Bittencourt';
 // Nome realista de 90 caracteres, para a hierarquia (nome não menor que o título).
 const NOME_90 = 'Maria da Conceição Albuquerque de Sá Figueiredo Nogueira Bittencourt Cavalcanti dos Santos';
+// Agradecimento de fechamento (texto do responsável do projeto, 09/12/2026),
+// escrito aqui por extenso para o teste não depender da constante do código.
+const AGRADECIMENTO = 'O futuro da Caixa também é construído pela forma como suas pessoas aprendem, '
+  + 'evoluem e se preparam para novos desafios. Sua participação neste momento de planejamento '
+  + 'estratégico representa uma contribuição importante não apenas para o futuro das escolas '
+  + 'temáticas e da Universidade Corporativa, mas para a própria transformação da Caixa e sua '
+  + 'capacidade de continuar gerando valor para milhões de brasileiros. Obrigado por fazer parte '
+  + 'dessa construção!';
+// A última frase sai em SemiBold.
+const AGRADECIMENTO_DESPEDIDA = 'Obrigado por fazer parte dessa construção!';
 const NOME_ESPECIAL = "João D'Ávila-Çãé & <Ferreira> Müller";
 // Pior caso permitido pelos limites, com palavras de verdade (DESIGN §4).
 const NOME_150 = 'Wanderléia Gwendolyn Maximiliana Wolkmer Bragança Albuquerque Montenegro '
@@ -141,7 +157,7 @@ function conferirLimites(bytes) {
   return ws;
 }
 
-const CENTRAL = new Set(['titulo', 'abertura', 'nome', 'corpo']);
+const CENTRAL = new Set(['titulo', 'abertura', 'nome', 'corpo', 'agradecimento']);
 const RODAPE = new Set(['signatario', 'codigo']);
 
 /**
@@ -187,7 +203,33 @@ function conferirPlano(dados, opcoes) {
   assert.ok(baseCab - topoCentral >= RESPIRO_MINIMO, `bloco central colado no cabeçalho (${(baseCab - topoCentral).toFixed(1)} pt)`);
   if (rodape.length) {
     const topoRodape = Math.max(...rodape.map((c) => c.y1));
-    assert.ok(baseCentral - topoRodape >= RESPIRO_MINIMO, `bloco central colado no rodapé (${(baseCentral - topoRodape).toFixed(1)} pt)`);
+    assert.ok(baseCentral - topoRodape >= RESPIRO_MINIMO_RODAPE, `bloco central colado no rodapé (${(baseCentral - topoRodape).toFixed(1)} pt)`);
+  }
+  // O agradecimento sai inteiro (nada cortado nem omitido fora do último
+  // recurso), com só a despedida em SemiBold, na mesma fonte e cor do título.
+  const titulo = plano.linhas.find((l) => l.papel === 'titulo');
+  const agr = plano.linhas.filter((l) => l.papel === 'agradecimento');
+  assert.equal(agr.map((l) => l.trechos.map((t) => t.t).join('')).join(' '), AGRADECIMENTO, 'agradecimento incompleto');
+  const regular = plano.linhas.find((l) => l.papel === 'abertura').trechos[0].f;
+  const trechosAgr = agr.flatMap((l) => l.trechos);
+  assert.ok(trechosAgr.every((tr) => tr.f === regular || tr.f === titulo.trechos[0].f), 'agradecimento com fonte inesperada');
+  const destaque = trechosAgr.filter((tr) => tr.f === titulo.trechos[0].f);
+  assert.equal(destaque.map((tr) => tr.t.trim()).join(' '), AGRADECIMENTO_DESPEDIDA, 'só a despedida em SemiBold');
+  for (const tr of destaque) assert.deepEqual(tr.cor, titulo.trechos[0].cor);
+  // O título fica ao menos 2 pt abaixo do nome.
+  assert.ok(plano.nome.tamanho - titulo.tamanho >= 2, `título em ${titulo.tamanho} pt e nome em ${plano.nome.tamanho}`);
+  // Linhas do bloco central em sequência, sem encavalar. No mesmo papel,
+  // entre bases, pelo menos 1,1 vez o corpo (o nome usa 1,14, o texto 1,5 e
+  // 1,55); entre papéis, a descendente de cima não desce até a altura de
+  // maiúscula de baixo (métricas da Inter: 0,242 e 0,727 em).
+  const emOrdem = central.slice().sort((a, b) => b.l.y - a.l.y);
+  for (let i = 1; i < emOrdem.length; i += 1) {
+    const [a, b] = [emOrdem[i - 1].l, emOrdem[i].l];
+    if (a.papel === b.papel) {
+      assert.ok(a.y - b.y >= 1.1 * a.tamanho - 0.01, `linhas de ${a.papel} encavaladas (bases a ${(a.y - b.y).toFixed(1)} pt)`);
+    } else {
+      assert.ok(a.y - 0.242 * a.tamanho >= b.y + 0.727 * b.tamanho - 0.01, `${a.papel} encosta em ${b.papel}`);
+    }
   }
   for (const c of caixas) {
     // Tudo centrado na página.
@@ -304,6 +346,7 @@ test('nome curto: PDF A4 paisagem, metadados, texto do PRD e tamanho', async () 
     'A Alun Business agradece a participação de Ana Lúcia na palestra',
     `${BASE.titulo}, realizada em ${BASE.dataTexto}, em conjunto com a Caixa, contribuindo para a reflexão`
       + ' sobre o futuro da educação corporativa e dos ecossistemas de aprendizagem.',
+    `ecossistemas de aprendizagem. ${AGRADECIMENTO}`,
     'CX-7K3M-Q9TP',
     'Guilherme Pereira',
     'marca oficial pendente',
@@ -349,21 +392,71 @@ test('nome longo: reduz a fonte e quebra em duas linhas, sem cortar', async () =
     assert.equal(fimDaPrimeira(nome), 'Albuquerque', `título de ${[...titulo].length}: quebra em "${fimDaPrimeira(nome)}"`);
   }
 
-  // Hierarquia: nome comum (até ~90 caracteres) não fica menor que o título,
-  // mesmo com o título de sessão mais longo; o pior caso permitido não fica
-  // abaixo do mínimo do DESIGN §8.
+  // Hierarquia: o título fica sempre ao menos 2 pt abaixo do nome. Com o
+  // título real da sessão (56 caracteres), nome comum de até ~90 caracteres
+  // fica em 26 pt ou mais (o título, em 24 a 26). Com o título de sessão
+  // mais longo e o signatário com cargo, o agradecimento não deixa altura
+  // para isso: o nome fica no mínimo do DESIGN §8, e o título desce junto.
+  const tamanhoTitulo = (plano) => plano.linhas.find((l) => l.papel === 'titulo').tamanho;
   for (const nome of [NOME_DUAS, NOME_LONGO, NOME_90]) {
     for (const titulo of [BASE.titulo, TITULO_180]) {
       const plano = conferirPlano({ ...BASE, nome, titulo });
-      assert.ok(plano.nome.tamanho >= T_TITULO,
-        `nome de ${[...nome].length} com título de ${[...titulo].length} em ${plano.nome.tamanho} pt, menor que o título`);
+      const desc = `nome de ${[...nome].length} com título de ${[...titulo].length} em ${plano.nome.tamanho} pt`;
+      assert.ok(plano.nome.tamanho - tamanhoTitulo(plano) >= 2, `${desc}, título em ${tamanhoTitulo(plano)} pt`);
+      assert.ok(plano.nome.tamanho >= (titulo === BASE.titulo ? T_TITULO : NOME_MIN_DESIGN), desc);
     }
   }
   const pior = conferirPlano({ ...BASE, nome: NOME_150, titulo: TITULO_180, marcaAprovada: true });
   assert.ok(pior.nome.tamanho >= NOME_MIN_DESIGN, `pior caso com o nome em ${pior.nome.tamanho} pt`);
+  assert.ok(pior.nome.tamanho - tamanhoTitulo(pior) >= 2, 'pior caso com o título disputando com o nome');
+  // Valores medidos em 09/12/2026 (nome em várias versões, ver comporCorpo):
+  // com o título de 180 e signatário com cargo, o nome de duas linhas não
+  // cai para a coluna sem antes tentar a medida larga num corpo menor; com
+  // signatário de uma linha (o DESLOCAMENTO_MAX de 48 é por este caso), o
+  // nome de 90 caracteres fica em duas linhas e 27 pt.
+  for (const [nome, signatario, minimo, linhas] of [
+    [NOME_DUAS, BASE.signatario, 30, 2],
+    [NOME_LONGO, BASE.signatario, 25, 2],
+    [NOME_LONGO, 'Carlos Eduardo Menezes', 28, 2],
+    [NOME_90, 'Carlos Eduardo Menezes', 27, 2],
+  ]) {
+    const plano = conferirPlano({ ...BASE, nome, titulo: TITULO_180, signatario });
+    const desc = `nome de ${[...nome].length}, título de 180, signatário "${signatario}"`;
+    assert.ok(plano.nome.tamanho >= minimo, `${desc}: ${plano.nome.tamanho} pt`);
+    assert.equal(plano.nome.linhas.length, linhas, desc);
+    assert.equal(plano.nome.foraDoPadrao, false, desc);
+  }
+  // Uma linha de 30 pt para cima vem antes de duas linhas maiores (DESIGN
+  // §8): este nome cabe numa linha em 31 pt e em duas em 34.
+  const umaLinha = conferirPlano({ ...BASE, nome: 'Maria Aparecida da Conceição Albuquerque' });
+  assert.deepEqual([umaLinha.nome.linhas.length, umaLinha.nome.tamanho >= 30], [1, true]);
+  // Nome curto e título real: tudo no tamanho de referência.
+  const comum = conferirPlano({ ...BASE, nome: 'Maria Aparecida dos Santos' });
+  assert.deepEqual([comum.nome.tamanho, tamanhoTitulo(comum)], [NOME_REFERENCIA, T_TITULO]);
+  // Passada confortável: com o título real, nomes de uma e de duas linhas
+  // mantêm o texto da palestra em 12 pt e o agradecimento em 10,5.
+  for (const nome of ['Maria Aparecida dos Santos', NOME_DUAS, NOME_LONGO]) {
+    const plano = conferirPlano({ ...BASE, nome });
+    assert.ok(plano.tCorpo >= 12 && plano.tAgradecimento >= 10.5,
+      `nome de ${[...nome].length}: corpo ${plano.tCorpo}, agradecimento ${plano.tAgradecimento}`);
+  }
+  // Nome longo em maiúsculas perto do limite: fica no mínimo do DESIGN §8,
+  // encolhendo o texto antes do nome.
+  const maiusculas = 'MARIA DA CONCEIÇÃO ALBUQUERQUE DE SÁ FIGUEIREDO NOGUEIRA BITTENCOURT CAVALCANTI DOS '
+    + 'SANTOS PEREIRA DE ALMEIDA MONTENEGRO BRAGANÇA WANDERLEY GWENDOLYN';
+  for (const titulo of [BASE.titulo, TITULO_180]) {
+    const plano = conferirPlano({ ...BASE, nome: maiusculas, titulo });
+    assert.ok(plano.nome.tamanho >= NOME_MIN_DESIGN, `maiúsculas com título de ${[...titulo].length}: ${plano.nome.tamanho} pt`);
+  }
 
   const curto = _internos.ajustarNome('Ana', bold, _internos.LARGURA_COLUNA);
-  assert.deepEqual([curto.tamanho, curto.linhas.length], [_internos.NOME_MAX, 1]);
+  assert.deepEqual([curto.tamanho, curto.linhas.length], [NOME_REFERENCIA, 1]);
+  // teto: a mesma regra, sem passar do corpo pedido.
+  const comTeto = _internos.ajustarNome(NOME_DUAS, bold, _internos.LARGURA_NOME_LARGA, 14, 30);
+  assert.deepEqual([comTeto.tamanho, comTeto.linhas.length, comTeto.foraDoPadrao], [30, 2, false]);
+  assert.equal(fimDaPrimeira(comTeto.linhas), 'Albuquerque');
+  const curtoComTeto = _internos.ajustarNome('Ana', bold, _internos.LARGURA_COLUNA, 14, 33);
+  assert.deepEqual([curtoComTeto.tamanho, curtoComTeto.linhas.length], [33, 1]);
 
   const dados = { ...BASE, nome: NOME_LONGO };
   const bytes = await gerarCertificado(dados);
@@ -411,6 +504,7 @@ test('pior caso permitido (nome de 150, título de 180, signatário em duas linh
     .map((l) => l.trechos.map((t) => t.t).join('')).join(' ');
   assert.equal(texto('nome'), NOME_150);
   assert.ok(texto('corpo').includes(TITULO_180), 'título inteiro no corpo');
+  assert.equal(texto('agradecimento'), AGRADECIMENTO, 'agradecimento inteiro');
 
   // Palavra única maior que a linha: fatiada, nunca para fora da coluna.
   const semEspaco = { ...BASE, nome: 'A'.repeat(70) };
@@ -421,6 +515,7 @@ test('pior caso permitido (nome de 150, título de 180, signatário em duas linh
   const extraido = juntar(pdftotext(bytes));
   assert.ok(extraido.includes(NOME_150), 'nome inteiro presente');
   assert.ok(extraido.includes(TITULO_180), 'título inteiro presente');
+  assert.ok(extraido.includes(AGRADECIMENTO), 'agradecimento inteiro presente');
   assert.ok(extraido.includes('Guilherme Pereira Alun Business'), 'signatário e cargo presentes');
   conferirLimites(bytes);
   assert.equal(juntar(pdftotext(b2)).replace(/ /g, '').includes('A'.repeat(70)), true);
@@ -535,6 +630,14 @@ test('nenhum texto, logo ou filete invade os grafismos dos cantos, em qualquer c
   assert.equal(transbordado.transbordou, true);
   const topoBloco = transbordado.filete.y + _internos.FILETE.espessura;
   assert.ok(transbordado.cabecalho.base - topoBloco >= RESPIRO_MINIMO, 'o último recurso não sobe no cabeçalho');
+  // Nem desce para fora da moldura: se o agradecimento não cabe, ele sai
+  // inteiro (nunca pela metade, nunca abaixo da página).
+  for (const l of transbordado.linhas) {
+    assert.ok(_internos.caixaDaLinha(l).y0 >= INTERIOR.y0, `${l.papel} abaixo da moldura no último recurso`);
+  }
+  const agrUltimo = transbordado.linhas.filter((l) => l.papel === 'agradecimento');
+  assert.equal(transbordado.agradecimentoOmitido, agrUltimo.length === 0);
+  if (agrUltimo.length) assert.equal(agrUltimo.map((l) => l.trechos.map((t) => t.t).join('')).join(' '), AGRADECIMENTO);
 
   // A folga do módulo não é menor que a combinada, e as zonas são as medidas
   // neste fundo (o hash dele é conferido no teste do fundo).

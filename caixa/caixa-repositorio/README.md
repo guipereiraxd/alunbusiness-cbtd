@@ -301,6 +301,31 @@ fica no repositório (o `.firebaserc` é ignorado pelo git).
    exige pelo menos 5, com valor próprio, e confere que o nome largo fica a
    60 pt ou mais da moldura).
 
+   **Agradecimento** (09/12/2026, texto do responsável do projeto): fecha o
+   bloco central, abaixo do texto da palestra, um degrau menor que ele (10,5
+   pt com o texto da palestra em 12, no caso comum), com a última frase
+   ("Obrigado por fazer parte dessa construção!") em SemiBold. O texto está
+   em `AGRADECIMENTO` (`functions/src/pdf/certificado.js`), com a grafia
+   "Caixa" da nova identidade. Para ele caber, o respiro entre o bloco e o
+   signatário caiu de 36 para 24 pt, o nome pode ser composto em vários
+   corpos até achar o maior que cabe, e o título "Certificado de
+   participação" fica sempre ao menos 2 pt abaixo do nome (por isso o
+   tamanho do título pode variar entre certificados da mesma sessão). A
+   preferência do nome continua a do DESIGN §8: uma linha de 30 pt para
+   cima antes de duas linhas maiores, e o mínimo de 22 pt antes de encolher
+   o nome mais (o texto da palestra e o agradecimento descem até 9 e 8 pt
+   primeiro). Com o título real da sessão (56 caracteres) e signatário com
+   cargo: nome curto em 40 pt; nomes de 69 a 90 caracteres entre 30 e 27
+   pt, com o texto da palestra em 12 ou 11,5. Com o título de 180: 30 pt
+   (69 caracteres), 25 (79) e 22 (90, ou o pior caso permitido, nome de
+   150, em quatro linhas). Nomes de ~140 caracteres todos em maiúsculas
+   ficam em 22 pt com o texto em 10 e o agradecimento em 8,5. Só entradas
+   absurdas (glifos de uso privado em todos os campos) chegam ao último
+   recurso, que tira o agradecimento em vez de deixá-lo sair da página.
+   Mudar o texto é mudar a constante e o literal do teste (`AGRADECIMENTO`
+   em `functions/test/pdf.test.js`); textos bem mais longos que este exigem
+   rever o encaixe (o teste do pior caso falha antes).
+
    **Se o fundo mudar**: (1) peça a arte exportada **sem logos**, com a faixa
    do cabeçalho em branco, em proporção A4 paisagem (√2 : 1, tolerância de
    0,5%), em RGB. Para a impressão sair mais nítida que a atual (~128 ppi na

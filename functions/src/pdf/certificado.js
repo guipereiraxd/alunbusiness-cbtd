@@ -525,26 +525,31 @@ const PENALIDADE_PARTICULA = 3;
  * 1) uma linha de 40 a 30 pt; 2) duas linhas equilibradas de 34 a 22 pt, sem
  * terminar a primeira numa partícula se isso custar até PENALIDADE_PARTICULA
  * pt; 3) uma linha de 29 a 22 pt (nome sem espaços); 4) fora do previsto (só
- * com entradas extremas): três linhas a 22 pt, encolhendo até `minimo` (14
- * pt; menos só no aperto de comporCorpo) se preciso, em quebra equilibrada
- * (o nome é centrado; ver quebrarEquilibrado).
+ * com entradas extremas): até quatro linhas a 22 pt, encolhendo até `minimo`
+ * (14 pt; menos só no aperto de comporCorpo) se preciso, em quebra
+ * equilibrada (o nome é centrado; ver quebrarEquilibrado). Quatro linhas, e
+ * não três, desde o agradecimento (09/12/2026): o nome de 150 caracteres só
+ * cabe a 22 pt na coluna em quatro, e encolher o nome abaixo do mínimo do
+ * DESIGN §8 seria pior que uma linha a mais.
+ * `teto` limita o maior corpo tentado: comporCorpo pede versões cada vez
+ * menores do mesmo nome até achar uma que caiba com o resto do bloco.
  * Nunca corta: o último recurso ainda fatia palavras gigantes por caractere.
  */
-function ajustarNome(nome, fonte, largura, minimo = 14) {
+function ajustarNome(nome, fonte, largura, minimo = 14, teto = NOME_MAX) {
   const palavras = paraPalavras([{ t: nome, f: fonte }]);
   const resultado = (tamanho, linhas, foraDoPadrao = false) => ({
     tamanho,
     linhas: linhas.map((l) => montarTrechos(l)),
     foraDoPadrao,
   });
-  for (let s = NOME_MAX; s >= NOME_MIN_UMA_LINHA; s -= 1) {
+  for (let s = Math.min(teto, NOME_MAX); s >= NOME_MIN_UMA_LINHA; s -= 1) {
     if (larguraLinha(palavras, s) <= largura) return resultado(s, [palavras]);
   }
   // Maior corpo em que alguma divisão cabe (pode terminar em partícula). A
   // partir dele, desce até PENALIDADE_PARTICULA pt procurando uma divisão
   // sem partícula; se não houver, fica com a do maior corpo.
   let primeira = null;
-  for (let s = NOME_MAX_DUAS_LINHAS; s >= NOME_MIN; s -= 1) {
+  for (let s = Math.min(teto, NOME_MAX_DUAS_LINHAS); s >= NOME_MIN; s -= 1) {
     if (primeira && primeira.tamanho - s > PENALIDADE_PARTICULA) break;
     const semParticula = quebrarEmDuas(palavras, s, largura, false);
     if (semParticula) return resultado(s, semParticula);
@@ -554,12 +559,12 @@ function ajustarNome(nome, fonte, largura, minimo = 14) {
     }
   }
   if (primeira) return resultado(primeira.tamanho, primeira.linhas);
-  for (let s = NOME_MIN_UMA_LINHA - 1; s >= NOME_MIN; s -= 1) {
+  for (let s = Math.min(teto, NOME_MIN_UMA_LINHA - 1); s >= NOME_MIN; s -= 1) {
     if (larguraLinha(palavras, s) <= largura) return resultado(s, [palavras]);
   }
-  for (let s = NOME_MIN; s >= minimo; s -= 1) {
+  for (let s = Math.min(teto, NOME_MIN); s >= minimo; s -= 1) {
     const linhas = quebrarEquilibrado(palavras, s, largura);
-    if (linhas.length <= 3 || s === minimo) return resultado(s, linhas, true);
+    if (linhas.length <= 4 || s === minimo) return resultado(s, linhas, true);
   }
   // Inalcançável (o laço acima sempre retorna no mínimo); fica só para o
   // contrato da função nunca devolver undefined se alguém mexer nos limites.
@@ -812,20 +817,57 @@ function comporRodape(d, f) {
 }
 
 // ---------------------------------------------------------------------------
-// Bloco central: filete, título, abertura, nome e texto do PRD RF-09, cada
-// linha centrada na página
+// Bloco central: filete, título, abertura, nome, texto do PRD RF-09 e
+// agradecimento, cada linha centrada na página
 // ---------------------------------------------------------------------------
+// Agradecimento de fechamento, texto do responsável do projeto (09/12/2026),
+// com a grafia da marca da nova identidade ("Caixa", como no resto do
+// certificado e no aviso-v3). A última frase sai em SemiBold, como despedida.
+const AGRADECIMENTO = Object.freeze({
+  texto: 'O futuro da Caixa também é construído pela forma como suas pessoas aprendem, evoluem e se '
+    + 'preparam para novos desafios. Sua participação neste momento de planejamento estratégico '
+    + 'representa uma contribuição importante não apenas para o futuro das escolas temáticas e da '
+    + 'Universidade Corporativa, mas para a própria transformação da Caixa e sua capacidade de '
+    + 'continuar gerando valor para milhões de brasileiros.',
+  despedida: 'Obrigado por fazer parte dessa construção!',
+});
+// Corpo do agradecimento em relação ao texto da palestra: um degrau abaixo,
+// para não competir com ele, e nunca abaixo de 8 pt (só no último recurso).
+const corpoAgradecimento = (tCorpo) => Math.max(8, Math.round((tCorpo - 1.5) * 2) / 2);
+
 const T_TITULO = 26;
+// O título nunca disputa com o nome: fica sempre ao menos 2 pt abaixo dele.
+// Só muda quando o nome desce abaixo de 28 pt, o que acontece com nomes de
+// ~80 caracteres ou mais (com o título real da sessão, de 56 caracteres, o
+// de 90 sai em 27 pt e o título em 25), com nomes longos em maiúsculas e com
+// títulos de sessão perto de 180 caracteres. Por isso o tamanho do título
+// pode variar entre certificados da mesma sessão. O piso (10) fica abaixo
+// do menor nome possível (12, no último recurso), para a regra valer sempre.
+const T_TITULO_MIN = 10;
+const tamanhoTitulo = (tNome) => Math.max(T_TITULO_MIN, Math.min(T_TITULO, tNome - 2));
 const T_ABERTURA = 14;
 const ENTRELINHA_NOME = 1.14;
-// Distância mínima do bloco ao cabeçalho e ao rodapé.
+// Distância mínima do bloco ao cabeçalho e ao rodapé. Embaixo era 36 até o
+// agradecimento entrar: o signatário fecha o texto como numa carta, e os
+// 12 pt a menos são o que deixa um nome largo de duas linhas na faixa livre
+// com o agradecimento abaixo dele.
 const RESPIRO_CAB = 40;
-const RESPIRO_ROD = 36;
+const RESPIRO_ROD = 24;
 // Filete azul e laranja acima do título, curto e centrado.
 const FILETE = Object.freeze({ azul: 28, laranja: 12, espessura: 3 });
 // Quanto o bloco pode sair do centro óptico para o nome largo caber na faixa
-// livre. Mais que isso desequilibra a página; aí vale o nome na coluna.
-const DESLOCAMENTO_MAX = 36;
+// livre. Mais que isso desequilibra a página; aí vale o nome na coluna. Era
+// 36; com o agradecimento o bloco ocupa quase toda a altura livre, então o
+// desvio pesa menos na página. Com signatário de uma linha, 48 mantém um
+// nome de 90 caracteres com o título de 180 em 27 pt e duas linhas (em 36,
+// ele caía para 23). Com signatário e cargo o rodapé sobe e esse caso fica
+// em 22 pt, três linhas, com 36 ou com 48.
+const DESLOCAMENTO_MAX = 48;
+// Primeira passada: nome de 28 pt para cima, texto da palestra de 12 pt para
+// cima e respiro de pelo menos 0,7. É uma troca consciente: sem ela, um nome
+// de 69 caracteres com o título real ficava até 4 pt maior (34 contra 30), à
+// custa do texto da palestra em 11 pt e do agradecimento em 9,5.
+const NOME_CONFORTAVEL = 28;
 
 function comporCorpo(d, f, areaTopo, areaBase) {
   // Texto do PRD RF-09, em sequência com a abertura e o nome acima.
@@ -840,33 +882,67 @@ function comporCorpo(d, f, areaTopo, areaBase) {
       f: f.regular,
     },
   ]);
+  const palavrasAgradecimento = paraPalavras([
+    { t: `${AGRADECIMENTO.texto} `, f: f.regular },
+    { t: AGRADECIMENTO.despedida, f: f.semibold },
+  ]);
   const areaAltura = areaTopo - areaBase;
-  // Duas versões do nome: a larga (vale só se cada linha ficar livre das
-  // zonas, o que na prática quer dizer dentro da faixa livre) e a da coluna
-  // (sempre livre). A larga vem primeiro: nome maior é o que o participante
-  // procura no certificado. Se as duas saem iguais (nome que cabe inteiro na
-  // coluna), a segunda não acrescenta nada.
-  const nomeLargo = ajustarNome(d.nome, f.bold, LARGURA_NOME_LARGA);
-  const nomeColuna = ajustarNome(d.nome, f.bold, LARGURA_COLUNA);
+  // Versões do nome: na medida larga (vale só se cada linha ficar livre das
+  // zonas, o que na prática quer dizer dentro da faixa livre) e na da coluna
+  // (sempre livre), cada uma em todos os corpos de que ela é capaz, de 40 a
+  // 14 pt. Com o agradecimento, o que fica abaixo do nome cresceu e o nome
+  // largo, preso à faixa livre, nem sempre cabe no maior corpo: antes de cair
+  // para a coluna (bem menor em nomes longos), tenta o largo um pouco menor.
+  // Ordem de preferência, a mesma de ajustarNome: (0) uma linha de 30 pt para
+  // cima; (1) o restante do padrão (duas linhas de 34 a 22, uma linha de 29 a
+  // 22); (2) fora do padrão, mas no mínimo de 22 do DESIGN §8 (três ou quatro
+  // linhas); (3) abaixo de 22, só se nada acima couber nem com o corpo no
+  // mínimo (ver as passadas). Dentro de cada grupo, corpo maior primeiro,
+  // depois menos linhas, depois a medida larga. Versões iguais entram uma vez.
   const texto = (n) => `${n.tamanho}|${n.linhas.map((l) => l.map((tr) => tr.t).join('')).join('\n')}`;
-  const nomes = texto(nomeLargo) === texto(nomeColuna) ? [nomeLargo] : [nomeLargo, nomeColuna];
+  const grupo = (n) => {
+    if (n.tamanho < NOME_MIN) return 3;
+    if (n.foraDoPadrao) return 2;
+    return n.linhas.length === 1 && n.tamanho >= NOME_MIN_UMA_LINHA ? 0 : 1;
+  };
+  const vistos = new Set();
+  const nomes = [];
+  for (let teto = NOME_MAX; teto >= 14; teto -= 1) {
+    for (const largura of [LARGURA_NOME_LARGA, LARGURA_COLUNA]) {
+      const n = ajustarNome(d.nome, f.bold, largura, 14, teto);
+      if (n.tamanho > teto || vistos.has(texto(n))) continue;
+      vistos.add(texto(n));
+      nomes.push({ ...n, larga: largura === LARGURA_NOME_LARGA });
+    }
+  }
+  nomes.sort((a, b) => grupo(a) - grupo(b) || b.tamanho - a.tamanho
+    || a.linhas.length - b.linhas.length || Number(b.larga) - Number(a.larga));
+  const noMinimo = nomes.filter((n) => n.tamanho >= NOME_MIN);
+  const abaixoDoMinimo = nomes.filter((n) => n.tamanho < NOME_MIN);
 
-  // Mede o bloco para um nome, um corpo e um fator de respiro.
-  const medirBloco = (nome, tCorpo, respiro) => {
+  // Mede o bloco para um nome, um corpo e um fator de respiro. Sem o
+  // agradecimento só no último recurso (ver o fim da função).
+  const medirBloco = (nome, tCorpo, respiro, comAgradecimento = true) => {
+    const tAgr = corpoAgradecimento(tCorpo);
     const linhasCorpo = quebrarGuloso(palavrasCorpo, tCorpo, LARGURA_COLUNA);
+    const linhasAgr = comAgradecimento ? quebrarGuloso(palavrasAgradecimento, tAgr, LARGURA_COLUNA) : [];
     const g = {
       fileteTitulo: 20 * respiro,
       tituloAbertura: 24 * respiro,
       aberturaNome: 18 * respiro,
       nomeCorpo: 22 * respiro,
+      corpoAgradecimento: 18 * respiro,
     };
     const lhCorpo = tCorpo * 1.55;
+    const lhAgr = tAgr * 1.5;
     const lhNome = nome.tamanho * ENTRELINHA_NOME;
-    const altura = FILETE.espessura + g.fileteTitulo + CAP * T_TITULO + DESC * T_TITULO + g.tituloAbertura
+    const tTitulo = tamanhoTitulo(nome.tamanho);
+    const altura = FILETE.espessura + g.fileteTitulo + CAP * tTitulo + DESC * tTitulo + g.tituloAbertura
       + CAP * T_ABERTURA + DESC * T_ABERTURA + g.aberturaNome
       + CAP * nome.tamanho + lhNome * (nome.linhas.length - 1) + DESC * nome.tamanho + g.nomeCorpo
-      + CAP * tCorpo + lhCorpo * (linhasCorpo.length - 1) + DESC * tCorpo;
-    return { nome, altura, linhasCorpo, g, lhCorpo, lhNome, tCorpo };
+      + CAP * tCorpo + lhCorpo * (linhasCorpo.length - 1) + DESC * tCorpo
+      + (linhasAgr.length ? g.corpoAgradecimento + CAP * tAgr + lhAgr * (linhasAgr.length - 1) + DESC * tAgr : 0);
+    return { nome, altura, linhasCorpo, linhasAgr, g, lhCorpo, lhAgr, lhNome, tCorpo, tAgr, tTitulo };
   };
 
   // Topo do bloco centrado no espaço livre com leve viés para cima (centro
@@ -876,9 +952,9 @@ function comporCorpo(d, f, areaTopo, areaBase) {
     const linhas = [];
     let y = topo;
     const filete = { x: CENTRO_X - (FILETE.azul + FILETE.laranja) / 2, y: y - FILETE.espessura };
-    y -= FILETE.espessura + m.g.fileteTitulo + CAP * T_TITULO;
-    linhas.push(linhaCentrada([{ t: 'Certificado de participação', f: f.semibold, cor: CORES.tinta }], y, T_TITULO, 'titulo'));
-    y -= DESC * T_TITULO + m.g.tituloAbertura + CAP * T_ABERTURA;
+    y -= FILETE.espessura + m.g.fileteTitulo + CAP * m.tTitulo;
+    linhas.push(linhaCentrada([{ t: 'Certificado de participação', f: f.semibold, cor: CORES.tinta }], y, m.tTitulo, 'titulo'));
+    y -= DESC * m.tTitulo + m.g.tituloAbertura + CAP * T_ABERTURA;
     linhas.push(linhaCentrada([{ t: 'A Alun Business agradece a participação de', f: f.regular, cor: CORES.texto }], y, T_ABERTURA, 'abertura'));
     y -= DESC * T_ABERTURA + m.g.aberturaNome + CAP * m.nome.tamanho;
     m.nome.linhas.forEach((trechos, i) => {
@@ -891,7 +967,13 @@ function comporCorpo(d, f, areaTopo, areaBase) {
       const trechos = montarTrechos(linha).map((tr) => ({ ...tr, cor: tr.f === f.semibold ? CORES.tinta : CORES.texto }));
       linhas.push(linhaCentrada(trechos, y, m.tCorpo, 'corpo'));
     });
-    return { linhas, filete, nome: m.nome, tCorpo: m.tCorpo };
+    y -= DESC * m.tCorpo + m.g.corpoAgradecimento + CAP * m.tAgr;
+    m.linhasAgr.forEach((linha, i) => {
+      if (i > 0) y -= m.lhAgr;
+      const trechos = montarTrechos(linha).map((tr) => ({ ...tr, cor: tr.f === f.semibold ? CORES.tinta : CORES.texto }));
+      linhas.push(linhaCentrada(trechos, y, m.tAgr, 'agradecimento'));
+    });
+    return { linhas, filete, nome: m.nome, tCorpo: m.tCorpo, tAgr: m.tAgr };
   };
 
   // Primeiro arranjo livre das zonas: no centro óptico ou, se o nome largo
@@ -912,13 +994,15 @@ function comporCorpo(d, f, areaTopo, areaBase) {
     return null;
   };
 
-  // Reduz primeiro o corpo e depois os respiros até caber, sem nunca cortar,
-  // e só aceita o arranjo em que nenhuma linha toca uma zona. O nome largo
-  // passa pela grade inteira antes do da coluna: a hierarquia pesa mais que
-  // um ponto de corpo. Testando os dois nomes a cada passo da grade, um
-  // título de 180 caracteres derrubava o nome de duas linhas de 34 para 26 pt
-  // (igual ao título) e o pior caso de 22 para 16 pt, só para manter o corpo
-  // em 14; assim eles ficam em 34 e 22 pt, com o corpo em 12,5.
+  // Para cada versão do nome (na ordem de preferência acima), reduz primeiro
+  // o corpo e depois os respiros até caber, sem nunca cortar, e só aceita o
+  // arranjo em que nenhuma linha toca uma zona: a hierarquia pesa mais que um
+  // ponto de corpo. Com o agradecimento (medido em 09/12/2026), com o título
+  // real da sessão (56 caracteres): nome curto em 40 pt com o texto da
+  // palestra em 12 e o agradecimento em 10,5; nomes de 69 a 90 caracteres
+  // entre 34 e 27 pt (30 a 27 com signatário e cargo). Com o título de 180 e
+  // signatário e cargo: 69 caracteres em 30, 79 em 25, 90 em 22 (três
+  // linhas); o pior caso (nome de 150) em 22 pt, quatro linhas.
   const tentar = (lista, respiros, corpos) => {
     for (const nome of lista) {
       for (const respiro of respiros) {
@@ -927,6 +1011,7 @@ function comporCorpo(d, f, areaTopo, areaBase) {
           if (m.altura > areaAltura) continue;
           // Mesma quantidade de linhas, então a altura medida continua valendo.
           m.linhasCorpo = quebrarEquilibrado(palavrasCorpo, tCorpo, LARGURA_COLUNA);
+          m.linhasAgr = quebrarEquilibrado(palavrasAgradecimento, m.tAgr, LARGURA_COLUNA);
           const r = arranjar(m);
           if (r) return r;
         }
@@ -934,24 +1019,34 @@ function comporCorpo(d, f, areaTopo, areaBase) {
     }
     return null;
   };
-  const normal = tentar(nomes, [1, 0.85, 0.7, 0.55], [14, 13.5, 13, 12.5, 12, 11.5, 11]);
+  const confortavel = tentar(noMinimo.filter((n) => n.tamanho >= NOME_CONFORTAVEL), [1, 0.85, 0.7], [14, 13.5, 13, 12.5, 12]);
+  if (confortavel) return confortavel;
+  const normal = tentar(noMinimo, [1, 0.85, 0.7, 0.55], [14, 13.5, 13, 12.5, 12, 11.5, 11]);
   if (normal) return normal;
   // Fora do previsto. Texto comum dentro dos limites (inclusive o pior caso,
-  // nome de 150 e título de 180) cabe acima; aqui só chegam campos do admin
-  // no limite e cheios de símbolos largos ("⟷", "‱"), que o envio de teste
-  // mostraria. Continua encolhendo antes de desistir, por último também o
-  // nome (até 12 pt, na coluna).
-  const nomeMinimo = ajustarNome(d.nome, f.bold, LARGURA_COLUNA, 12);
-  const apertado = tentar([...nomes, nomeMinimo], [0.55, 0.4], [10.5, 10, 9.5, 9]);
+  // nome de 150 e título de 180) cabe acima; aqui chegam nomes longos em
+  // maiúsculas perto do limite e campos do admin no limite e cheios de
+  // símbolos largos ("⟷", "‱"), que o envio de teste mostraria. Encolhe o
+  // corpo antes do nome: primeiro as versões de 22 pt ou mais com o corpo
+  // até 9; só então as menores que 22, por último até 12 pt na coluna.
+  const apertado = tentar(noMinimo, [0.55, 0.4], [10.5, 10, 9.5, 9]);
   if (apertado) return apertado;
+  const nomeMinimo = ajustarNome(d.nome, f.bold, LARGURA_COLUNA, 12);
+  const pequeno = tentar([...abaixoDoMinimo, nomeMinimo], [0.7, 0.55, 0.4], [11, 10.5, 10, 9.5, 9]);
+  if (pequeno) return pequeno;
   // Último recurso, para não falhar o envio: tudo no menor tamanho, na coluna
   // (que nunca toca zona), com o topo logo abaixo do cabeçalho para o título
   // nunca subir sobre ele. O bloco pode descer sobre o rodapé; transbordou
   // marca isso no plano. Só entradas absurdas chegam aqui (glifo de uso
   // privado de 2,66 em em todos os campos, ou símbolos largos também nas
-  // duas linhas do signatário); o teste de zonas exercita a primeira.
-  const m = medirBloco(nomeMinimo, 9, 0.4);
-  return { ...posicionar(m, Math.min(topoIdeal(m), areaTopo)), transbordou: true };
+  // duas linhas do signatário); o teste de zonas exercita a primeira. Se nem
+  // assim o bloco termina dentro da moldura, o agradecimento (texto fixo)
+  // sai, em vez de descer para fora da página ou por cima do código.
+  const topoUltimo = (m) => Math.min(topoIdeal(m), areaTopo);
+  let m = medirBloco(nomeMinimo, 9, 0.4);
+  const semAgradecimento = topoUltimo(m) - m.altura < INTERIOR.y0;
+  if (semAgradecimento) m = medirBloco(nomeMinimo, 9, 0.4, false);
+  return { ...posicionar(m, topoUltimo(m)), transbordou: true, agradecimentoOmitido: semAgradecimento };
 }
 
 // ---------------------------------------------------------------------------
@@ -978,7 +1073,9 @@ function comporLayout(d, f, marcaPng) {
     filete: corpo.filete,
     nome: corpo.nome,
     tCorpo: corpo.tCorpo,
+    tAgradecimento: corpo.tAgr,
     transbordou: corpo.transbordou === true,
+    agradecimentoOmitido: corpo.agradecimentoOmitido === true,
     linhas: [...cabecalho.linhas, ...corpo.linhas, ...rodape.linhas],
   };
 }
