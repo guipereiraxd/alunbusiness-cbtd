@@ -252,6 +252,59 @@ test('marca Caixa: marcador pendente sem aprovação; arquivo oficial só com ap
   assert.ok(!pdftotext(aprovada).includes('marca oficial pendente'));
 });
 
+test('marca Caixa: o PNG do deploy é o SVG oficial rasterizado, sem recolorir nem recortar', async () => {
+  // O PNG (functions/assets/marca/caixa-oficial.png) foi gerado em 09/12/2026
+  // a partir de caixa/assets/marca/caixa-logotipo.svg, o arquivo intacto da
+  // Central da Marca. Esta trava pega troca por arquivo recolorido, cortado,
+  // com margem a mais ou em resolução baixa demais para impressão.
+  const UPNG = require('@pdf-lib/upng').default || require('@pdf-lib/upng');
+  const { ARQUIVO_MARCA_CAIXA } = require('../src/config');
+  const svg = fs.readFileSync(path.join(__dirname, '..', '..', 'caixa', 'assets', 'marca', 'caixa-logotipo.svg'), 'utf8');
+  const [, vbW, vbH] = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/).map(Number);
+  const coresSvg = new Set([...svg.matchAll(/<path\b[^>]*\bfill="#([0-9A-Fa-f]{6})"/g)].map((m) => m[1].toUpperCase()));
+  assert.ok(coresSvg.size >= 2, 'o SVG oficial deveria ter o azul e o laranja');
+
+  const img = UPNG.decode(fs.readFileSync(ARQUIVO_MARCA_CAIXA));
+  const { width: W, height: H } = img;
+  const rgba = new Uint8Array(UPNG.toRGBA8(img)[0]);
+  assert.ok(Math.abs(W / H - vbW / vbH) / (vbW / vbH) < 0.002, `proporção ${W}x${H} difere do viewBox ${vbW}x${vbH}`);
+  // Até 40 pt de altura no certificado: 300 px dão ~540 dpi.
+  assert.ok(H >= 300, `resolução baixa para impressão: ${H} px de altura`);
+
+  const hex = (i) => [rgba[i], rgba[i + 1], rgba[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const coresPng = new Set();
+  let minX = W; let maxX = -1; let minY = H; let maxY = -1;
+  for (let y = 0; y < H; y += 1) {
+    for (let x = 0; x < W; x += 1) {
+      const i = (y * W + x) * 4;
+      const a = rgba[i + 3];
+      if (a === 0) continue;
+      if (a === 255) coresPng.add(hex(i));
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  assert.deepEqual([...coresPng].sort(), [...coresSvg].sort(), 'cores opacas do PNG = cores do SVG oficial');
+  assert.deepEqual([minX, minY, maxX, maxY], [0, 0, W - 1, H - 1], 'o desenho ocupa a área toda: sem corte e sem margem extra');
+  assert.equal(rgba[3], 0, 'fundo transparente');
+
+  // Sem marcaCaixaPng nas opções, o certificado aprovado usa este arquivo.
+  const bytes = await gerarCertificado({ ...BASE, nome: 'Ana', marcaAprovada: true });
+  assert.ok(bytes.length < LIMITE_BYTES);
+  const doc = await PDFDocument.load(bytes);
+  const imagens = [];
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFRawStream && String(obj.dict.get(PDFName.of('Subtype'))) === '/Image'
+      && String(obj.dict.get(PDFName.of('ColorSpace'))) === '/DeviceRGB') {
+      imagens.push(`${obj.dict.get(PDFName.of('Width'))}x${obj.dict.get(PDFName.of('Height'))}`);
+    }
+  }
+  assert.ok(imagens.includes(`${W}x${H}`), `logo da Caixa não incorporado: ${imagens.join(', ')}`);
+  if (temPdftotext) assert.ok(!pdftotext(bytes).includes('marca oficial pendente'));
+});
+
 test('entrada inválida falha cedo com TypeError', async () => {
   await assert.rejects(gerarCertificado({ ...BASE, nome: ' ' }), TypeError);
   await assert.rejects(gerarCertificado({ ...BASE, nome: 'Ana', titulo: '' }), TypeError);

@@ -1226,7 +1226,33 @@ test("index: exporta as nove funções em southamerica-east1", () => {
 // ---------------------------------------------------------------------------
 
 const fsNode = require("node:fs");
-const MARCA_INSTALADA = fsNode.existsSync(config.ARQUIVO_MARCA_CAIXA);
+const path = require("node:path");
+
+/**
+ * Simula um deploy SEM o arquivo oficial da marca Caixa. O arquivo está no
+ * repositório desde 09/12/2026; sem isto, as travas de "marca aprovada sem
+ * arquivo" deixariam de ser exercitadas. Fora do emulador (variáveis limpas)
+ * e com o existsSync do arquivo respondendo false, como num deploy que o
+ * perdeu.
+ */
+async function semMarcaNoDeploy(fn) {
+  const original = fsNode.existsSync;
+  const envAntes = { FUNCTIONS_EMULATOR: process.env.FUNCTIONS_EMULATOR, FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST };
+  delete process.env.FUNCTIONS_EMULATOR;
+  delete process.env.FIRESTORE_EMULATOR_HOST;
+  fsNode.existsSync = (p) => (path.resolve(String(p)) === path.resolve(config.ARQUIVO_MARCA_CAIXA) ? false : original(p));
+  try {
+    assert.equal(config.marcaCaixaDisponivel(), false, "a simulação precisa esconder o arquivo");
+    return await fn();
+  } finally {
+    fsNode.existsSync = original;
+    for (const [k, v] of Object.entries(envAntes)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
 const DEPS_FALSAS = {
   gerarCertificado: async () => new Uint8Array([37, 80, 68, 70, 45]),
   montarEmail: async ({ primeiroNome }) => ({ subject: "Assunto", text: `Olá, ${primeiroNome}!`, html: "<p>x</p>" }),
@@ -1592,28 +1618,36 @@ test("A32: saudação do e-mail normaliza nome em caixa alta (Olá, Maria!)", as
 
 test("A04: marca aprovada sem o arquivo oficial não abre sessão real nem gera PDF real", async () => {
   const real = sessaoWorker({ certificado: { ativo: true, titulo: "Palestra", dataTexto: "8 de dezembro de 2026", marcaAprovada: true, atrasoMinutos: 30 } });
-  if (MARCA_INSTALADA) {
-    await envios.prepararMensagem({ sessao: real, nome: "Ana", email: "a@x.com", codigo: "CX-A", deps: DEPS_FALSAS });
-    return;
-  }
-  await assert.rejects(envios.prepararMensagem({ sessao: real, nome: "Ana", email: "a@x.com", codigo: "CX-A", deps: DEPS_FALSAS }), /caixa-oficial\.png/);
-  // Demonstração pode usar o marcador.
-  await envios.prepararMensagem({ sessao: { ...real, demo: true }, nome: "Ana", email: "a@x.com", codigo: "CX-A", deps: DEPS_FALSAS });
-
   const rascunho = (demo) => ({
     ...sessaoDeTeste("rascunho"),
     demo,
     certificado: { ativo: true, titulo: "Palestra", dataTexto: "8 de dezembro de 2026", marcaAprovada: true, testeEnviadoEm: util.ts(Date.now()) },
     email: { assunto: "Assunto" },
   });
-  await comMemDb({ "caixa_sessoes/ses_reaaaaaaaa": rascunho(false), "caixa_sessoes/ses_demoaaaaaa": rascunho(true) }, async () => {
-    const item = async (sid) => (await chamarAdmin("sessoes.checklist", { sessaoId: sid })).find((i) => i.item === "Certificado configurado e testado");
+  const item = async (sid) => (await chamarAdmin("sessoes.checklist", { sessaoId: sid })).find((i) => i.item === "Certificado configurado e testado");
+
+  // Deploy que perdeu o arquivo: sessão real não gera PDF, não passa no
+  // checklist e não faz envio de teste; demonstração segue com o marcador.
+  await semMarcaNoDeploy(async () => {
+    await assert.rejects(envios.prepararMensagem({ sessao: real, nome: "Ana", email: "a@x.com", codigo: "CX-A", deps: DEPS_FALSAS }), /caixa-oficial\.png/);
+    await envios.prepararMensagem({ sessao: { ...real, demo: true }, nome: "Ana", email: "a@x.com", codigo: "CX-A", deps: DEPS_FALSAS });
+    await comMemDb({ "caixa_sessoes/ses_reaaaaaaaa": rascunho(false), "caixa_sessoes/ses_demoaaaaaa": rascunho(true) }, async () => {
+      const r = await item("ses_reaaaaaaaa");
+      assert.equal(r.ok, false);
+      assert.match(r.detalhe, /arquivo oficial da marca Caixa/);
+      const d = await item("ses_demoaaaaaa");
+      assert.equal(d.ok, true, d.detalhe);
+      await assert.rejects(chamarAdmin("envios.teste", { sessaoId: "ses_reaaaaaaaa", nome: "Pessoa Teste", email: "t@exemplo.com" }), recusa("marca_ausente"));
+    });
+  });
+
+  // Com o arquivo do repositório (o que vai no deploy): sessão real gera o PDF
+  // e o item do checklist fica cumprido.
+  assert.ok(fsNode.existsSync(config.ARQUIVO_MARCA_CAIXA), "functions/assets/marca/caixa-oficial.png precisa estar no repositório");
+  await envios.prepararMensagem({ sessao: real, nome: "Ana", email: "a@x.com", codigo: "CX-A", deps: DEPS_FALSAS });
+  await comMemDb({ "caixa_sessoes/ses_reaaaaaaaa": rascunho(false) }, async () => {
     const r = await item("ses_reaaaaaaaa");
-    assert.equal(r.ok, false);
-    assert.match(r.detalhe, /arquivo oficial da marca Caixa/);
-    const d = await item("ses_demoaaaaaa");
-    assert.equal(d.ok, true, d.detalhe);
-    await assert.rejects(chamarAdmin("envios.teste", { sessaoId: "ses_reaaaaaaaa", nome: "Pessoa Teste", email: "t@exemplo.com" }), recusa("marca_ausente"));
+    assert.equal(r.ok, true, r.detalhe);
   });
 });
 
@@ -1731,8 +1765,9 @@ test("A27/A28: telão do admin sem 'em andamento'; troca de modo aparece mesmo c
 });
 
 /**
- * Simula o arquivo oficial da marca Caixa no deploy: marcaCaixaDisponivel()
- * dispensa o arquivo no emulador, e o arquivo real não está no repositório.
+ * Garante marcaCaixaDisponivel() verdadeiro pelo caminho do emulador, que
+ * dispensa o arquivo. Mantém estes testes independentes do arquivo real
+ * (functions/assets/marca/caixa-oficial.png), que o A04 confere à parte.
  */
 async function comMarcaNoDeploy(fn) {
   const antes = process.env.FUNCTIONS_EMULATOR;
@@ -1836,8 +1871,8 @@ test("A15 (servidor): ligar o envio em sessão aberta sem marca aprovada ou sem 
   );
 
   // Sessão real sem o arquivo oficial da marca no deploy: recusa, como o checklist.
-  if (!MARCA_INSTALADA) {
-    await comMemDb({ [SES_A15]: sessaoA15("aberta", { ativo: false }) }, (banco) =>
+  await semMarcaNoDeploy(() =>
+    comMemDb({ [SES_A15]: sessaoA15("aberta", { ativo: false }) }, (banco) =>
       assert.rejects(salvarA15({ certificado: { ativo: true } }), (e) => {
         assert.ok(recusa("certificado")(e));
         assert.equal(e.details.faltam.length, 1);
@@ -1845,8 +1880,8 @@ test("A15 (servidor): ligar o envio em sessão aberta sem marca aprovada ou sem 
         assert.equal(banco.ler(SES_A15).certificado.ativo, false);
         return true;
       })
-    );
-  }
+    )
+  );
 
   // Uma regra só: a função usada pelo salvar é a mesma do item do checklist.
   const rascunho = sessaoA15("rascunho", { marcaAprovada: false, testeEnviadoEm: null });

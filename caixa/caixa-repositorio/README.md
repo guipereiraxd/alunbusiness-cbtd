@@ -235,11 +235,24 @@ fica no repositório (o `.firebaserc` é ignorado pelo git).
    Sem codebase próprio, as funções do `/caixa/` dividiriam o `default` com
    ela, e cada deploy a compararia com o código de `functions/`, onde ela não
    existe.
-4. **Marca oficial antes de sessão real com marca aprovada**: quando chegar o
-   arquivo oficial da marca Caixa, junto com a autorização de uso, salve-o
-   como `functions/assets/marca/caixa-oficial.png` e repita o passo 3. O PDF
-   do envio pós-conclusão só usa o arquivo que estiver no deploy. Decida
-   antes se esse arquivo entra no git: o repositório é público.
+4. **Marca oficial no certificado**: `functions/assets/marca/caixa-oficial.png`
+   está no repositório desde 09/12/2026. É o SVG intacto da Central da Marca
+   (`caixa/assets/marca/caixa-logotipo.svg`, o mesmo do cabeçalho, uso
+   autorizado) rasterizado em 1682×400 px com fundo transparente, sem
+   recolorir nem recortar. O PDF do envio só usa o arquivo que estiver no
+   deploy: se ele mudar, repita o passo 3. Para refazer a partir do SVG
+   (por exemplo, quando chegar outra versão da Central), basta um HTML com
+   `<img src="caixa-logotipo.svg" style="display:block;width:1682px;height:400px">`
+   e fundo transparente, fotografado pelo Chrome headless:
+   ```bash
+   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \
+     --user-data-dir="$(mktemp -d)" --hide-scrollbars --force-color-profile=srgb \
+     --default-background-color=00000000 --window-size=1682,400 \
+     --force-device-scale-factor=1 --screenshot=caixa-oficial.png "file://$PWD/logo.html"
+   ```
+   A largura acompanha a proporção do `viewBox` (105,12 × 25). O teste
+   `functions/test/pdf.test.js` recusa PNG com proporção, cores ou margens
+   diferentes do SVG, ou com menos de 300 px de altura.
 5. **Site**: push na `main`; o workflow do GitHub Pages gera
    `assets/firebase-config.js` a partir dos secrets do repositório.
 6. **No console**: login por e-mail e senha habilitado no Authentication
@@ -469,9 +482,11 @@ esperado.
   oficiais de grafismo exigem login na Central da Marca. O logo oficial
   (`caixa/assets/marca/caixa-logotipo.svg`, arquivo intacto da Central da
   Marca, uso autorizado em 09/12/2026) está no cabeçalho de todas as
-  páginas, inclusive admin e telão. O certificado segue o fluxo próprio. Sem
-  `functions/assets/marca/caixa-oficial.png` no deploy, o PDF sai com o
-  marcador "marca oficial pendente", aceito só em sessão de demonstração. O
+  páginas, inclusive admin e telão. O certificado segue o fluxo próprio: usa
+  o mesmo logo rasterizado (`functions/assets/marca/caixa-oficial.png`, ver
+  Deploy, passo 4) só quando o uso das marcas está aprovado na sessão. Sem
+  aprovação, ou se o arquivo faltar no deploy, o PDF sai com o marcador
+  "marca oficial pendente", aceito só em sessão de demonstração. O
   checklist cobra a marca só quando o envio está ligado: aí, sessão real não
   abre sem o uso das marcas aprovado, sem o arquivo oficial no deploy e sem
   envio de teste válido. Com o envio desligado, a sessão abre com o motivo

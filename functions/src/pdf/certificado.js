@@ -32,8 +32,8 @@ const ARQUIVOS = {
   semibold: path.join(DIR_ASSETS, 'fontes', 'Inter_18pt-SemiBold.ttf'),
   bold: path.join(DIR_ASSETS, 'fontes', 'Inter_28pt-Bold.ttf'),
   alun: path.join(DIR_ASSETS, 'marca', 'alun-business-preto.png'),
-  // Só existe quando os arquivos oficiais da nova marca Caixa chegarem e o uso
-  // for aprovado (copiar o arquivo e refazer o deploy das funções). Até lá o
+  // PNG do logo oficial (ver src/config.js). Só entra no PDF com
+  // marcaAprovada; sem aprovação, ou num deploy que perdeu o arquivo, o
   // certificado mostra um marcador textual explícito. O caminho mora em
   // src/config.js para o checklist do admin conferir sem carregar pdf-lib.
   caixa: require('../config').ARQUIVO_MARCA_CAIXA,

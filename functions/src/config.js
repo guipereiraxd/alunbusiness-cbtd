@@ -161,10 +161,12 @@ const POLITICA = {
 // Versão do template do certificado gravada no job (rastreabilidade).
 const TEMPLATE_CERTIFICADO = "cert-v1";
 
-// Arquivo oficial da nova marca Caixa para o certificado. Não está no
-// repositório: chega com a aprovação de uso e exige novo deploy das funções.
-// Fica aqui (e não em src/pdf/certificado.js) para o checklist do admin
-// conferir a presença sem carregar pdf-lib.
+// Arquivo oficial da nova marca Caixa para o certificado: o SVG intacto da
+// Central da Marca (caixa/assets/marca/caixa-logotipo.svg, uso autorizado em
+// 09/12/2026) rasterizado em PNG, sem recolorir nem recortar (receita no
+// README da área; o teste de PDF confere a fidelidade). Trocar o arquivo
+// exige novo deploy das funções. Fica aqui (e não em src/pdf/certificado.js)
+// para o checklist do admin conferir a presença sem carregar pdf-lib.
 const ARQUIVO_MARCA_CAIXA = path.join(__dirname, "..", "assets", "marca", "caixa-oficial.png");
 
 /** Emulador local (functions ou processo de teste ligado ao Firestore emulado). */
