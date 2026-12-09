@@ -292,7 +292,7 @@ strong,b{font-weight:700;color:var(--cx-tinta)}
 .cab-sep{flex:none;width:1px;height:26px;background:var(--cx-linha-2)}
 .cab-alun{flex:none;display:block;width:auto;height:14px}
 @media (min-width:720px){ .cab-caixa{height:24px} .cab-alun{height:16px} .cab-sep{height:30px} }
-.cab-ctx{margin:0;font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--cx-tx-2);
+.cab-ctx{margin:0;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--cx-tx-2);
   text-align:right;line-height:1.35}
 @media (max-width:639px){ .cab-ctx{display:none} }
 
