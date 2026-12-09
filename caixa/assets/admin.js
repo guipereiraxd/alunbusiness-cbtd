@@ -14,8 +14,12 @@
      a tela mostra de pessoa (lista de envios, busca de suporte) já chega
      mínimo e mascarado do servidor. "Sair" encerra o login e recarrega a
      página, para não sobrar nada em memória nem no DOM.
-   - Respostas individuais nunca são pedidas nem exibidas: o painel usa a
-     mesma VISAO agregada e protegida do telão (DESIGN §5.5).
+   - Respostas individuais nunca são pedidas ao servidor: o painel usa a
+     mesma VISAO agregada do telão (DESIGN §5.5). Não há número mínimo de
+     respostas por escola (decisão de 09/12/2026): uma escola com uma só
+     resposta mostra as percepções dessa pessoa, então a tela não promete
+     "respostas individuais nunca aparecem", só que nome e e-mail não
+     aparecem.
    - Toda ação irreversível passa por um diálogo de confirmação; onde o
      contrato pede motivo, o diálogo não deixa seguir sem ele.
    - Formatos de resposta do servidor são lidos com tolerância (lista solta ou
@@ -966,7 +970,7 @@
     return {
       abrir: { titulo: "Abrir a sessão para respostas?", ok: "Abrir sessão", perigo: false, motivo: false,
         texto: ["Ao abrir, os códigos anônimos das escolas (Escola A, B…) são sorteados e as versões de questionário, pontuação, práticas, recomendação, benchmarks e ROI ficam congeladas.",
-                "A lista de escolas e o limiar k deixam de ser editáveis. Para mudar a metodologia depois, será preciso duplicar a sessão.",
+                "A lista de escolas e a permissão do modo nominal deixam de ser editáveis. Para mudar a metodologia depois, será preciso duplicar a sessão.",
                 real && cert.ativo ? "Sessão real com certificado ativo: cada conclusão agenda o e-mail de agradecimento com o certificado para 30 minutos depois." :
                 real ? "Sessão real com o envio de certificado suspenso." : "Sessão de demonstração: e-mails só saem para os destinatários de teste."] },
       encerrar: { titulo: "Encerrar a coleta?", ok: "Encerrar coleta", perigo: true, motivo: false,
@@ -1137,14 +1141,13 @@
               ajuda: "Sem meta, o painel não mostra percentual de participação." }) +
       "</div></fieldset>";
 
-    h += '<fieldset class="cxa-fs"><legend>Privacidade e proteção de grupos</legend><div class="cxa-grade">' +
-      campo({ id: "cf-k", rotulo: "Mínimo de respostas por escola (k)", tipo: "number", min: 5, passo: 1, valor: pv.k != null ? pv.k : 5, desab: !rasc,
-              ajuda: "Nunca abaixo de 5. Escola com menos respostas não mostra nada." }) +
-      campo({ id: "cf-amostra", rotulo: "Ressalva de amostra limitada abaixo de", tipo: "number", min: 0, passo: 1,
-              valor: pv.amostraLimitadaAbaixoDe != null ? pv.amostraLimitadaAbaixoDe : 10, desab: !rasc }) +
+    // O selo "amostra limitada" não se configura aqui: é regra fixa do
+    // servidor (functions/src/motor/protecao.js), igual para toda sessão.
+    h += '<fieldset class="cxa-fs"><legend>Privacidade</legend><div class="cxa-grade">' +
       campo({ id: "cf-nominal", rotulo: "Permitir modo nominal (nomes reais das escolas no painel/telão)", tipo: "checkbox",
               valor: !!pv.nominalPermitido, desab: !rasc }) +
       '<p class="cxa-nota cxa-campo--largo">Modo atual: <b>' + (pv.modo === "nominal" ? "nominal" : "anônimo") + "</b>. A troca é feita no Painel, com confirmação.</p>" +
+      '<p class="cxa-nota cxa-campo--largo">O selo “amostra limitada” é regra fixa, igual em toda sessão (o limite aparece na legenda do Painel), e só pede cautela: nenhum resultado é escondido.</p>' +
       "</div></fieldset>";
 
     h += '<fieldset class="cxa-fs"><legend>Escolas da sessão</legend>' + htmlEscolasDaSessao(s, rasc) + "</fieldset>";
@@ -1260,8 +1263,7 @@
     if (rasc) {
       alt.data = valor("cf-data");
       alt.slug = valor("cf-slug").toLowerCase();
-      alt.privacidade = { k: Math.round(numeroDoCampo("cf-k")), amostraLimitadaAbaixoDe: Math.round(numeroDoCampo("cf-amostra") || 0),
-                          nominalPermitido: marcado("cf-nominal") };
+      alt.privacidade = { nominalPermitido: marcado("cf-nominal") };
       // Só manda a lista quando o catálogo carregou (senão iria vazia e
       // apagaria as escolas da sessão).
       if (document.querySelector(".cf-escola")) {
@@ -1284,10 +1286,6 @@
       if (!/^\d{4}-\d{2}-\d{2}$/.test(valor("cf-data"))) return erroNoForm(form, "Informe a data."), $("cf-data").focus();
       var sl = valor("cf-slug").toLowerCase();
       if (!RE_SLUG.test(sl) || sl.length < 3) return erroNoForm(form, "Slug inválido: letras minúsculas, números e hífen (3 a 60)."), $("cf-slug").focus();
-      var k = numeroDoCampo("cf-k");
-      if (k == null || isNaN(k) || k < 5 || k !== Math.round(k)) return erroNoForm(form, "k precisa ser um número inteiro de 5 para cima."), $("cf-k").focus();
-      var am = numeroDoCampo("cf-amostra");
-      if (am != null && (isNaN(am) || am < 0 || am > 1000 || am !== Math.round(am))) return erroNoForm(form, "Ressalva de amostra: número inteiro de 0 a 1000."), $("cf-amostra").focus();
       if (document.querySelector(".cf-escola") && !document.querySelector(".cf-escola:checked")) {
         anunciar("Nenhuma escola marcada: o checklist vai impedir a abertura.");
       }
@@ -2076,7 +2074,7 @@
   function pararPolling() { clearTimeout(ST.painel.timer); ST.painel.timer = null; }
 
   RENDER.painel = function (vista, id, g) {
-    vista.innerHTML = cabecalho("Painel", "Visão de operação: os mesmos agregados protegidos do telão, em tabelas. Respostas individuais nunca aparecem.") +
+    vista.innerHTML = cabecalho("Painel", "Visão de operação: os mesmos agregados do telão, em tabelas. Nenhum nome ou e-mail de quem respondeu aparece; em escola com uma só resposta, os números da escola são os dessa pessoa.") +
       '<div class="cxa-barra" id="pn-barra">' + htmlCarregando("Carregando sessões…") + "</div>" +
       '<p id="pn-estado" class="cxa-ao-vivo"></p><div id="pn-corpo"></div>';
     ST.painel.visao = null; ST.painel.assinatura = ""; ST.painel.falhas = 0; ST.painel.abertos = {}; ST.painel.ritmoAnomalo = false;
@@ -2185,7 +2183,7 @@
     var p = alvo === "nominal" ? dialogo({
       titulo: "Mostrar os nomes reais das escolas?",
       texto: ["O painel e o telão desta sessão passam a exibir os nomes oficiais das escolas, para todos que estiverem vendo, inclusive na projeção.",
-              "Escolas abaixo do mínimo de respostas continuam protegidas. Nenhum dado pessoal aparece em nenhum modo."],
+              "Nenhum nome ou e-mail de participante aparece em nenhum modo. Atenção: em escolas com poucas respostas, os números da escola podem refletir as percepções de uma única pessoa e, com o nome da escola na tela, quem conhece o grupo pode reconhecer quem respondeu."],
       rotuloOk: "Mudar para nominal", perigo: true, executar: trocar
     }) : trocar().then(function (x) { return x || true; }).catch(function (e) { anunciar(textoErro(e), "erro"); return null; });
     p.then(function (ok) {
@@ -2196,7 +2194,8 @@
     });
   };
 
-  var STATUS_ESCOLA = { sem_respostas: ["Sem respostas", "apagado"], aguardando: ["Aguardando respostas suficientes", "aviso"], elegivel: ["Elegível", "ok"] };
+  // "elegivel" é o valor de contrato da VISAO para escola com ao menos uma resposta.
+  var STATUS_ESCOLA = { sem_respostas: ["Sem respostas", "apagado"], elegivel: ["Com respostas", "ok"] };
   function htmlVisao(v) {
     var nomes = {}; (v.niveis || []).forEach(function (n) { nomes[n.nivel] = n.nome; });
     var rot = {}; (v.escolas || []).forEach(function (e) { rot[e.chave] = e.rotulo; });
@@ -2204,17 +2203,14 @@
     var h = "";
 
     /* Pulso */
-    var supr = p.respostas == null;
     // o servidor manda o rótulo em minúscula (o histórico o usa no meio da frase)
     var rotResp = String(p.rotuloRespostas || "Respostas válidas");
     rotResp = rotResp.charAt(0).toUpperCase() + rotResp.slice(1);
     h += '<section class="cxa-sec" aria-labelledby="pn-h-pulso"><h2 id="pn-h-pulso">Pulso</h2><div class="cxa-kpis">' +
-      kpi(rotResp, supr ? "—" : fmtInt(p.respostas), supr ? "suprimido para proteger grupos pequenos" : "") +
+      kpi(rotResp, p.respostas == null ? "—" : fmtInt(p.respostas), "") +
       kpi("Escolas com respostas", fmtInt(p.escolasComRespostas), "de " + fmtInt(p.escolasConfiguradas) + " configuradas") +
-      kpi("Escolas elegíveis", fmtInt(p.escolasElegiveis), "com ao menos k = " + fmtInt(ses.k) + " respostas") +
       kpi("Maturidade média (1–4)", p.media == null ? "—" : fmtMedia(p.media),
-          p.media == null ? (p.respostas === 0 || p.escolasComRespostas === 0 ? "Aguardando participantes" : "Aguardando respostas suficientes")
-                          : "Nível " + p.nivel + (nomes[p.nivel] ? " · " + nomes[p.nivel] : ""));
+          p.media == null ? p.mensagem || "Aguardando participantes" : "Nível " + p.nivel + (nomes[p.nivel] ? " · " + nomes[p.nivel] : ""));
     if (p.meta && p.meta.valor) {
       var pr = num(p.meta.progresso), pct = pr == null ? null : pr * 100; // fração de respostas/meta (pode passar de 1)
       h += kpi("Meta de público", fmtInt(p.meta.valor), pct == null ? "" : fmtPct(Math.round(pct)) + " atingido");
@@ -2224,11 +2220,7 @@
     if (ritmo) h += kpi("Conclusões no último minuto", fmtInt(ritmo.ultimoMinuto), "alerta acima de " + fmtInt(ritmo.limite) + " · só admin vê");
     h += "</div>";
     if (ritmo && ritmo.anomalo) h += htmlAlertaRitmo(ritmo, ses);
-    if (p.cobertura) {
-      var esc_ = Array.isArray(p.cobertura.escolas) ? p.cobertura.escolas.length : p.cobertura.escolas;
-      h += '<p class="cxa-nota">Cobertura das estatísticas Caixa: ' + esc(fmtInt(p.cobertura.n)) + " respostas em " + esc(fmtInt(esc_)) +
-        " escola(s). Grupos abaixo de k ficam fora quando o resíduo também é pequeno, para nenhuma diferença entre totais revelar uma escola.</p>";
-    }
+    h += '<p class="cxa-nota">As estatísticas da Caixa somam todas as escolas com respostas. Não há número mínimo por escola: em escolas com poucas respostas, os números podem refletir as percepções de uma única pessoa.</p>';
     h += '<p class="cxa-meta">Sessão ' + esc(ses.titulo || "") + " · " + esc(fmtDia(ses.data)) + " · " + esc(rotuloStatus(ses.status)) +
       " · modo " + (ses.modo === "nominal" ? "nominal" : "anônimo") + " · revisão " + esc(v.revisao != null ? v.revisao : "—") +
       " · agregado calculado em " + esc(fmtDataHora(v.atualizadoEm)) + "</p></section>";
@@ -2269,7 +2261,7 @@
     var h = '<section class="cxa-sec" aria-labelledby="pn-h-bench"><h2 id="pn-h-bench">Benchmark Brasil × EUA × Caixa</h2>' +
       '<div class="cxa-barra">' + campo({ id: "pn-bench-escola", rotulo: "Comparar também com a escola", tipo: "select", muda: "benchEscola", valor: sel,
         opcoes: [["", "— nenhuma —"]].concat(chaves.map(function (k) { return [k, rot[k] || k]; })),
-        ajuda: chaves.length ? "Só escolas elegíveis; cada série usa o próprio denominador." : "Nenhuma escola elegível ainda." }) + "</div>";
+        ajuda: chaves.length ? "Só escolas com respostas; cada série usa o próprio denominador." : "Nenhuma escola com respostas ainda." }) + "</div>";
     if (!series.length) return h + htmlVazio("Sem séries de benchmark nesta visão.") + "</section>";
     h += '<div class="cxa-tabela"><table class="cxa-tab cxa-tab--num"><caption class="vh">Distribuição percentual por nível em cada série</caption><thead><tr><th scope="col">Nível</th>' +
       series.map(function (s) {
@@ -2307,7 +2299,7 @@
       campo({ id: "pn-ordem", rotulo: "Ordenar por", tipo: "select", muda: "ordemEscolas", valor: o,
               opcoes: [["padrao", "Ordem da visão (código/alfabética)"], ["maturidade", "Maturidade média"], ["volume", "Número de respostas"]] }) + "</div>";
     if (!l.length) return h + htmlVazio("Nenhuma escola configurada nesta sessão.") + "</section>";
-    h += '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab cxa-tab--num"><caption class="vh">Maturidade por escola, com supressão de grupos pequenos</caption><thead><tr>' +
+    h += '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab cxa-tab--num"><caption class="vh">Maturidade por escola</caption><thead><tr>' +
       '<th scope="col">Escola</th><th scope="col">Situação</th><th scope="col">n</th><th scope="col">Média</th><th scope="col">Nível</th>' +
       '<th scope="col">N1</th><th scope="col">N2</th><th scope="col">N3</th><th scope="col">N4</th><th scope="col">Distribuição</th>' +
       '<th scope="col">Mais fortes</th><th scope="col">Mais frágeis</th></tr></thead><tbody>';
@@ -2324,7 +2316,10 @@
         "<td>" + (ok && e.destaques ? esc((e.destaques.fortes || []).join(", ")) : "—") + "</td>" +
         "<td>" + (ok && e.destaques ? esc((e.destaques.frageis || []).join(", ")) : "—") + "</td></tr>";
     });
-    h += "</tbody></table></div>" + legendaNiveis(nomes, originaisNiveis(v));
+    var lim = v.sessao && num(v.sessao.amostraLimitadaAbaixoDe);
+    h += "</tbody></table></div>" + legendaNiveis(nomes, originaisNiveis(v)) +
+      '<p class="cxa-nota">“Amostra limitada”: escola com ' + (lim != null ? "menos de " + esc(fmtInt(lim)) + " respostas" : "poucas respostas") +
+      "; leia com cautela, os números podem refletir as percepções de uma única pessoa.</p>";
     return h + "</section>";
   }
   function miniBarra(pc) {
@@ -2344,7 +2339,7 @@
     }).join("") + "</ul>";
   }
   function celulaDim(m, forte, fragil) {
-    if (num(m) == null) return '<td class="cxa-cel-sup"><span aria-hidden="true">—</span><span class="vh">suprimido</span></td>';
+    if (num(m) == null) return '<td class="cxa-cel-sup"><span aria-hidden="true">—</span><span class="vh">sem dado</span></td>';
     var n = nivelDaMedia(m);
     return '<td class="cxa-cel"><span class="cxa-sw cxa-n' + n + '" aria-hidden="true"></span>' + esc(fmtMedia(m)) +
       '<span class="vh"> (nível ' + n + ")</span>" +
@@ -2355,7 +2350,7 @@
     var d = v.dimensoes || {}, cols = d.colunas || [];
     var h = '<section class="cxa-sec" aria-labelledby="pn-h-dim"><h2 id="pn-h-dim">Dez dimensões (Q01–Q10)</h2>';
     if (!cols.length) return h + htmlVazio("Sem dimensões nesta visão.") + "</section>";
-    h += '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab cxa-tab--num cxa-tab--mapa"><caption class="vh">Média por dimensão; células suprimidas não têm valor nem cor</caption><thead><tr><th scope="col">Grupo</th>' +
+    h += '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab cxa-tab--num cxa-tab--mapa"><caption class="vh">Média por dimensão; células sem dado não têm valor nem cor</caption><thead><tr><th scope="col">Grupo</th>' +
       cols.map(function (c) { return '<th scope="col"><abbr title="' + esc(c.titulo) + '">' + esc(c.codigo) + "</abbr></th>"; }).join("") + "</tr></thead><tbody>";
     function linha(rotulo, medias, dest) {
       var f = (dest && dest.fortes) || [], fr = (dest && dest.frageis) || [];
@@ -2407,10 +2402,10 @@
     // Caixa e escolas na mesma tabela, uma linha por grupo: faixas lado a
     // lado, nunca somadas nem ponderadas entre grupos.
     var por = r.porEscola || {}, ks = Object.keys(por), linhas = [];
-    if (r.caixa) linhas.push(["Caixa (geral, grupos protegidos)", r.caixa]);
+    if (r.caixa) linhas.push(["Caixa (geral)", r.caixa]);
     ks.forEach(function (k) { linhas.push([rot[k] || k, por[k]]); });
     if (linhas.length) {
-      h += '<h3 class="cxa-h3">Caixa e escolas elegíveis</h3><div class="cxa-tabela"><table class="cxa-tab"><caption class="vh">Potencial de valor da Caixa e de cada escola elegível</caption><thead><tr>' +
+      h += '<h3 class="cxa-h3">Caixa e escolas com respostas</h3><div class="cxa-tabela"><table class="cxa-tab"><caption class="vh">Potencial de valor da Caixa e de cada escola com respostas</caption><thead><tr>' +
         '<th scope="col">Grupo</th><th scope="col">Nível</th><th scope="col">Valor atual</th><th scope="col">Próximo passo</th>' +
         '<th scope="col">Dimensões a evoluir</th><th scope="col">Práticas</th>' +
         (numr ? '<th scope="col">Faixa atual</th><th scope="col">Faixa do próximo nível</th>' : "") + "</tr></thead><tbody>" +
@@ -2421,7 +2416,7 @@
             "<td>" + esc((x.dimensoesAEvoluir || []).join(", ") || "—") + "</td><td>" + esc((x.praticas || []).join(", ") || "—") + "</td>" +
             (numr ? "<td>" + htmlFaixa(x.faixaAtual, m) + "</td><td>" + htmlFaixa(x.faixaProxima, m) + "</td>" : "") + "</tr>";
         }).join("") + "</tbody></table></div>";
-    } else h += htmlVazio("Nenhuma escola elegível para a leitura de potencial de valor.");
+    } else h += htmlVazio("Nenhuma escola com respostas para a leitura de potencial de valor.");
     var premissas = listaTextos(m.premissas), refs = Array.isArray(m.referencias) ? m.referencias : [];
     if (numr && premissas.length) {
       h += '<h3 class="cxa-h3">Premissas do modelo</h3><ul class="cxa-notas">' + premissas.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ul>";
@@ -2434,8 +2429,8 @@
   }
   function htmlRec(rec, idDet, titulo, aberto) {
     var h = '<details class="cxa-det" id="' + idDet + '"' + (aberto ? " open" : "") + "><summary>" + esc(titulo) +
-      (rec ? " · nível " + esc(rec.nivel) + " · média " + esc(fmtMedia(rec.media)) + " · n = " + esc(fmtInt(rec.n)) : " · protegido") + "</summary>";
-    if (!rec) return h + htmlVazio("Sem recomendações: grupo abaixo do mínimo de respostas.") + "</details>";
+      (rec ? " · nível " + esc(rec.nivel) + " · média " + esc(fmtMedia(rec.media)) + " · n = " + esc(fmtInt(rec.n)) : " · sem respostas") + "</summary>";
+    if (!rec) return h + htmlVazio("Sem recomendações: grupo sem respostas.") + "</details>";
     var pr = rec.prioridades || [];
     if (!pr.length) h += htmlVazio("Nenhuma prioridade calculada.");
     else {
@@ -2466,7 +2461,7 @@
     var r = v.recomendacoes || {}, por = r.porEscola || {};
     var h = '<section class="cxa-sec" aria-labelledby="pn-h-rec"><h2 id="pn-h-rec">Próximos passos</h2>' +
       '<p class="cxa-nota">Algoritmo determinístico (sem IA): até três dimensões prioritárias abaixo de 3,5, com práticas do nível seguinte. São hipóteses a validar com a escola.</p>' +
-      htmlRec(r.caixa, "pn-det-rec-caixa", "Caixa (médias gerais protegidas)", ST.painel.abertos["pn-det-rec-caixa"] !== false);
+      htmlRec(r.caixa, "pn-det-rec-caixa", "Caixa (médias gerais)", ST.painel.abertos["pn-det-rec-caixa"] !== false);
     (v.escolas || []).forEach(function (e) {
       if (e.status !== "elegivel") return;
       h += htmlRec(por[e.chave] || null, "pn-det-rec-" + String(e.chave).replace(/[^A-Za-z0-9_-]/g, "_"), e.rotulo || e.chave, false);
@@ -2813,7 +2808,7 @@
       ST.suporte = { email: "", r: null };
       if ($("sp-email")) $("sp-email").value = "";
       $("sp-res").innerHTML = '<p class="cxa-alerta cxa-alerta--ok">Dados do titular excluídos' +
-        (x.resposta && x.resposta.respostasExcluidas ? ", inclusive a resposta" : "; a resposta segue anônima nos agregados") + ".</p>";
+        (x.resposta && x.resposta.respostasExcluidas ? ", inclusive a resposta" : "; a resposta continua nos agregados, sem nome nem e-mail") + ".</p>";
       anunciar("Dados do titular excluídos.");
       var rr = lerRota(); if (rr.id) carregarEnvios(ST.geracao, rr.id);
     });
@@ -3408,7 +3403,7 @@
      Aba Histórico
      --------------------------------------------------------------------- */
   RENDER.historico = function (vista, id, g) {
-    vista.innerHTML = cabecalho("Histórico", "Resumos já protegidos de cada sessão (mesma regra de k). A variação só é calculada quando questionário e pontuação são da mesma versão; diferença de público não é evolução causal.") +
+    vista.innerHTML = cabecalho("Histórico", "Resumos agregados de cada sessão, com a mesma regra do painel. A variação só é calculada quando questionário e pontuação são da mesma versão; diferença de público não é evolução causal.") +
       '<section class="cxa-sec" aria-labelledby="h-hi"><h2 id="h-hi">Sessões</h2><div id="hi-lista">' + htmlCarregando("Carregando histórico…") + "</div></section>" +
       '<section class="cxa-sec" aria-labelledby="h-hi-cmp"><h2 id="h-hi-cmp">Comparar edições</h2><div id="hi-form"></div><div id="hi-res" aria-live="polite"></div></section>';
     Promise.all([admin("historico.listar", {}), admin("escolas.listar", {}).catch(nada)]).then(function (rs) {
@@ -3421,32 +3416,33 @@
   function desenharHistorico() {
     var l = ST.historico;
     if (!l.length) { $("hi-lista").innerHTML = htmlVazio("Nenhuma sessão aberta ainda: rascunhos não entram no histórico."); $("hi-form").innerHTML = ""; return; }
-    // Forma de resumirSessao(): respostas e escolas já protegidas; "caixa"
-    // vem null quando a cobertura não atinge k.
-    $("hi-lista").innerHTML = '<div class="cxa-tabela"><table class="cxa-tab cxa-tab--num"><caption class="vh">Resumo protegido por sessão</caption><thead><tr>' +
-      '<th scope="col">Sessão</th><th scope="col">Data</th><th scope="col">Situação</th><th scope="col">Respostas</th><th scope="col">Escolas elegíveis</th>' +
+    // Forma de resumirSessao(): "caixa" vem null quando a sessão não tem
+    // respostas.
+    $("hi-lista").innerHTML = '<div class="cxa-tabela"><table class="cxa-tab cxa-tab--num"><caption class="vh">Resumo agregado por sessão</caption><thead><tr>' +
+      '<th scope="col">Sessão</th><th scope="col">Data</th><th scope="col">Situação</th><th scope="col">Respostas</th><th scope="col">Escolas com respostas</th>' +
       '<th scope="col">Média Caixa</th><th scope="col">Nível</th><th scope="col">N1</th><th scope="col">N2</th><th scope="col">N3</th><th scope="col">N4</th>' +
       '<th scope="col">Questionário · pontuação</th></tr></thead><tbody>' +
       l.map(function (x) {
         var vs = x.versoes || {}, c = x.caixa || null, pc = c && c.distribuicao && c.distribuicao.percentuais;
-        // rotuloRespostas diz O QUE foi contado (cobertura elegível ou todas as válidas).
         var resp = (x.respostas == null ? "—" : esc(fmtInt(x.respostas))) + (x.rotuloRespostas ? "<small>" + esc(x.rotuloRespostas) + "</small>" : "");
+        // escolasElegiveis: nome antigo do mesmo número (servidor anterior).
+        var comResp = x.escolasComRespostas != null ? x.escolasComRespostas : x.escolasElegiveis;
         return '<tr><th scope="row">' + esc(x.titulo || x.sessaoId) + "</th><td>" + esc(fmtDia(x.data)) + "</td><td>" + (x.status ? chipStatus(x.status) : "—") + "</td>" +
-          "<td>" + resp + "</td><td>" + esc(x.escolasElegiveis == null ? "—" : fmtInt(x.escolasElegiveis)) + "</td>" +
+          "<td>" + resp + "</td><td>" + esc(fmtInt(comResp)) + "</td>" +
           "<td>" + (c ? esc(fmtMedia(c.media)) : "—") + "</td><td>" + (c && c.nivel ? "N" + esc(c.nivel) : "—") + "</td>" +
           [0, 1, 2, 3].map(function (i) { return "<td>" + (pc ? esc(fmtPct(pc[i])) : "—") + "</td>"; }).join("") +
           "<td><code>" + esc(vs.questionario || "—") + "</code> · <code>" + esc(vs.pontuacao || "—") + "</code></td></tr>";
       }).join("") + "</tbody></table></div>" +
-      '<p class="cxa-nota">“—” é dado protegido (grupo abaixo de k) ou ausente, nunca zero.</p>';
+      '<p class="cxa-nota">“—” é dado ausente (sem respostas), nunca zero.</p>';
     var ops = l.map(function (x) { return [x.sessaoId, (x.titulo || x.sessaoId) + " — " + fmtDia(x.data)]; });
     $("hi-form").innerHTML = '<form class="cxa-form" data-form="comparar" onsubmit="return false" novalidate><div class="cxa-grade">' +
       campo({ id: "hi-a", rotulo: "Edição A", tipo: "select", opcoes: ops, valor: ops[1] ? ops[1][0] : ops[0][0] }) +
       campo({ id: "hi-b", rotulo: "Edição B", tipo: "select", opcoes: ops, valor: ops[0][0] }) +
       campo({ id: "hi-escola", rotulo: "Escola (mesmo ID nas duas edições)", tipo: "select", valor: "",
-              opcoes: [["", "Caixa (cobertura protegida)"]].concat((ST.escolasLista || []).map(function (e) { return [e.id, e.nome || e.id]; })) }) +
+              opcoes: [["", "Caixa (todas as escolas)"]].concat((ST.escolasLista || []).map(function (e) { return [e.id, e.nome || e.id]; })) }) +
       '</div><div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Comparar</button></div></form>';
   }
-  var STATUS_PONTO = { elegivel: "elegível", aguardando: "protegido (abaixo de k)", sem_respostas: "sem respostas", ausente: "escola fora desta edição" };
+  var STATUS_PONTO = { elegivel: "com respostas", sem_respostas: "sem respostas", ausente: "escola fora desta edição" };
   /* Forma de compararSessoes(): compatível → pontos + variações; senão "lado" sem variação. */
   function htmlComparacao(r) {
     r = r || {};
@@ -3479,7 +3475,7 @@
           return '<tr><th scope="row">' + esc(tit[v.de] || v.de) + " → " + esc(tit[v.para] || v.para) + "</th>" +
             "<td>" + esc(v.nDe == null ? "—" : fmtInt(v.nDe)) + " → " + esc(v.nPara == null ? "—" : fmtInt(v.nPara)) + "</td>" +
             (v.disponivel ? "<td>" + esc(sinal(v.deltaMedia, 2)) + "</td>" + [0, 1, 2, 3].map(function (i) { return "<td>" + esc(dp ? sinal(dp[i], 1) : "—") + "</td>"; }).join("")
-                          : '<td colspan="5">Sem variação: um dos lados está protegido ou sem respostas.</td>') + "</tr>";
+                          : '<td colspan="5">Sem variação: um dos lados está sem respostas.</td>') + "</tr>";
         }).join("") + "</tbody></table></div>";
     }
     return h;

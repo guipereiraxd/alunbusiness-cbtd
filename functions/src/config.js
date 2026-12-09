@@ -153,9 +153,8 @@ const POLITICA = {
   cachePublicoMs: 3000,
   // Apresentação (link de projeção): no máximo 12 h.
   apresentacaoMaxHoras: 12,
-  // Proteção de grupos: k nunca abaixo de 5 (PRD §7.2).
-  kMinimo: 5,
-  kMaximo: 50,
+  // Sem número mínimo nem máximo de respostas por escola (decisão de
+  // 09/12/2026): kMinimo/kMaximo saíram junto com o parâmetro k.
 };
 
 // Versão do template do certificado gravada no job (rastreabilidade).

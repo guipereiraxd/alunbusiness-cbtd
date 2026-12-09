@@ -16,8 +16,8 @@
      preenchimento, branco ou quase-preto conforme a luminância;
    - dica (tooltip) só complementa: todo valor também está em rótulo direto ou
      na tabela alternativa;
-   - grupo suprimido nunca vira zero nem cor: quem chama simplesmente não
-     passa valor, e aqui nada é desenhado no lugar.
+   - grupo sem respostas nunca vira zero nem cor: quem chama simplesmente
+     não passa valor, e aqui nada é desenhado no lugar.
 
    Todo texto vindo de dados entra por textContent (nunca innerHTML). Como
    rede de segurança contra vazamento acidental, qualquer coisa com cara de
@@ -552,9 +552,9 @@ window.CAIXA_GRAFICOS = (function () {
                        fortes:[], frageis:[], caixa:bool, clicavel:bool,
                        limitada:bool }],
              aoSelecionar(chave) }
-     Linha sem valores (suprimida ou sem respostas): uma faixa com contorno
+     Linha sem valores (escola sem respostas): uma faixa com contorno
      fino e o texto do status — nenhuma cor de nível, nenhum número.
-     Rótulos: nunca abaixo de 12 px (piso do telão). O sub-rótulo ("n 6 ·
+     Rótulos: nunca abaixo de 12 px (piso do telão). O sub-rótulo ("n 2 ·
      amostra limitada") vale para a página inteira — todas as linhas ou
      nenhuma —, e a amostra limitada também tem um marcador fixo (◆, na
      legenda do telão) que não depende de sobrar altura. Nome longo quebra
@@ -650,7 +650,7 @@ window.CAIXA_GRAFICOS = (function () {
         g.setAttribute("tabindex", "0");
         g.setAttribute("data-foco", "hm-" + l.chave);
         g.setAttribute("role", "button");
-        g.setAttribute("aria-label", limpo("Abrir análise agregada: " + l.rotulo + (l.limitada ? " (amostra limitada)" : "")));
+        g.setAttribute("aria-label", limpo("Abrir análise da escola: " + l.rotulo + (l.limitada ? " (amostra limitada)" : "")));
         g.addEventListener("click", function () { cfg.aoSelecionar(l.chave); });
         g.addEventListener("keydown", function (e) {
           if (e.key === "Enter" || e.key === " ") { e.preventDefault(); cfg.aoSelecionar(l.chave); }
@@ -661,7 +661,7 @@ window.CAIXA_GRAFICOS = (function () {
         s("rect", { x: Lw + 1, y: ry + 1, width: W - Lw - 2, height: rh - 2, rx: 3, "class": "tl-hm-vazio" }, sv);
         var tv = s("text", { x: Lw + (W - Lw) / 2, y: ry + rh / 2, "font-size": fs * 0.8, "text-anchor": "middle",
           "dominant-baseline": "central", "class": "tl-tx2", "font-style": "italic" }, sv);
-        tv.textContent = limpo(l.status || "Aguardando respostas suficientes");
+        tv.textContent = limpo(l.status || "Sem respostas");
         return;
       }
       cfg.colunas.forEach(function (c, ci) {

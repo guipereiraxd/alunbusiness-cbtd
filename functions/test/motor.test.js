@@ -4,9 +4,11 @@
 // Rodar: cd functions && node --test test/motor.test.js
 //
 // Cobrem os casos do DESIGN §10 que são do motor: fronteiras de pontuação,
-// maiores restos, ponderada × igualitária, supressão de grupos < k
-// (inclusive por diferença entre totais), modo anônimo, recomendações,
-// ROI não numérico sem publicação e CSV contra injeção.
+// maiores restos, ponderada × igualitária, escolas com poucas respostas (sem
+// número mínimo desde 09/12/2026: escola com 1 resposta aparece, total Caixa
+// com todas as escolas com respostas, k legado ignorado), selo fixo de
+// amostra limitada (1 ou 2 respostas; limite legado da sessão ignorado), modo anônimo,
+// recomendações, ROI não numérico sem publicação e CSV contra injeção.
 //
 // Os textos esperados do instrumento q-caixa-v2 e das práticas C19–C28 estão
 // repetidos aqui de propósito: o teste compara o código com a especificação
@@ -29,6 +31,7 @@ const { maioresRestos, percentuaisExatos } = require("../src/motor/percentuais")
 const AG = require("../src/motor/agregacao");
 const { recomendar, RECOMENDACAO_ATUAL } = require("../src/motor/recomendacoes");
 const { montarVisao } = require("../src/motor/visao");
+const { AMOSTRA_LIMITADA_ABAIXO_DE, protegerAgregado } = require("../src/motor/protecao");
 const { resumirSessao, compararSessoes } = require("../src/motor/historico");
 const { celula, exportarAgregado, nomeArquivoCsv } = require("../src/motor/csv");
 
@@ -102,7 +105,8 @@ function sessaoBase(over = {}) {
       benchmarks: { br: "br-educorp-v1", eua: "eua-bersin-v1" },
       roi: "roi-v1",
     },
-    privacidade: { k: 5, modo: "anonimo", nominalPermitido: false, amostraLimitadaAbaixoDe: 10, ...(privacidade || {}) },
+    // Sessão criada depois de 09/12/2026: sem k e sem limite do selo.
+    privacidade: { modo: "anonimo", nominalPermitido: false, ...(privacidade || {}) },
     metaPublico: null,
     ...resto,
   };
@@ -198,7 +202,8 @@ describe("conteúdo versionado", () => {
       "Capacitação Dinâmica",
     ]);
     assert.equal(FUNDAMENTOS.length, 5);
-    assert.equal(AVISO_PRIVACIDADE.versao, "aviso-v3");
+    assert.equal(AVISO_PRIVACIDADE.versao, "aviso-v4");
+    assert.match(AVISO_PRIVACIDADE.curto, /única pessoa/);
     assert.ok(Object.isFrozen(V2.perguntas[0].opcoes[0]));
   });
 
@@ -435,153 +440,262 @@ describe("agregação", () => {
   });
 });
 
-// ---------------------------------------------------------------- visão: proteção de grupos
+// ---------------------------------------------------------------- visão: escolas com poucas respostas
 
-describe("visão — proteção de grupos (k)", () => {
-  test("escola com 4 respostas sozinha não revela nada", () => {
-    const v = visaoDe(repetir(4, HABITACAO, uniforme(1)));
+// Sem número mínimo por escola (decisão de 09/12/2026, protecao.js).
+describe("visão — escolas com poucas respostas", () => {
+  const somaContagens = (...listas) => listas.reduce((acc, l) => acc.map((x, i) => x + l[i]), [0, 0, 0, 0]);
+  const serieCaixa = (v) => v.benchmark.series.find((s) => s.id === "caixa");
+
+  test("escola com 1 resposta aparece inteira, e a Caixa também", () => {
+    const v = visaoDe(repetir(1, HABITACAO, uniforme(1)));
     const a = escolaPorChave(v, "A");
-    assert.equal(a.status, "aguardando");
-    for (const campo of ["n", "media", "nivel", "distribuicao", "dimensoes", "destaques"]) {
-      assert.equal(a[campo], null, campo);
-    }
-    assert.equal(v.pulso.respostas, null);
-    assert.equal(v.pulso.rotuloRespostas, "Aguardando respostas suficientes");
-    assert.equal(v.pulso.media, null);
-    assert.equal(v.pulso.nivel, null);
-    assert.equal(v.pulso.cobertura, null);
-    assert.equal(v.pulso.mensagem, "Aguardando respostas suficientes");
-    assert.equal(v.benchmark.series.find((s) => s.id === "caixa").percentuais, null);
-    assert.equal(v.benchmark.series.find((s) => s.id === "caixa").n, null);
-    assert.deepEqual(v.benchmark.porEscola, {});
-    assert.deepEqual(v.roi.porEscola, {});
-    assert.deepEqual(v.recomendacoes, { caixa: null, porEscola: {} });
-    assert.ok(v.roi.estagios.every((e) => e.escolas.length === 0));
-    assert.equal(v.dimensoes.caixa, null);
+    assert.equal(a.status, "elegivel");
+    assert.equal(a.n, 1);
+    assert.equal(a.media, 1);
+    assert.equal(a.nivel, 1);
+    assert.deepEqual(a.distribuicao, { contagens: [1, 0, 0, 0], percentuais: [100, 0, 0, 0] });
+    assert.equal(Object.keys(a.dimensoes).length, 10);
+    assert.equal(a.destaques.frageis.length, 3);
+    assert.equal(a.amostraLimitada, true);
+    for (const chave of ["B", "C", "D"]) assert.equal(escolaPorChave(v, chave).status, "sem_respostas");
+
+    assert.equal(v.pulso.respostas, 1);
+    assert.equal(v.pulso.rotuloRespostas, "respostas válidas");
+    assert.equal(v.pulso.media, a.media);
+    assert.equal(v.pulso.nivel, 1);
+    assert.equal(v.pulso.status, "disponivel");
+    assert.equal(v.pulso.mensagem, null);
+    assert.deepEqual(v.pulso.cobertura, { n: 1, escolas: 1 });
+    assert.equal(v.pulso.escolasComRespostas, 1);
+    assert.equal(v.pulso.escolasElegiveis, 1);
+    assert.equal(serieCaixa(v).n, 1);
+    assert.deepEqual(serieCaixa(v).contagens, [1, 0, 0, 0]);
+    assert.deepEqual(Object.keys(v.benchmark.porEscola), ["A"]);
+    assert.deepEqual(Object.keys(v.roi.porEscola), ["A"]);
+    assert.deepEqual(Object.keys(v.recomendacoes.porEscola), ["A"]);
+    assert.deepEqual(v.recomendacoes.caixa, v.recomendacoes.porEscola.A);
+    assert.deepEqual(v.dimensoes.caixa, a.dimensoes);
+    assert.deepEqual(v.roi.estagios.find((e) => e.nivel === 1).escolas, ["A"]);
   });
 
-  test("as respostas de um grupo < k não alteram NADA na visão (nem pela diferença entre totais)", () => {
+  test("as respostas de uma escola pequena entram na Caixa e mudam a visão", () => {
     const eleg = repetir(10, GOVERNANCA, [3, 2, 3, 2, 3, 2, 3, 2, 3, 2]);
     const com4Baixas = visaoDe([...eleg, ...repetir(4, HABITACAO, uniforme(1))]);
     const com4Altas = visaoDe([...eleg, ...repetir(4, HABITACAO, uniforme(4))]);
-    const com1 = visaoDe([...eleg, ...repetir(1, HABITACAO, uniforme(2))]);
-    assert.deepEqual(com4Baixas, com4Altas);
-    assert.deepEqual(com4Baixas, com1);
+    assert.notEqual(com4Baixas.pulso.media, com4Altas.pulso.media);
+    assert.notEqual(escolaPorChave(com4Baixas, "A").media, escolaPorChave(com4Altas, "A").media);
 
-    // Total exibido = só elegíveis; Caixa = exatamente a escola elegível.
     const v = com4Baixas;
+    const a = escolaPorChave(v, "A");
     const b = escolaPorChave(v, "B");
-    assert.equal(b.status, "elegivel");
-    assert.equal(v.pulso.respostas, 10);
-    assert.equal(v.pulso.rotuloRespostas, "respostas em escolas elegíveis");
-    assert.equal(v.pulso.cobertura.n, 10);
-    assert.equal(v.pulso.media, b.media);
-    const serie = v.benchmark.series.find((s) => s.id === "caixa");
-    assert.deepEqual(serie.contagens, b.distribuicao.contagens);
-    assert.deepEqual(v.dimensoes.caixa, b.dimensoes);
-    const somaElegiveis = v.escolas.filter((e) => e.status === "elegivel").reduce((s, e) => s + e.n, 0);
-    assert.equal(v.pulso.respostas - somaElegiveis, 0);
-    assert.equal(v.pulso.cobertura.n - somaElegiveis, 0);
+    assert.equal(a.n, 4);
+    assert.equal(v.pulso.respostas, 14);
+    assert.equal(v.pulso.rotuloRespostas, "respostas válidas");
+    assert.deepEqual(v.pulso.cobertura, { n: 14, escolas: 2 });
+    assert.equal(v.escolas.reduce((s, e) => s + (e.n || 0), 0), 14);
+    assert.deepEqual(serieCaixa(v).contagens, somaContagens(a.distribuicao.contagens, b.distribuicao.contagens));
+    assert.equal(v.pulso.media, (10 * b.media + 4 * a.media) / 14);
   });
 
-  test("residual ≥ k NÃO entra na cobertura Caixa (só elegíveis, com rótulo)", () => {
-    const subs = [
+  test("total Caixa inclui todas as escolas com respostas (n 1, 2 e 3; a de 0 fica sem respostas)", () => {
+    const v = visaoDe([
+      ...repetir(1, HABITACAO, uniforme(1)), // A
+      ...repetir(2, VAREJO, uniforme(2)), // C
+      ...repetir(3, TECNOLOGIA, uniforme(4)), // D
+    ]);
+    assert.deepEqual(v.escolas.map((e) => [e.chave, e.status, e.n]), [
+      ["A", "elegivel", 1],
+      ["B", "sem_respostas", null],
+      ["C", "elegivel", 2],
+      ["D", "elegivel", 3],
+    ]);
+    const b = escolaPorChave(v, "B");
+    for (const campo of ["media", "nivel", "distribuicao", "dimensoes", "destaques"]) assert.equal(b[campo], null, campo);
+    assert.equal(b.amostraLimitada, false);
+    assert.equal(v.pulso.respostas, 6);
+    assert.deepEqual(v.pulso.cobertura, { n: 6, escolas: 3 });
+    assert.equal(v.pulso.escolasComRespostas, 3);
+    assert.equal(v.pulso.escolasConfiguradas, 4);
+    assert.equal(v.pulso.media, (1 * 1 + 2 * 2 + 3 * 4) / 6);
+    assert.deepEqual(serieCaixa(v).contagens, [1, 2, 0, 3]);
+    assert.deepEqual(v.pulso.mediaIgualitaria, {
+      valor: (1 + 2 + 4) / 3,
+      escolas: 3,
+      rotulo: "Média das escolas com respostas (peso igual por escola)",
+    });
+    assert.deepEqual(Object.keys(v.roi.porEscola), ["A", "C", "D"]);
+  });
+
+  test("residual que antes ficava fora agora soma na Caixa (4 + 3 + 10)", () => {
+    const v = visaoDe([
       ...repetir(10, GOVERNANCA, uniforme(3)),
       ...repetir(4, HABITACAO, uniforme(1)),
       ...repetir(3, VAREJO, uniforme(2)),
-    ];
-    const v = visaoDe(subs);
-    assert.equal(escolaPorChave(v, "A").status, "aguardando");
-    assert.equal(escolaPorChave(v, "C").status, "aguardando");
-    assert.equal(escolaPorChave(v, "A").n, null);
-    assert.equal(escolaPorChave(v, "C").n, null);
-    // 7 respostas protegidas somam ≥ k, mas ficam fora: Caixa = só a elegível.
-    assert.equal(v.pulso.respostas, 10);
-    assert.equal(v.pulso.rotuloRespostas, "respostas em escolas elegíveis");
-    assert.deepEqual(v.pulso.cobertura, { n: 10, escolas: 1, residual: false });
-    const somaElegiveis = v.escolas.filter((e) => e.status === "elegivel").reduce((s, e) => s + e.n, 0);
-    assert.equal(v.pulso.respostas - somaElegiveis, 0);
-    assert.deepEqual(v.benchmark.series.find((s) => s.id === "caixa").contagens, [0, 0, 10, 0]);
-    assert.deepEqual(v.dimensoes.caixa, escolaPorChave(v, "B").dimensoes);
+    ]);
+    assert.equal(escolaPorChave(v, "A").n, 4);
+    assert.equal(escolaPorChave(v, "C").n, 3);
+    assert.equal(escolaPorChave(v, "B").n, 10);
+    assert.equal(v.pulso.respostas, 17);
+    assert.deepEqual(v.pulso.cobertura, { n: 17, escolas: 3 });
+    assert.deepEqual(serieCaixa(v).contagens, [4, 3, 10, 0]);
+    assert.notDeepEqual(v.dimensoes.caixa, escolaPorChave(v, "B").dimensoes);
   });
 
-  test("retratos sucessivos: resposta em escola protegida não muda número nenhum da Caixa (A13)", () => {
-    // Recorte do que o telão mostra e a API entrega como número da Caixa.
-    const numeros = (v) => {
-      const serie = v.benchmark.series.find((s) => s.id === "caixa");
-      return {
-        respostas: v.pulso.respostas,
-        rotulo: v.pulso.rotuloRespostas,
-        media: v.pulso.media,
-        nivel: v.pulso.nivel,
-        cobertura: v.pulso.cobertura,
-        desvio: v.pulso.desvioPadrao,
-        serie: { n: serie.n, contagens: serie.contagens, percentuais: serie.percentuais },
-        dimensoes: v.dimensoes.caixa,
-        recomendacoes: v.recomendacoes.caixa,
-        roi: JSON.stringify(v.roi),
-      };
-    };
-    const eleg = repetir(6, GOVERNANCA, [3, 2, 3, 2, 3, 2, 3, 2, 3, 2]);
-    // Protegidas já somando ≥ k (4 + 3), e uma escola ainda sem respostas.
-    const base = [...eleg, ...repetir(4, HABITACAO, uniforme(1)), ...repetir(3, VAREJO, uniforme(2))];
+  test("cada chegada soma 1 nos números da Caixa, inclusive a 1ª de uma escola (sem supressão complementar)", () => {
+    let subs = repetir(6, GOVERNANCA, [3, 2, 3, 2, 3, 2, 3, 2, 3, 2]);
+    let anterior = visaoDe(subs);
+    assert.equal(escolaPorChave(anterior, "D").status, "sem_respostas");
     const chegadas = [
-      submissao(TECNOLOGIA, [4, 1, 3, 2, 4, 1, 3, 2, 4, 1]), // 1ª da escola: sem_respostas → aguardando
+      submissao(TECNOLOGIA, [4, 1, 3, 2, 4, 1, 3, 2, 4, 1]),
       submissao(TECNOLOGIA, uniforme(4)),
       submissao(VAREJO, uniforme(3)),
-      submissao(TECNOLOGIA, uniforme(1)),
     ];
-    let subs = base;
-    let anterior = visaoDe(subs);
     for (const s of chegadas) {
       subs = [...subs, s];
       const atual = visaoDe(subs);
-      // Nenhuma escola cruzou k: a diferença entre os dois retratos não pode
-      // isolar o grupo pequeno — só status e "escolas com respostas" andam.
-      assert.deepEqual(
-        atual.escolas.filter((e) => e.status === "elegivel").map((e) => e.chave),
-        anterior.escolas.filter((e) => e.status === "elegivel").map((e) => e.chave)
-      );
-      assert.deepEqual(numeros(atual), numeros(anterior));
+      assert.equal(atual.pulso.respostas, anterior.pulso.respostas + 1);
+      assert.equal(atual.pulso.cobertura.n, anterior.pulso.cobertura.n + 1);
+      assert.equal(serieCaixa(atual).n, serieCaixa(anterior).n + 1);
       anterior = atual;
     }
-    assert.equal(escolaPorChave(anterior, "D").status, "aguardando");
-    // Quando uma escola cruza k, a Caixa salta de uma vez por ≥ k.
-    const cruzou = visaoDe([...subs, submissao(HABITACAO, uniforme(2))]);
-    assert.equal(escolaPorChave(cruzou, "A").status, "elegivel");
-    assert.ok(cruzou.pulso.cobertura.n - anterior.pulso.cobertura.n >= cruzou.sessao.k);
+    const d = escolaPorChave(visaoDe([...repetir(6, GOVERNANCA, uniforme(2)), chegadas[0]]), "D");
+    assert.equal(d.status, "elegivel");
+    assert.equal(d.n, 1);
+    assert.equal(d.media, 2.5);
   });
 
-  test("dois grupos pequenos somando < k: nada da Caixa é exibido", () => {
+  test("dois grupos pequenos: a Caixa aparece com a soma deles", () => {
     const v = visaoDe([...repetir(2, HABITACAO, uniforme(1)), ...repetir(2, VAREJO, uniforme(4))]);
-    assert.equal(v.pulso.respostas, null);
-    assert.equal(v.pulso.media, null);
-    assert.equal(v.pulso.status, "aguardando_respostas");
-    assert.equal(v.pulso.escolasElegiveis, 0);
+    assert.equal(v.pulso.respostas, 4);
+    assert.equal(v.pulso.media, 2.5);
+    assert.equal(v.pulso.nivel, nivelDaMedia(2.5));
+    assert.equal(v.pulso.status, "disponivel");
+    assert.equal(v.pulso.mensagem, null);
     assert.equal(v.pulso.escolasComRespostas, 2);
+    assert.equal(v.pulso.escolasElegiveis, 2);
   });
 
   test("sem respostas: 'Aguardando participantes', sem zeros fictícios", () => {
     const v = visaoDe([]);
     assert.equal(v.pulso.respostas, 0);
+    assert.equal(v.pulso.status, "aguardando_participantes");
     assert.equal(v.pulso.mensagem, "Aguardando participantes");
     assert.equal(v.pulso.media, null);
+    assert.equal(v.pulso.cobertura, null);
     assert.ok(v.escolas.every((e) => e.status === "sem_respostas" && e.n === null && e.media === null));
     assert.equal(v.benchmark.agrupado.baixo.caixa, null);
   });
 
-  test("k nunca abaixo de 5 e respeita k maior; amostra limitada abaixo de 10", () => {
-    const subs = [...repetir(6, GOVERNANCA, uniforme(2)), ...repetir(12, TECNOLOGIA, uniforme(3))];
-    const k3 = visaoDe(repetir(4, GOVERNANCA, uniforme(2)), { privacidade: { k: 3 } });
-    assert.equal(k3.sessao.k, 5);
-    assert.equal(escolaPorChave(k3, "B").status, "aguardando");
-    const k7 = visaoDe(subs, { privacidade: { k: 7 } });
-    assert.equal(k7.sessao.k, 7);
-    assert.equal(escolaPorChave(k7, "B").status, "aguardando");
-    assert.equal(escolaPorChave(k7, "D").status, "elegivel");
-    const k5 = visaoDe(subs);
-    assert.equal(escolaPorChave(k5, "B").amostraLimitada, true);
-    assert.equal(escolaPorChave(k5, "D").amostraLimitada, false);
+  // Selo "amostra limitada": regra fixa (decisão de 09/12/2026), só para
+  // escola com 1 ou 2 respostas. O limite fica em protecao.js e a visão só o
+  // repassa como informação.
+  test("amostra limitada: limite fixo 3, num lugar só, repassado pela visão", () => {
+    assert.equal(AMOSTRA_LIMITADA_ABAIXO_DE, 3);
+    const v = visaoDe(repetir(1, HABITACAO, uniforme(1)));
+    assert.equal(v.sessao.amostraLimitadaAbaixoDe, AMOSTRA_LIMITADA_ABAIXO_DE);
+    assert.equal(protegerAgregado({ sessao: sessaoBase(), agregado: AG.agregar([]) }).limiteAmostra, 3);
+  });
+
+  test("amostra limitada: selo em n = 1 e n = 2; sem selo em n = 0 e em n ≥ 3; nada é escondido", () => {
+    for (const n of [0, 1, 2, 3, 4, 9, 10, 11, 50]) {
+      const v = visaoDe(repetir(n, HABITACAO, uniforme(2)));
+      const a = escolaPorChave(v, "A");
+      assert.equal(a.amostraLimitada, n === 1 || n === 2, `n = ${n}`);
+      if (n === 0) {
+        assert.equal(a.status, "sem_respostas", `n = ${n}`);
+        assert.equal(a.n, null, `n = ${n}`);
+      } else {
+        // Com ou sem selo, a escola sai inteira.
+        assert.equal(a.status, "elegivel", `n = ${n}`);
+        assert.equal(a.n, n, `n = ${n}`);
+        assert.equal(a.media, 2, `n = ${n}`);
+        assert.equal(Object.keys(a.dimensoes).length, 10, `n = ${n}`);
+      }
+      // Escolas sem respostas nunca levam o selo.
+      for (const chave of ["B", "C", "D"]) assert.equal(escolaPorChave(v, chave).amostraLimitada, false, `${chave}, n = ${n}`);
+    }
+    // As quatro escolas juntas: 1, 2, 3 e 12 respostas.
+    const subs = [
+      ...repetir(1, HABITACAO, uniforme(1)), // A
+      ...repetir(2, GOVERNANCA, uniforme(2)), // B
+      ...repetir(3, VAREJO, uniforme(3)), // C
+      ...repetir(12, TECNOLOGIA, uniforme(4)), // D
+    ];
+    const v = visaoDe(subs);
+    assert.deepEqual(v.escolas.map((e) => [e.chave, e.n, e.amostraLimitada]), [
+      ["A", 1, true],
+      ["B", 2, true],
+      ["C", 3, false],
+      ["D", 12, false],
+    ]);
+    assert.ok(v.escolas.every((e) => e.status === "elegivel" && e.media !== null && e.distribuicao !== null));
+    assert.equal(v.pulso.respostas, 18);
+    // O CSV segue a visão: sim em 1 e 2, não em 3 e 12, vazio sem respostas.
+    const csv = exportarAgregado(v, sessaoBase());
+    const coluna = (chave) => csv.split("\r\n").find((l) => l.startsWith(`Escola ${chave};${chave};`)).split(";")[6];
+    assert.deepEqual(["A", "B", "C", "D"].map(coluna), ["sim", "sim", "não", "não"]);
+    const soUma = exportarAgregado(visaoDe(repetir(1, HABITACAO, uniforme(1))), sessaoBase());
+    assert.ok(soUma.split("\r\n").some((l) => l.startsWith("Escola B;B;Sem respostas;;;;;")));
+  });
+
+  test("amostra limitada: limite gravado em sessão antiga é ignorado na visão e no CSV", () => {
+    const subs = [
+      ...repetir(1, HABITACAO, uniforme(1)),
+      ...repetir(2, GOVERNANCA, uniforme(2)),
+      ...repetir(3, VAREJO, uniforme(3)),
+      ...repetir(12, TECNOLOGIA, uniforme(4)),
+    ];
+    const agregado = AG.agregar(subs);
+    const base = visaoDe(subs);
+    const resumoBase = resumirSessao({ sessao: sessaoBase(), agregado });
+    const csvBase = exportarAgregado(base, sessaoBase());
+    // 10 era o padrão gravado em toda sessão; 0 e vazio também viravam 10.
+    for (const a of [10, 50, 0, "7", null, 1, 2, 3, 4, 1000, -5, "abc", undefined, true]) {
+      const over = { privacidade: { amostraLimitadaAbaixoDe: a } };
+      const v = visaoDe(subs, over);
+      assert.deepEqual(v, base, `limite gravado = ${a}`);
+      assert.equal(v.sessao.amostraLimitadaAbaixoDe, 3, `limite gravado = ${a}`);
+      // O resumo do histórico não carrega o selo nem o limite: esta linha só
+      // confere que valores estranhos gravados ("abc", true, -5) não quebram
+      // nada. Quem garante a regra fixa são as asserções da visão e do CSV.
+      assert.deepEqual(resumirSessao({ sessao: sessaoBase(over), agregado }), resumoBase, `limite gravado = ${a}`);
+      assert.equal(exportarAgregado(v, sessaoBase(over)), csvBase, `limite gravado = ${a}`);
+      assert.equal(protegerAgregado({ sessao: sessaoBase(over), agregado }).limiteAmostra, 3, `limite gravado = ${a}`);
+    }
+    // Sessão antiga com k e limite gravados juntos.
+    assert.deepEqual(visaoDe(subs, { privacidade: { k: 5, amostraLimitadaAbaixoDe: 10 } }), base);
+  });
+
+  test("k legado gravado na sessão é ignorado na visão, no resumo e no CSV", () => {
+    const subs = [...repetir(1, HABITACAO, uniforme(1)), ...repetir(4, GOVERNANCA, uniforme(2)), ...repetir(12, TECNOLOGIA, uniforme(3))];
+    const agregado = AG.agregar(subs);
+    const semK = visaoDe(subs);
+    const resumoSemK = resumirSessao({ sessao: sessaoBase(), agregado });
+    const csvSemK = exportarAgregado(semK, sessaoBase());
+    assert.ok(!("k" in semK.sessao));
+    assert.ok(!("k" in resumoSemK));
+    for (const k of [3, 5, 7, 50, "7", null, 0]) {
+      const over = { privacidade: { k } };
+      const v = visaoDe(subs, over);
+      assert.deepEqual(v, semK, `k = ${k}`);
+      assert.deepEqual(resumirSessao({ sessao: sessaoBase(over), agregado }), resumoSemK, `k = ${k}`);
+      assert.equal(exportarAgregado(v, sessaoBase(over)), csvSemK, `k = ${k}`);
+    }
+    assert.equal(escolaPorChave(semK, "A").n, 1);
+    assert.equal(escolaPorChave(semK, "B").n, 4);
+  });
+
+  test("nenhuma saída tem estado de espera por respostas suficientes nem limiar de proteção", () => {
+    const subs = [...repetir(1, HABITACAO, uniforme(1)), ...repetir(2, VAREJO, uniforme(4))];
+    const v = visaoDe(subs, { privacidade: { k: 50 } });
+    const resumo = resumirSessao({ sessao: sessaoBase({ privacidade: { k: 50 } }), agregado: AG.agregar(subs) });
+    const csv = exportarAgregado(v, sessaoBase());
+    for (const [nome, texto] of [["visão", JSON.stringify(v)], ["resumo", JSON.stringify(resumo)], ["csv", csv]]) {
+      assert.doesNotMatch(texto, /aguardando/i, nome);
+      assert.doesNotMatch(texto, /respostas suficientes|limiar de prote|elegíve/i, nome);
+    }
+    assert.match(v.notas.metodologia.join(" "), /única pessoa/);
   });
 
   test("em andamento só para admin; meta opcional", () => {
@@ -629,9 +743,10 @@ describe("visão — modo anônimo e nominal", () => {
       ]
     );
     // Toda estrutura por escola segue a ordem dos códigos, não a da configuração.
-    assert.deepEqual(Object.keys(v.benchmark.porEscola), ["A", "B", "D"]);
-    assert.deepEqual(Object.keys(v.roi.porEscola), ["A", "B", "D"]);
-    assert.deepEqual(Object.keys(v.recomendacoes.porEscola), ["A", "B", "D"]);
+    // C (VAREJO) tem só 2 respostas e aparece como as demais.
+    assert.deepEqual(Object.keys(v.benchmark.porEscola), ["A", "B", "C", "D"]);
+    assert.deepEqual(Object.keys(v.roi.porEscola), ["A", "B", "C", "D"]);
+    assert.deepEqual(Object.keys(v.recomendacoes.porEscola), ["A", "B", "C", "D"]);
   });
 
   test("nominal sem autorização cai para anônimo", () => {
@@ -720,11 +835,18 @@ describe("visão — modo anônimo e nominal", () => {
     assert.match(notas, /Referência EUA\*: números fornecidos, fonte não verificada/);
     assert.match(notas, /EduCorp/);
     assert.match(notas, /contextual e exploratória/);
+    assert.match(notas, /ao menos uma resposta completa tem seus resultados exibidos/);
+    assert.match(notas, /única pessoa/);
+    assert.match(notas, /menos de 3 respostas levam o selo "amostra limitada", que só pede cautela/);
+    assert.doesNotMatch(notas, /menos de 10 respostas/);
+    assert.doesNotMatch(notas, /Aguardando respostas suficientes|elegíve/);
+    assert.ok(!("k" in v.sessao));
+    assert.equal(v.sessao.amostraLimitadaAbaixoDe, 3);
     const b = escolaPorChave(v, "B");
     assert.equal(b.destaques.frageis.length, 3);
     assert.equal(b.destaques.fortes.length, 2);
     assert.ok(b.destaques.fortes.every((c) => !b.destaques.frageis.includes(c)));
-    assert.equal(v.pulso.mediaIgualitaria.escolas, 3);
+    assert.equal(v.pulso.mediaIgualitaria.escolas, 4);
     assert.equal(v.versoes.praticas, "prat-v2");
   });
 });
@@ -841,7 +963,7 @@ describe("recomendações", () => {
     assert.equal(recomendar({ ...entrada, n: 1 }).prioridades[0].porQueAgora.includes("1 resposta:"), true);
   });
 
-  test("visão aplica as recomendações por escola elegível e à Caixa protegida", () => {
+  test("visão aplica as recomendações a cada escola com respostas e à Caixa inteira", () => {
     const v = visaoDe([
       ...repetir(10, GOVERNANCA, [3, 3, 1, 3, 3, 3, 3, 3, 3, 2]),
       ...repetir(4, HABITACAO, uniforme(1)),
@@ -850,8 +972,11 @@ describe("recomendações", () => {
     assert.equal(recB.n, 10);
     assert.equal(recB.prioridades[0].dimensao, "Q03");
     assert.deepEqual(recB.prioridades[0].praticas.map((p) => p.id), ["P20"]);
-    assert.deepEqual(v.recomendacoes.caixa, recB);
-    assert.ok(!("A" in v.recomendacoes.porEscola));
+    const recA = v.recomendacoes.porEscola.A;
+    assert.equal(recA.n, 4);
+    assert.ok(recA.prioridades.some((p) => p.dimensao === "Q03"));
+    assert.equal(v.recomendacoes.caixa.n, 14);
+    assert.notDeepEqual(v.recomendacoes.caixa, recB);
   });
 });
 
@@ -967,16 +1092,30 @@ describe("CSV", () => {
     assert.ok(!/(^|;|\r\n|﻿)"?[=+@-]/.test(csv));
   });
 
-  test("exportação anônima: só códigos, supressão igual à visão", () => {
+  test("exportação anônima: só códigos, mesmas escolas da visão, sem supressão", () => {
     const v = visaoDe(subs);
     const csv = exportarAgregado(v, sessaoBase());
     for (const frag of FRAGMENTOS_REAIS) assert.ok(!csv.includes(frag), `vazou: ${frag}`);
-    const linhaA = csv.split("\r\n").find((l) => l.startsWith("Escola A;"));
-    assert.ok(linhaA.includes("Aguardando respostas suficientes"));
-    // Após status, n/média/nível/distribuição/dimensões ficam vazios.
-    const cols = linhaA.split(";");
-    assert.ok(cols.slice(3).every((c) => c === ""), linhaA);
-    assert.ok(csv.includes("Escola B;B;Elegível;10;3;"));
+    const linhas = csv.split("\r\n");
+    const linhaA = linhas.find((l) => l.startsWith("Escola A;"));
+    // A (4 respostas) sai inteira: n, média, nível, amostra limitada (não:
+    // o selo é só para 1 ou 2 respostas), distribuição e dimensões.
+    assert.ok(linhaA.startsWith("Escola A;A;Com respostas;4;1;1 — Treinamento Estático;não;4;0;0;0;100;0;0;0;1;"), linhaA);
+    assert.ok(linhaA.split(";").slice(3, 25).every((c) => c !== ""), linhaA);
+    assert.ok(csv.includes("Escola B;B;Com respostas;10;3;"));
+    assert.ok(linhas.some((l) => l.startsWith("Escola C;C;Sem respostas;;")));
+    assert.ok(!csv.includes("Aguardando respostas suficientes"));
+    assert.ok(!csv.includes("Limiar de proteção"));
+    assert.ok(!csv.includes("agregados e protegidos"));
+    assert.ok(!csv.includes("cobertura protegida"));
+    assert.ok(csv.includes("Selo de amostra limitada;escolas com menos de 3 respostas (só alerta, nada é omitido)\r\n"));
+    assert.ok(!csv.includes("abaixo de (respostas)"));
+    assert.ok(csv.includes("Caixa (todas as escolas com respostas)\r\nrespostas válidas;21\r\n"));
+    assert.ok(csv.includes("única pessoa"));
+    // Sem número mínimo, a linha de uma escola com uma resposta é a dessa
+    // pessoa: o cabeçalho não pode prometer "sem dados pessoais".
+    assert.ok(!csv.includes("sem dados pessoais"));
+    assert.ok(csv.includes("Somente dados agregados por escola e da Caixa, sem nome nem e-mail de quem respondeu;"));
     assert.ok(csv.includes("Notas metodológicas"));
     assert.ok(csv.includes("q-caixa-v2"));
     assert.equal(nomeArquivoCsv({ slug: "Edição Março!" }, AGORA), "caixa-agregado-edicao-marco-2026-12-10.csv");
@@ -991,12 +1130,19 @@ describe("histórico", () => {
   const r1 = resumirSessao({ sessao: sessao1, agregado: AG.agregar([...repetir(10, GOVERNANCA, uniforme(2)), ...repetir(3, VAREJO, uniforme(4))]) });
   const r2 = resumirSessao({ sessao: sessao2, agregado: AG.agregar([...repetir(20, GOVERNANCA, uniforme(3)), ...repetir(6, VAREJO, uniforme(4))]) });
 
-  test("resumo já protegido", () => {
-    assert.equal(r1.escolas[VAREJO].status, "aguardando");
-    assert.equal(r1.escolas[VAREJO].media, null);
-    assert.equal(r1.escolas[VAREJO].n, null);
+  test("resumo inclui escola com poucas respostas, sem k", () => {
+    assert.equal(r1.escolas[VAREJO].status, "elegivel");
+    assert.equal(r1.escolas[VAREJO].media, 4);
+    assert.equal(r1.escolas[VAREJO].n, 3);
     assert.equal(r1.escolas[GOVERNANCA].n, 10);
-    assert.equal(r1.respostas, 10);
+    assert.equal(r1.escolas[HABITACAO].status, "sem_respostas");
+    assert.equal(r1.escolas[HABITACAO].n, null);
+    assert.equal(r1.respostas, 13);
+    assert.equal(r1.rotuloRespostas, "respostas válidas");
+    assert.equal(r1.caixa.n, 13);
+    assert.equal(r1.escolasComRespostas, 2);
+    assert.equal(r1.escolasElegiveis, 2);
+    assert.ok(!("k" in r1));
   });
 
   test("compatível: variação de média e distribuição com n", () => {
@@ -1009,10 +1155,39 @@ describe("histórico", () => {
     assert.equal(c.variacoes[0].nPara, 20);
     assert.deepEqual(c.variacoes[0].deltaPercentuais, [0, -100, 100, 0]);
     assert.ok(c.aviso.includes("composição"));
+    // VAREJO tem 3 e depois 6 respostas: a variação sai normalmente.
     const v = compararSessoes([r1, r2], VAREJO);
-    assert.equal(v.variacoes[0].disponivel, false);
-    assert.equal(v.pontos[0].media, null);
-    assert.equal(compararSessoes([r1, r2], null).pontos[1].n, 26);
+    assert.equal(v.variacoes[0].disponivel, true);
+    assert.equal(v.variacoes[0].deltaMedia, 0);
+    assert.equal(v.variacoes[0].nDe, 3);
+    assert.equal(v.variacoes[0].nPara, 6);
+    assert.equal(v.pontos[0].media, 4);
+    assert.equal(v.pontos[0].escolaStatus, "elegivel");
+    const caixa = compararSessoes([r1, r2], null);
+    assert.equal(caixa.pontos[0].n, 13);
+    assert.equal(caixa.pontos[1].n, 26);
+  });
+
+  test("ponto() não filtra mais por k: escola com 1 resposta aparece, mesmo com k num resumo antigo", () => {
+    const s1 = resumirSessao({ sessao: sessao1, agregado: AG.agregar([...repetir(10, GOVERNANCA, uniforme(2)), submissao(VAREJO, uniforme(3))]) });
+    const s2 = resumirSessao({ sessao: sessao2, agregado: AG.agregar([...repetir(10, GOVERNANCA, uniforme(2)), ...repetir(2, VAREJO, uniforme(4))]) });
+    // Resumo vindo de fora com o campo k de antes (até 50) não esconde nada.
+    for (const legado of [s1, { ...s1, k: 5 }, { ...s1, k: 50 }]) {
+      const c = compararSessoes([legado, s2], VAREJO);
+      assert.equal(c.pontos[0].n, 1);
+      assert.equal(c.pontos[0].media, 3);
+      assert.equal(c.pontos[0].escolaStatus, "elegivel");
+      assert.equal(c.variacoes[0].disponivel, true);
+      assert.equal(c.variacoes[0].deltaMedia, 1);
+    }
+    // Escola ausente da edição continua "ausente"; sessão sem respostas, "sem_respostas".
+    const vazia = resumirSessao({ sessao: sessaoBase({ id: "ses_c", data: "2027-06-01" }), agregado: null });
+    const c = compararSessoes([s1, vazia], null);
+    assert.equal(c.pontos[1].escolaStatus, "sem_respostas");
+    assert.equal(c.pontos[1].n, null);
+    assert.equal(c.variacoes[0].disponivel, false);
+    const fora = compararSessoes([s1, { ...s2, escolas: {} }], VAREJO);
+    assert.equal(fora.pontos[1].escolaStatus, "ausente");
   });
 
   test("versões diferentes: sem variação, só lado a lado", () => {
@@ -1334,7 +1509,7 @@ describe("ROI — calculadora (roi-calculadora-v1)", () => {
   const subs = [
     ...repetir(10, GOVERNANCA, uniforme(2)), // B: N2
     ...repetir(8, TECNOLOGIA, uniforme(4)), // D: N4
-    ...repetir(4, HABITACAO, uniforme(3)), // A: aguardando
+    ...repetir(4, HABITACAO, uniforme(3)), // A: N3, só 4 respostas
   ];
 
   test("visão com o modelo publicado: faixas, unidade, origem, premissas e referências", () => {
@@ -1358,7 +1533,8 @@ describe("ROI — calculadora (roi-calculadora-v1)", () => {
     assert.equal(v.roi.porEscola.B.faixaProxima.max, 4.0);
     assert.equal(v.roi.porEscola.D.faixaAtual.roiPctMax, 700);
     assert.equal(v.roi.porEscola.D.faixaProxima, null);
-    // Caixa = 10×N2 + 8×N4 → média 2,89 → N3
+    // Caixa = 10×N2 + 8×N4 + 4×N3 → média (20 + 32 + 12) / 22 ≈ 2,91 → N3
+    assert.equal(v.roi.porEscola.A.faixaAtual.min, 2.0);
     assert.deepEqual(Object.keys(v.roi.caixa), ["nivel", "valorAtual", "proximo", "faixaAtual", "faixaProxima"]);
     assert.equal(v.roi.caixa.nivel, v.pulso.nivel);
     assert.equal(v.roi.caixa.nivel, 3);
@@ -1367,30 +1543,30 @@ describe("ROI — calculadora (roi-calculadora-v1)", () => {
     assert.deepEqual(v.roi.caixa.proximo, { nivel: 4, potencial: ROI.MATRIZ[3].potencial });
   });
 
-  test("escola suprimida não ganha faixa nem aparece na escada", () => {
+  test("escola com poucas respostas ganha faixa e aparece na escada", () => {
     const v = visaoDe(subs, {}, { roiModelo: publicada });
-    assert.equal(escolaPorChave(v, "A").status, "aguardando");
-    assert.ok(!("A" in v.roi.porEscola));
-    assert.ok(v.roi.estagios.every((e) => !e.escolas.includes("A")));
-    assert.deepEqual(Object.keys(v.roi.porEscola), ["B", "D"]);
+    assert.equal(escolaPorChave(v, "A").status, "elegivel");
+    assert.equal(escolaPorChave(v, "A").n, 4);
+    assert.deepEqual(Object.keys(v.roi.porEscola), ["A", "B", "D"]);
+    assert.equal(v.roi.porEscola.A.nivel, 3);
+    assert.ok(v.roi.estagios.find((e) => e.nivel === 3).escolas.includes("A"));
   });
 
-  test("com modelo publicado, um grupo < k continua sem alterar NADA na visão", () => {
+  test("com modelo publicado, as respostas de uma escola pequena mudam a Caixa e a escola", () => {
     const eleg = repetir(10, GOVERNANCA, [3, 2, 3, 2, 3, 2, 3, 2, 3, 2]);
     const extra = { roiModelo: publicada };
     const a = visaoDe([...eleg, ...repetir(4, HABITACAO, uniforme(1))], {}, extra);
     const b = visaoDe([...eleg, ...repetir(4, HABITACAO, uniforme(4))], {}, extra);
-    const c = visaoDe([...eleg, ...repetir(1, HABITACAO, uniforme(2))], {}, extra);
-    assert.deepEqual(a, b);
-    assert.deepEqual(a, c);
+    assert.notDeepEqual(a.roi.porEscola.A, b.roi.porEscola.A);
+    assert.notDeepEqual(a.roi.caixa, b.roi.caixa);
   });
 
-  test("roi.caixa é null quando a Caixa está suprimida", () => {
+  test("roi.caixa só é null sem nenhuma resposta; dois grupos pequenos já têm Caixa", () => {
     for (const roiModelo of [publicada, ROI.SEMENTE_ROI]) {
       const v = visaoDe([...repetir(2, HABITACAO, uniforme(1)), ...repetir(2, VAREJO, uniforme(4))], {}, { roiModelo });
-      assert.equal(v.pulso.media, null);
-      assert.equal(v.roi.caixa, null);
-      assert.deepEqual(v.roi.porEscola, {});
+      assert.equal(v.pulso.media, 2.5);
+      assert.equal(v.roi.caixa.nivel, v.pulso.nivel);
+      assert.deepEqual(Object.keys(v.roi.porEscola), ["A", "C"]);
       assert.equal(visaoDe([], {}, { roiModelo }).roi.caixa, null);
     }
   });

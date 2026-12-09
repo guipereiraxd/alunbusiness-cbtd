@@ -9,8 +9,11 @@
  * marcou a sessão como "agregado invalidado" (exclusão de respostas) —
  * recalculamos do zero e gravamos de forma monotônica.
  *
- * O que sai daqui é sempre a VISAO do motor: agregada, protegida (k) e, no
- * modo anônimo, sem nome nem id real de escola. Nada individual.
+ * O que sai daqui é sempre a VISAO do motor: agregada por escola e, no
+ * modo anônimo, sem nome nem id real de escola. Nenhum nome ou e-mail de
+ * quem respondeu. Sem número mínimo por escola (protecao.js), numa escola
+ * com uma só resposta os números da escola são os dessa pessoa: por isso
+ * não dizemos "sem dados pessoais".
  */
 
 const logger = require("firebase-functions/logger");

@@ -8,7 +8,9 @@ conversa sobre práticas e potencial de geração de valor. Cada edição é uma
 sessão independente, reaproveitável em novos eventos.
 
 O diagnóstico mede **percepção**, não audita a maturidade institucional. Os
-resultados são sempre agregados por escola, com proteção de grupos pequenos.
+resultados são sempre agregados por escola, sem nome nem e-mail. Não há
+número mínimo de respostas por escola (decisão de 09/12/2026): uma escola com
+uma só resposta mostra as percepções dessa pessoa.
 
 Esta pasta fica fora do build do Jekyll (`exclude:` em `_config.yml`), mas o
 repositório é público: nada aqui (nem no código) pode ter e-mail, UID, chave,
@@ -65,7 +67,7 @@ participante não mostram nível, pontuação, benchmark nem resultado individua
 | `caixaSessaoPublica` | callable pública | sessão, escolas e perguntas (sem pontos) |
 | `caixaRascunhoCriar`, `caixaRascunhoObter`, `caixaRascunhoSalvar` | callables públicas | cadastro e progresso do participante |
 | `caixaEnviar` | callable pública | conclusão idempotente, uma resposta por e-mail por sessão |
-| `caixaPainel` | callable com login ou token de projeção | visão agregada e protegida (painel e telão) |
+| `caixaPainel` | callable com login ou token de projeção | visão agregada (painel e telão) |
 | `caixaAdmin` | callable com login | administração (`{ acao, dados }`, permissões por papel em `src/seguranca.js`) |
 | `caixaWorkerEnvios` | agendada, a cada minuto | ver Operação |
 | `caixaManutencao` | agendada, 03:00 de Brasília | limpa rascunhos expirados e cópias antigas em `mail` e exclui os dados pessoais das sessões encerradas há mais de 90 dias (ver Operação) |
@@ -301,14 +303,17 @@ atributos pega só o script inline: os demais têm `src`. Para conferir no HTML
 gerado, rode o comando sobre `_site/caixa/diagnostico/index.html` depois de
 `bundle exec jekyll build`; o resultado tem de ser o mesmo. Se escapar algum
 hash velho, a mensagem de bloqueio no console do navegador mostra o hash
-esperado.
+esperado. O teste unitário `functions/test/privacidade-paginas.test.js` refaz
+o cálculo nas duas páginas e falha com hash velho; ele também confere que a
+versão e o texto curto do aviso são os mesmos em `src/conteudo/aviso.js`, na
+página do aviso e no `AVISO_PADRAO` do diagnóstico.
 
 ## Operação
 
 - **Sessão**: rascunho → aberta → encerrada → arquivada. Abrir exige o
   checklist completo (título, data, escolas reais em sessão não-demo, versões,
-  k ≥ 5, benchmarks publicados, chaves de criptografia válidas, configuração
-  do envio pós-conclusão), sorteia os códigos anônimos das escolas e congela
+  benchmarks publicados, chaves de criptografia válidas, configuração do
+  envio pós-conclusão), sorteia os códigos anônimos das escolas e congela
   as versões. Mudança de metodologia depois disso = duplicar a sessão.
   Reabrir uma sessão encerrada só vale dentro do prazo de retenção (90 dias
   após o encerramento, ver Retenção automática); depois disso o servidor
@@ -355,12 +360,55 @@ esperado.
   desligar o envio, alterar, refazer o envio de teste e religar. Quem
   conclui com o envio desligado não recebe depois (o painel não agenda
   envios retroativos), então feche esses campos antes de abrir.
-- **Privacidade**: escola com menos de k respostas (mínimo 5) não mostra
-  nada, e o total da Caixa exclui o resíduo pequeno para nenhuma diferença
-  entre totais revelar uma escola. Modo anônimo (Escola A, B…) por padrão;
-  nominal só se a sessão permitir, com confirmação.
+- **Privacidade**: não há número mínimo nem máximo de respostas por escola
+  (decisão de 09/12/2026, que substituiu a proteção de grupos pequenos,
+  o antigo `k`, do PRD §7.2). Toda escola com ao menos uma resposta
+  válida aparece no painel, no telão, no CSV, no histórico, nas recomendações
+  e no ROI, e o total da Caixa soma todas elas; escola sem resposta aparece
+  como "Sem respostas". Com poucas respostas, os números da escola podem ser
+  os de uma única pessoa, e a diferença entre dois retratos seguidos do telão
+  pode isolar a resposta de quem acabou de responder, em escola de qualquer
+  tamanho. Isso foi aceito. A seção 04 do aviso de privacidade (`aviso-v4`)
+  diz ao participante que, com poucas respostas, os números da escola podem
+  ser os de uma única pessoa; que, com a escola exibida pelo nome, quem
+  conhece o grupo pode reconhecer quem respondeu; e que os resultados são
+  atualizados ao vivo, de modo que a diferença entre duas atualizações
+  seguidas pode mostrar as percepções de quem acabou de responder. Não
+  reintroduza supressão sem nova decisão e nova versão do aviso. O selo
+  "amostra limitada" aparece em escola com menos de 3 respostas (1 ou 2) e
+  só alerta, não esconde nada. É regra fixa, igual em toda sessão (decisão
+  de 09/12/2026): não há campo no admin, e o limite vive só em
+  `functions/src/motor/protecao.js` (`AMOSTRA_LIMITADA_ABAIXO_DE`); a visão
+  o repassa em `sessao.amostraLimitadaAbaixoDe` apenas para o painel, o
+  telão e o CSV dizerem "menos de 3 respostas". Sessões antigas podem ter
+  `privacidade.k` e `privacidade.amostraLimitadaAbaixoDe` gravados (o
+  segundo com 10, o antigo padrão): o servidor ignora os dois valores, um
+  pedido de salvar que ainda os mande (admin.js antigo em cache) não dá
+  erro nem os grava, e salvar o rascunho ou duplicar a sessão os descarta.
+  Modo anônimo (Escola A, B…) por padrão;
+  nominal só se a sessão permitir, com confirmação. No nominal, uma escola
+  com uma resposta expõe a percepção de quem respondeu pelo nome da escola:
+  diante do público, prefira o anônimo. Ao publicar uma mudança como esta:
+  - nunca com sessão aberta: o cadastro recusa a versão antiga do aviso
+    ("O aviso de privacidade foi atualizado. Recarregue a página.");
+  - primeiro o site (Deploy, passo 5; espere o workflow do GitHub Pages
+    terminar) e logo em seguida as funções (passo 3). Nessa ordem, o
+    intervalo entre os dois erra para o lado protetor: o telão e o admin
+    novos, falando com o servidor anterior, mostram a escola com 1 a 4
+    respostas sem números ("Sem dados" no telão, "aguardando" no admin). Na
+    ordem inversa, o telão e o admin antigos passam a mostrar escolas com
+    n = 1 ao lado de textos que ainda falam em "escolas elegíveis" e "com ao
+    menos k = 5 respostas". Depois do deploy das funções, recarregue com
+    força (Cmd+Shift+R ou Ctrl+Shift+R) toda aba aberta do telão e do admin;
+  - não reabra, até 7 dias depois do deploy das funções (o prazo dos
+    rascunhos), sessão encerrada que tinha rascunhos em andamento. A versão
+    do aviso só é conferida quando o rascunho é criado: quem deu ciência do
+    `aviso-v3`, que prometia o mínimo de 5 respostas por escola, concluiria
+    sob a regra nova vendo "Ciência do aviso de privacidade já registrada",
+    sem ler o `aviso-v4`.
 - **Telão**: login com papel ou link de projeção com validade de até 12 h,
-  revogável. CSV agregado na página da sessão, com a mesma proteção.
+  revogável. CSV agregado na página da sessão, com o mesmo recorte do painel
+  (inclusive o modo anônimo).
 - **Lote falso no telão (robô, QR vazado)**: não há App Check; a defesa é
   operacional, em dois passos.
   - *Alerta*: na aba Painel do admin, o Pulso traz `ritmo`, com as
@@ -505,10 +553,26 @@ esperado.
   pela manutenção diária (ver Operação); se a Caixa aprovar outro prazo,
   mude `retencaoPiiDias` e o aviso juntos. Backups e cópias em
   fornecedores (SMTP) ficam fora da rotina e precisam de política própria.
+- **Sessões coletadas sob o `aviso-v3`** (verificar antes do deploy das
+  funções que encerram o número mínimo): o `aviso-v3` prometia ao
+  participante um mínimo de 5 respostas por escola antes de qualquer
+  resultado. Com as funções novas, painel, telão, CSV e histórico passam a
+  mostrar também, nas sessões já encerradas ou arquivadas, as escolas com 1
+  a 4 respostas. O código não tem barreira para isso: a decisão foi não
+  travar o sistema, o `privacidade.k` antigo é ignorado, e as submissões
+  não guardam a versão do aviso (ela fica só em `participantes`, que a
+  retenção apaga). Antes de publicar, confira em modo só leitura se existe
+  sessão real (não demo), fora de rascunho, com alguma escola entre 1 e 4
+  respostas válidas. Se existir, decida com o responsável antes do deploy:
+  excluir a sessão (arquivar não basta, o histórico inclui sessões
+  arquivadas), avisar quem respondeu ou manter o recorte antigo só para
+  ela, com um campo congelado na abertura (por exemplo
+  `privacidade.regra`), nunca inferido do `k`. Se não existir, registre a
+  verificação e siga.
 - **CSP do admin e do telão**: `/caixa/admin/` e `/caixa/apresentacao/`
   ainda não têm CSP. Ela precisa ser testada com login real (Auth, Safari no
   iPad) antes de publicar.
-- **Piloto do instrumento**: `q-caixa-v2`, os pontos de corte e o limiar de
-  supressão precisam de piloto e validação antes de uso em escala.
+- **Piloto do instrumento**: `q-caixa-v2` e os pontos de corte precisam de
+  piloto e validação antes de uso em escala.
 - **Referências externas**: fonte primária da série EUA a validar; metadados
   completos da amostra brasileira a receber.

@@ -2,9 +2,14 @@
 
 // Exportação CSV agregada (PRD RF-07, DESIGN §5.7).
 //
-// Parte SEMPRE de uma VISAO já protegida (montarVisao): assim o CSV
-// reproduz o painel, inclusive a supressão de grupos < k e o modo anônimo
-// (só códigos). Nada de respostas individuais nem PII entra aqui.
+// Parte SEMPRE da VISAO (montarVisao): assim o CSV reproduz o painel
+// (mesma visão, inclusive o modo anônimo, só com códigos). Só agregados por
+// escola e da Caixa, sem nome nem e-mail de quem respondeu. Não dizemos
+// "sem dados pessoais": sem número mínimo desde 09/12/2026 (protecao.js),
+// numa escola com uma só resposta a linha da escola traz as percepções
+// dessa pessoa, e com o nome da escola (nominal, ou o mapa de códigos do
+// admin) isso é dado de pessoa identificável. O cabeçalho do arquivo diz
+// isso com as mesmas palavras do aviso de privacidade.
 //
 // Formato pensado para o Excel em pt-BR: separador ";", vírgula decimal,
 // quebra "\r\n" e BOM UTF-8 (sem BOM o Excel abre acentos quebrados).
@@ -18,9 +23,9 @@ const SEP = ";";
 const EOL = "\r\n";
 const BOM = "﻿";
 
+// A chave "elegivel" é o valor de contrato da VISAO (escola com respostas).
 const STATUS_ESCOLA = {
-  elegivel: "Elegível",
-  aguardando: "Aguardando respostas suficientes",
+  elegivel: "Com respostas",
   sem_respostas: "Sem respostas",
 };
 
@@ -75,7 +80,7 @@ function exportarAgregado(visao, sessao) {
   const L = [];
 
   L.push(["Diagnóstico de maturidade em educação corporativa — exportação agregada"]);
-  L.push(["Somente dados agregados e protegidos; sem respostas individuais nem dados pessoais."]);
+  L.push(["Somente dados agregados por escola e da Caixa, sem nome nem e-mail de quem respondeu; em escolas com poucas respostas, os números podem refletir as percepções de uma única pessoa."]);
   L.push([]);
   L.push(["Metadados"]);
   L.push(["Sessão", s.titulo]);
@@ -85,7 +90,8 @@ function exportarAgregado(visao, sessao) {
   L.push(["Status", s.status]);
   L.push(["Demonstração", s.demo]);
   L.push(["Modo", s.modo === "nominal" ? "Nominal" : "Anônimo (somente códigos)"]);
-  L.push(["Limiar de proteção (k)", s.k]);
+  // Regra fixa do motor (protecao.js); o número vem da visão, como no painel.
+  L.push(["Selo de amostra limitada", `escolas com menos de ${s.amostraLimitadaAbaixoDe} respostas (só alerta, nada é omitido)`]);
   L.push(["Gerado em (UTC)", visao.atualizadoEm]);
   L.push(["Revisão do agregado", visao.revisao]);
   L.push([]);
@@ -102,14 +108,11 @@ function exportarAgregado(visao, sessao) {
   if (visao.benchmark && visao.benchmark.notaModelo) L.push(["Nota de modelo dos benchmarks", visao.benchmark.notaModelo]);
   L.push([]);
 
-  L.push(["Caixa (cobertura protegida)"]);
+  L.push(["Caixa (todas as escolas com respostas)"]);
   L.push([p.rotuloRespostas || "respostas válidas", p.respostas]);
   if (p.mensagem) L.push(["Situação", p.mensagem]);
   L.push(["Escolas configuradas", p.escolasConfiguradas]);
   L.push(["Escolas com respostas", p.escolasComRespostas]);
-  L.push(["Escolas elegíveis", p.escolasElegiveis]);
-  L.push(["Cobertura (n)", p.cobertura ? p.cobertura.n : null]);
-  L.push(["Escolas na cobertura", p.cobertura ? p.cobertura.escolas : null]);
   L.push(["Média 1–4 (ponderada por respondentes)", decMedia(p.media)]);
   L.push(["Nível", rotuloNivel(p.nivel)]);
   if (p.mediaIgualitaria) L.push([p.mediaIgualitaria.rotulo, decMedia(p.mediaIgualitaria.valor)]);

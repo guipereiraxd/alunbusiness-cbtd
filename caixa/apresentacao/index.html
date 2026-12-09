@@ -63,7 +63,7 @@ layout: none
     <div class="tl-cartao">
       <span class="tl-rot">Painel do palestrante</span>
       <h2>Entrar</h2>
-      <p>O telão mostra só resultados agregados, mas exige login ou um link de projeção válido.</p>
+      <p>O telão mostra resultados por escola, sem nome nem e-mail de quem respondeu, e exige login ou um link de projeção válido.</p>
       <form id="f-login" novalidate onsubmit="return false">
         <div class="tl-campo"><label for="l-email">E-mail</label>
           <input id="l-email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" inputmode="email" required></div>
@@ -95,7 +95,7 @@ layout: none
         <div class="tl-kpi-linha"><b class="tl-kpi-val" id="k1">—</b><span class="tl-kpi-sub" id="k1-sub"></span></div>
       </div>
       <div class="tl-kpi">
-        <span class="tl-kpi-rot">Escolas elegíveis</span>
+        <span class="tl-kpi-rot">Escolas com respostas</span>
         <div class="tl-kpi-linha"><b class="tl-kpi-val" id="k2">—</b><span class="tl-kpi-sub" id="k2-sub"></span></div>
       </div>
       <div class="tl-kpi">
@@ -153,7 +153,7 @@ layout: none
   </dialog>
 
   <dialog class="tl-dlg tl-dlg-largo" id="dlg-escola" aria-labelledby="de-titulo">
-    <h2 id="de-titulo">Análise agregada</h2>
+    <h2 id="de-titulo">Análise da escola</h2>
     <div id="de-corpo"></div>
     <div class="tl-acoes">
       <button type="button" class="tl-bt" id="de-passos">Ver próximos passos desta escola</button>

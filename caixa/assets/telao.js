@@ -8,9 +8,11 @@
      endereço assim que lido, porque o telão fica projetado.
    - Busca a VISAO (DESIGN §5.5) chamando caixaPainel a cada 3 s; em erro,
      recua 5, 10, 20, 30 s e mantém o último retrato na tela, marcado como
-     "Atualização temporariamente interrompida". A VISAO já chega protegida
-     pelo servidor (k, residual, modo anônimo); o telão só desenha o que
-     recebeu e nunca preenche lacuna com zero.
+     "Atualização temporariamente interrompida". A VISAO já chega pronta do
+     servidor (modo anônimo aplicado); o telão só desenha o que recebeu e
+     nunca preenche lacuna com zero. Não há número mínimo de respostas por
+     escola: uma escola com uma só resposta aparece com os números dessa
+     pessoa, e o selo "amostra limitada" pede cautela.
    - Congelar segura a tela para a condução da palestra; a coleta e a busca
      continuam, e "Voltar ao vivo" aplica o retrato mais recente.
    - Anônimo/Nominal só para quem está logado, sempre com confirmação, pela
@@ -54,19 +56,21 @@
   var NIVEL_VAR = ["--tl-nivel-1", "--tl-nivel-2", "--tl-nivel-3", "--tl-nivel-4"];
   var SERIE_VAR = { br: "--tl-serie-br", eua: "--tl-serie-eua", caixa: "--tl-serie-caixa", escola: "--tl-serie-escola" };
   var SERIE_CURTO = { br: "Brasil", eua: "EUA*", caixa: "Caixa" };
-  var STATUS_TXT = { sem_respostas: "Sem respostas", aguardando: "Aguardando respostas suficientes" };
+  var STATUS_TXT = { sem_respostas: "Sem respostas" };
   var NOTA_ABA = {
-    pulso: "Percepções de participantes presentes — não é auditoria de maturidade nem amostra representativa. Escola com menos de k respostas não aparece individualmente.",
+    // O "poucas respostas" vira "menos de N respostas" em notaPulso(), com o
+    // limite que a VISAO manda.
+    pulso: "Percepções de participantes presentes — não é auditoria de maturidade nem amostra representativa. Escolas com poucas respostas levam o selo “amostra limitada”: leia com cautela.",
     benchmark: "Comparação contextual e exploratória: outras amostras e instrumentos. Diferenças em pontos percentuais, sem significância estatística nem ganho causal.",
     escolas: "Escala fixa de 1 a 4; nível pelos cortes 1,5 · 2,5 · 3,5 aplicados à média não arredondada. Ordem padrão por código (anônimo) ou nome (nominal) — não é ranking.",
     dimensoes: "Cor = nível da média da dimensão. ▲ duas maiores e ▼ três menores médias da linha, desempate pelo código. Pequenas diferenças não são evidência robusta.",
     valor: "Hipótese qualitativa de correspondência entre maturidade e capacidade de gerar e demonstrar valor. Não somar ROI entre escolas; maturidade não é causa matemática de ROI.",
-    passos: "Recomendações determinísticas a partir das médias protegidas: hipóteses a validar com a escola, não comprovação de ausência de práticas."
+    passos: "Recomendações determinísticas a partir das médias agregadas: hipóteses a validar com a escola, não comprovação de ausência de práticas."
   };
   var NOTA_VALOR_NUMERICO = "Faixas de referência por nível, com correspondência pelo número do nível — não são ROI obtido pela Caixa. Não somar ROI entre escolas; maturidade não é causa matemática de ROI.";
   // Vistas da aba E, na ordem em que a palestra as percorre. A lista real
   // depende dos dados (vistasE): referências só com modelo publicado,
-  // comparação só com duas escolas elegíveis, paradigma só se vier da VISAO.
+  // comparação só com duas escolas com respostas, paradigma só se vier da VISAO.
   var VISTAS_E = {
     escada: "Escada de valor", atual: "Atual e próximo", comparar: "Comparar escolas",
     referencias: "Referências de valor", paradigma: "Paradigma"
@@ -133,6 +137,7 @@
     return null;
   }
   function rotuloEscola(ch) { var e = escolaPorChave(ch); return e ? e.rotulo : String(ch); }
+  // "elegivel" é o valor de contrato da VISAO para escola com ao menos uma resposta.
   function elegiveis() { return ((V() && V().escolas) || []).filter(function (e) { return e.status === "elegivel"; }); }
   function colunasQ() { return (V() && V().dimensoes && V().dimensoes.colunas) || []; }
   function tituloQ(cod) {
@@ -145,13 +150,25 @@
     for (var i = 0; i < c.length; i++) if (c[i].id === id) return c[i];
     return null;
   }
-  // "Aguardando participantes" (nada chegou) × "Aguardando respostas suficientes" (chegou pouco)
+  // A média da Caixa só falta quando nenhuma resposta chegou.
   function msgCaixaNula() {
     var p = V().pulso || {};
-    if (p.mensagem) return p.mensagem; // o motor já decide entre as duas frases
-    return !p.escolasComRespostas ? "Aguardando participantes" : "Aguardando respostas suficientes";
+    return p.mensagem || "Aguardando participantes";
   }
-  function statusTexto(e) { return STATUS_TXT[e.status] || "Aguardando respostas suficientes"; }
+  // Status fora do contrato cai num texto neutro, não em "Sem respostas":
+  // durante a publicação (site novo, funções ainda antigas) o servidor
+  // anterior manda "aguardando" para escola que TEM respostas, e o KPI do
+  // cabeçalho já a conta como escola com respostas.
+  function statusTexto(e) { return STATUS_TXT[e.status] || "Sem dados"; }
+  // "menos de 3 respostas": o limite do selo "amostra limitada" é regra fixa
+  // do servidor (functions/src/motor/protecao.js) e chega na VISAO só como
+  // informação; o telão não repete o número. Sem ele (servidor anterior,
+  // retrato incompleto), fica o genérico "poucas respostas".
+  function textoLimiteAmostra() {
+    var lim = V() && V().sessao && V().sessao.amostraLimitadaAbaixoDe;
+    return typeof lim === "number" && isFinite(lim) && lim > 1 ? "menos de " + G.num(lim) + " respostas" : "poucas respostas";
+  }
+  function notaPulso() { return NOTA_ABA.pulso.replace("poucas respostas", textoLimiteAmostra()); }
 
   /* ── vistas ───────────────────────────────────────────────────── */
   var VISTAS = ["v-estado", "v-login", "v-sessoes", "v-telao"];
@@ -465,7 +482,7 @@
     var novo = modoAtual() === "nominal" ? "anonimo" : "nominal";
     txt("dm-titulo", novo === "nominal" ? "Mostrar o nome das escolas?" : "Voltar ao modo anônimo?");
     txt("dm-texto", novo === "nominal" ?
-      "No modo nominal o telão passa a mostrar o nome de cada escola. Escolas com menos de k respostas continuam ocultas e nenhum dado pessoal é exibido. Só confirme se a exibição nominal estiver autorizada para esta sessão." :
+      "No modo nominal o telão passa a mostrar o nome de cada escola. Nenhum nome ou e-mail de participante é exibido, mas em escolas com poucas respostas os números da escola podem refletir as percepções de uma única pessoa. Só confirme se a exibição nominal estiver autorizada para esta sessão." :
       "As escolas voltam a aparecer por código (Escola A, Escola B…), sem o nome.");
     txt("dm-erro", "");
     $("dm-ok").disabled = false;
@@ -558,19 +575,15 @@
     txt("k1-rot", maiuscula(p.rotuloRespostas || "respostas válidas"));
     txt("k1", p.respostas == null ? "—" : G.num(p.respostas));
     txt("k1-sub", p.respostas == null ? msgCaixaNula().toLowerCase() : (p.meta && p.meta.valor ? "meta " + G.num(p.meta.valor) : ""));
-    txt("k2", p.escolasElegiveis == null ? "—" : G.num(p.escolasElegiveis));
-    txt("k2-sub", "de " + G.num(p.escolasConfiguradas || 0) + " configuradas · " + G.num(p.escolasComRespostas || 0) + " com respostas");
+    txt("k2", p.escolasComRespostas == null ? "—" : G.num(p.escolasComRespostas));
+    txt("k2-sub", "de " + G.num(p.escolasConfiguradas || 0) + " configuradas");
     txt("k3", p.media == null ? "—" : G.media(p.media));
     trocarNos($("k3-sub"), p.media == null ? [msgCaixaNula()] : ["Nível " + p.nivel + " · ", nomeComOriginal(p.nivel)]);
   }
   function roiNumerico() { var r = V() && V().roi; return !!(r && r.modelo && r.modelo.numerico); }
   function renderRodape() {
     if (!V()) return;
-    var aba = ABAS[est.aba].id, nota = NOTA_ABA[aba];
-    var cobP = V().pulso && V().pulso.cobertura;
-    if (aba === "pulso" && cobP && cobP.residual) {
-      nota += " Quando essas escolas, juntas, somam ao menos k respostas, entram somadas no total e na média da Caixa.";
-    }
+    var aba = ABAS[est.aba].id, nota = aba === "pulso" ? notaPulso() : NOTA_ABA[aba];
     if (aba === "valor") {
       var m = (V().roi && V().roi.modelo) || {};
       nota = roiNumerico() ? NOTA_VALOR_NUMERICO : (m.aviso ? m.aviso + ". " : "") + nota;
@@ -743,14 +756,10 @@
     tiles.appendChild(tile("Escolas com respostas",
       h("b", { cls: "tl-tile-val" }, [G.num(p.escolasComRespostas || 0), h("small", { text: "de " + G.num(p.escolasConfiguradas || 0) })]),
       "escolas configuradas nesta sessão"));
-    tiles.appendChild(tile("Escolas elegíveis",
-      h("b", { cls: "tl-tile-val", text: G.num(p.escolasElegiveis || 0) }),
-      "com ao menos k = " + (v.sessao.k || 5) + " respostas — as demais " +
-      (p.cobertura && p.cobertura.residual ? "só entram somadas no total da Caixa" : "não aparecem individualmente")));
 
     if (p.meta && p.meta.valor) {
       // progresso = respostas / meta (fração; passa de 1 quando a meta é batida).
-      // Nulo quando o total está suprimido: aí não há percentual a mostrar.
+      // Nulo só por defesa contra visão malformada.
       var prog = p.meta.progresso == null ? null : Number(p.meta.progresso);
       if (prog != null && !isFinite(prog)) prog = null;
       var medidor = null;
@@ -771,18 +780,17 @@
 
     var f = h("figure", { cls: "tl-fig" });
     var titulo = h("div", { cls: "tl-ctl" }, [h("strong", { text: "Maturidade média da Caixa (escala 1–4)" }),
-      p.cobertura ? h("span", { text: "base: " + qtd(p.cobertura.n, "resposta", "respostas") + " em " + qtd(p.cobertura.escolas, "escola", "escolas") +
-        (p.cobertura.residual ? " (inclui, somadas, as escolas que ainda não chegaram a k)" : "") }) : null]);
+      p.cobertura ? h("span", { text: "base: " + qtd(p.cobertura.n, "resposta", "respostas") + " em " + qtd(p.cobertura.escolas, "escola", "escolas") }) : null]);
     var g = h("div", { cls: "tl-grafico" });
     // média com peso igual por escola: sempre rotulada à parte, nunca no lugar da ponderada
     if (p.media != null && p.mediaIgualitaria && p.mediaIgualitaria.valor != null) {
-      titulo.appendChild(h("span", { cls: "tl-notas", text: (p.mediaIgualitaria.rotulo || "Média das escolas elegíveis (peso igual por escola)") + ": " +
-        G.media(p.mediaIgualitaria.valor) + " em " + G.num(p.mediaIgualitaria.escolas) + " escolas — referência à parte" +
+      titulo.appendChild(h("span", { cls: "tl-notas", text: (p.mediaIgualitaria.rotulo || "Média das escolas (peso igual por escola)") + ": " +
+        G.media(p.mediaIgualitaria.valor) + " em " + qtd(p.mediaIgualitaria.escolas, "escola", "escolas") + " — referência à parte" +
         (p.desvioPadrao != null ? " · desvio padrão das médias individuais: " + G.num(p.desvioPadrao, 2) : "") }));
     }
-    var resumo = p.media == null ? msgCaixaNula() + ": a média da Caixa aparece quando houver respostas suficientes em escolas elegíveis." :
+    var resumo = p.media == null ? msgCaixaNula() + ": a média da Caixa aparece com a primeira resposta válida." :
       "Média " + G.media(p.media) + " — nível " + p.nivel + " (" + nomeNivel(p.nivel) + ")" +
-      (p.cobertura ? ", com base em " + G.num(p.cobertura.n) + " respostas de " + G.num(p.cobertura.escolas) + " escolas." : ".") +
+      (p.cobertura ? ", com base em " + qtd(p.cobertura.n, "resposta", "respostas") + " de " + qtd(p.cobertura.escolas, "escola", "escolas") + "." : ".") +
       " Média ponderada pelo número de respostas.";
     f.appendChild(titulo);
     f.appendChild(g);
@@ -818,7 +826,7 @@
     });
     if (!chaves.length) sel.disabled = true;
     painel.appendChild(h("div", { cls: "tl-ctl" }, [
-      h("label", { text: "Comparar também com uma escola elegível", attrs: { "for": "b-escola" } }), sel,
+      h("label", { text: "Comparar também com uma escola", attrs: { "for": "b-escola" } }), sel,
       h("span", { cls: "tl-esp" }), botaoTabela("benchmark")
     ]));
 
@@ -946,7 +954,7 @@
     var ctl = h("div", { cls: "tl-ctl" }, [h("label", { text: "Ordem", attrs: { "for": "c-ordem" } }), ordem]);
     painel.appendChild(ctl);
 
-    var cont = { elegivel: 0, aguardando: 0, sem_respostas: 0 };
+    var cont = { elegivel: 0, sem_respostas: 0 };
     v.escolas.forEach(function (e) { cont[e.status] = (cont[e.status] || 0) + 1; });
     var f = figura(painel, "");
 
@@ -968,8 +976,8 @@
     var ini = est.pag.escolas * est.porPagina.escolas;
     var pagina = todas.slice(ini, ini + est.porPagina.escolas);
 
-    var resumo = G.num(v.escolas.length) + " escolas configuradas: " + G.num(cont.elegivel || 0) + " elegíveis, " +
-      G.num(cont.aguardando || 0) + " aguardando respostas suficientes e " + G.num(cont.sem_respostas || 0) + " sem respostas." +
+    var resumo = G.num(v.escolas.length) + " escolas configuradas: " + G.num(cont.elegivel || 0) + " com respostas e " +
+      G.num(cont.sem_respostas || 0) + " sem respostas." +
       (pagina.length < todas.length ? " Mostrando " + (ini + 1) + "–" + (ini + pagina.length) + "." : "");
     f.cap.textContent = resumo;
 
@@ -984,7 +992,7 @@
         linhas: pagina.map(function (e) {
           if (e.status !== "elegivel") return [e.rotulo, statusTexto(e), null, null, null, null, null, null, null, null];
           var d = e.distribuicao || { percentuais: [] };
-          return [e.rotulo, e.amostraLimitada ? "Elegível · amostra limitada" : "Elegível", G.num(e.n), G.media(e.media),
+          return [e.rotulo, e.amostraLimitada ? "Com respostas · amostra limitada" : "Com respostas", G.num(e.n), G.media(e.media),
             "N" + e.nivel + " · " + nomeNivel(e.nivel)].concat([0, 1, 2, 3].map(function (i) { return G.pct(d.percentuais[i]); }))
             .concat([e.amplitudeQ != null ? G.num(e.amplitudeQ, 2) : null]);
         })
@@ -1005,7 +1013,7 @@
     var aDesenhar = [];
     pagina.forEach(function (e) {
       var nome = h("div", { cls: "tl-esc-nome", attrs: { role: "rowheader" } }, [h("span", { text: e.rotulo }),
-        e.status === "elegivel" && e.amostraLimitada ? h("span", { cls: "tl-selo", text: "amostra limitada", attrs: { title: "Poucas respostas: leia com cautela" } }) : null]);
+        e.status === "elegivel" && e.amostraLimitada ? h("span", { cls: "tl-selo", text: "amostra limitada", attrs: { title: "Escola com " + textoLimiteAmostra() + ": leia com cautela" } }) : null]);
       var l = h("div", { cls: "tl-esc-l", attrs: { role: "row" } }, [nome]);
       l.style.height = linhaH + "px";
       if (e.status !== "elegivel") {
@@ -1016,7 +1024,7 @@
         var dist = h("div", { cls: "tl-esc-dist", attrs: { role: "cell" } });
         l.appendChild(barra);
         l.appendChild(h("div", { cls: "tl-esc-nivel", attrs: { role: "cell" } }, [h("b", { text: "N" + e.nivel }), nomeNivel(e.nivel)]));
-        l.appendChild(h("div", { cls: "tl-esc-n", text: G.num(e.n), attrs: { role: "cell", "aria-label": G.num(e.n) + " respostas" } }));
+        l.appendChild(h("div", { cls: "tl-esc-n", text: G.num(e.n), attrs: { role: "cell", "aria-label": qtd(e.n, "resposta", "respostas") } }));
         l.appendChild(dist);
         aDesenhar.push([barra, dist, e]);
       }
@@ -1033,9 +1041,9 @@
     aDesenhar.forEach(function (x) {
       var e = x[2];
       G.barraMedia(x[0], { media: e.media, corVar: "--tl-serie-media", foco: "media-" + e.chave,
-        aria: e.rotulo + ": média " + G.media(e.media) + ", nível " + e.nivel + ", " + G.num(e.n) + " respostas",
+        aria: e.rotulo + ": média " + G.media(e.media) + ", nível " + e.nivel + ", " + qtd(e.n, "resposta", "respostas"),
         dica: [{ valor: G.media(e.media), rotulo: e.rotulo + " · média 1–4", cor: G.cor("--tl-serie-media") },
-          { valor: "N" + e.nivel, rotulo: nomeNivel(e.nivel) }, { valor: G.num(e.n), rotulo: "respostas" + (e.amostraLimitada ? " · amostra limitada" : "") }] });
+          { valor: "N" + e.nivel, rotulo: nomeNivel(e.nivel) }, { valor: G.num(e.n), rotulo: (e.n === 1 ? "resposta" : "respostas") + (e.amostraLimitada ? " · amostra limitada" : "") }] });
       if (e.distribuicao) G.barraSegmentada(x[1], { partes: partesDist(e), comTexto: true, aria: ariaDist(e) });
     });
   }
@@ -1050,7 +1058,7 @@
   /* ══ D · Heatmap das dez dimensões ════════════════════════════════ */
   function renderDimensoes(painel) {
     var v = V(), d = v.dimensoes, todas = v.escolas;
-    var ctl = h("div", { cls: "tl-ctl" }, [h("span", { text: "Selecione uma escola elegível para abrir a análise agregada." })]);
+    var ctl = h("div", { cls: "tl-ctl" }, [h("span", { text: "Selecione uma escola para abrir a análise." })]);
     painel.appendChild(ctl);
     var f = figura(painel, "");
     var leg = h("div", { cls: "tl-hm-leg", attrs: { "aria-label": "Legenda do heatmap" } });
@@ -1090,7 +1098,7 @@
 
     // amostra limitada: marcador fixo (◆) em toda linha que a tiver, na legenda
     if (linhas.some(function (l) { return l.limitada; })) {
-      leg.appendChild(h("span", null, [h("b", { text: "◆", attrs: { "aria-hidden": "true" } }), "amostra limitada (poucas respostas: leia com cautela)"]));
+      leg.appendChild(h("span", null, [h("b", { text: "◆", attrs: { "aria-hidden": "true" } }), "amostra limitada (" + textoLimiteAmostra() + ": leia com cautela)"]));
     }
     var fr = d.caixa && dc.frageis && dc.frageis.length ? dc.frageis.map(function (c) { return c + " " + tituloQ(c) + " (" + G.media(d.caixa[c]) + ")"; }).join("; ") : null;
     f.cap.textContent = fr ? "Na média Caixa, as dimensões mais frágeis são " + fr + "." : "Média Caixa por dimensão: " + msgCaixaNula().toLowerCase() + ".";
@@ -1125,10 +1133,10 @@
     if (!e || e.status !== "elegivel") return;
     est.escolaAberta = chave;
     var dlg = $("dlg-escola"), corpo = $("de-corpo");
-    txt("de-titulo", "Análise agregada · " + e.rotulo);
+    txt("de-titulo", "Análise · " + e.rotulo);
     vazio(corpo);
     corpo.appendChild(h("p", null, [h("b", null, ["Nível " + e.nivel + " · ", nomeComOriginal(e.nivel)]),
-      " — média " + G.media(e.media) + " em " + G.num(e.n) + " respostas" + (e.amostraLimitada ? " (amostra limitada: leia com cautela)" : "") +
+      " — média " + G.media(e.media) + " em " + qtd(e.n, "resposta", "respostas") + (e.amostraLimitada ? " (amostra limitada: leia com cautela)" : "") +
       (e.amplitudeQ != null ? "; amplitude entre dimensões " + G.num(e.amplitudeQ, 2) : "") + "."]));
     var dist = h("div", { cls: "tl-dlg-dist" });
     corpo.appendChild(h("p", { cls: "tl-notas", text: "Distribuição das percepções por nível (N1 → N4)" }));
@@ -1139,7 +1147,7 @@
     var fmt = function (l) { return (l || []).map(function (c) { return c + " " + tituloQ(c) + " (" + G.media(e.dimensoes[c]) + ")"; }).join("; "); };
     if (dest.fortes && dest.fortes.length) corpo.appendChild(h("p", null, [h("b", { text: "▲ Mais fortes: " }), fmt(dest.fortes)]));
     if (dest.frageis && dest.frageis.length) corpo.appendChild(h("p", null, [h("b", { text: "▼ Mais frágeis: " }), fmt(dest.frageis)]));
-    corpo.appendChild(h("p", { cls: "tl-notas", text: "Percepções agregadas; pequenas diferenças entre dimensões não são evidência robusta." }));
+    corpo.appendChild(h("p", { cls: "tl-notas", text: "Percepções de quem respondeu nesta escola; pequenas diferenças entre dimensões não são evidência robusta." }));
     $("de-passos").hidden = !(V().recomendacoes.porEscola || {})[chave];
     dlg.showModal();
     G.barraSegmentada(dist, { partes: partesDist(e), comTexto: true, focavel: true, foco: "dist", aria: ariaDist(e) });
@@ -1378,7 +1386,7 @@
           (paginas > 1 ? ". Escolas " + (ini + 1) + " a " + (ini + pagina.length) + " de " + todas.length + ", página " + (pag + 1) + " de " + paginas : ""),
         colunas: [{ rotulo: "Estágio", cls: "tl-c-est" }, { rotulo: "Foco", cls: "tl-c-foco" }, { rotulo: "Potencial de valor", cls: "tl-c-pot" }]
           .concat(m.numerico ? [{ rotulo: porReal ? "Faixa por R$ 1 investido" : "Faixa de referência", cls: "tl-c-faixa" }] : [])
-          .concat([{ rotulo: "Escolas elegíveis" + (paginas > 1 ? " · " + (ini + 1) + "–" + (ini + pagina.length) + " de " + todas.length : ""), cls: "tl-c-esc" }]),
+          .concat([{ rotulo: "Escolas" + (paginas > 1 ? " · " + (ini + 1) + "–" + (ini + pagina.length) + " de " + todas.length : ""), cls: "tl-c-esc" }]),
         linhas: estagios.map(function (s) {
           return [celEstagio(s), focoNivel(s.nivel) || null, s.potencial || null]
             .concat(m.numerico ? [celFaixa(s.faixa)] : [])
@@ -1431,7 +1439,7 @@
     if (!est.tabela.valor) ctl.appendChild(botaoTabela("valor"));
     var estagios = (roi.estagios || []).slice().sort(function (a, b) { return a.nivel - b.nivel; });
     var mm = modeloMat(), ev = mm && mm.evidenciasNivel4 && typeof mm.evidenciasNivel4 === "object" ? mm.evidenciasNivel4 : null;
-    var resumo = "Cada escola elegível aparece no estágio do seu nível atual." + (m.numerico ?
+    var resumo = "Cada escola com respostas aparece no estágio do seu nível atual." + (m.numerico ?
       " Faixas" + (m.unidade ? " em " + m.unidade : "") + ": referência do nível, não ROI obtido pela Caixa; premissas em “Atual e próximo”." : "");
 
     if (est.tabela.valor) {
@@ -1460,12 +1468,12 @@
         chips.appendChild(h("span", { cls: "tl-chip tl-chip-esc", text: rotuloEscola(ch),
           attrs: { "data-curto": modoAtual() === "anonimo" ? String(ch) : null } }));
       });
-      if (!chips.firstChild) chips.appendChild(h("span", { cls: "tl-chip-vazio", text: "nenhuma escola elegível neste estágio" }));
+      if (!chips.firstChild) chips.appendChild(h("span", { cls: "tl-chip-vazio", text: "nenhuma escola neste estágio" }));
       var principal = [
         foco ? h("p", { cls: "tl-foco" }, [h("span", { cls: "tl-foco-r", text: "Foco " }), foco]) : null,
         h("h4", { text: "Potencial de valor" }), h("p", { cls: "tl-pot", text: s.potencial || "" }),
         m.numerico ? blocoFaixa(s.faixa, { rotulo: "Faixa de referência", compacto: true }) : null,
-        h("h4", { text: "Escolas elegíveis neste nível" }), chips
+        h("h4", { text: "Escolas neste nível" }), chips
       ];
       // o degrau 4 é mais largo e divide o corpo: conteúdo do nível à
       // esquerda, resultados das organizações no nível 4 à direita
@@ -1480,7 +1488,7 @@
     ajustarEscada(aj, escada);
   }
 
-  // Nível atual e próximo de um alvo (Caixa ou escola elegível).
+  // Nível atual e próximo de um alvo (Caixa ou escola com respostas).
   function caixaDerivada() {
     // VISAO sem roi.caixa (servidor anterior): monta pelo nível e pela escada
     var v = V(), n = v.pulso && v.pulso.nivel;
@@ -1557,7 +1565,7 @@
     var a = alvoRoi(est.roiAlvo);
     if (!a) {
       aj.appendChild(h("div", { cls: "tl-vazio tl-vazio-curto", text: est.roiAlvo === "caixa" ?
-        "Caixa: " + msgCaixaNula().toLowerCase() + ". O nível atual e o próximo aparecem quando houver respostas suficientes em escolas elegíveis." :
+        "Caixa: " + msgCaixaNula().toLowerCase() + ". O nível atual e o próximo aparecem com a primeira resposta válida." :
         "Sem dados para esta escola." }));
       if (m.numerico) aj.appendChild(comoLer(m));
       ajustar(aj, 1.3);
@@ -1743,7 +1751,7 @@
     var chaves = v.escolas.filter(function (e) { return e.status === "elegivel" && por[e.chave]; }).map(function (e) { return e.chave; });
     if (est.passos !== "caixa" && chaves.indexOf(est.passos) < 0) est.passos = "caixa";
     var sel = h("select", { attrs: { id: "f-alvo" }, on: { change: function () { est.passos = this.value; escolheu(); } } });
-    var oc = h("option", { text: "Visão Caixa (médias gerais protegidas)", attrs: { value: "caixa" } });
+    var oc = h("option", { text: "Visão Caixa (médias gerais)", attrs: { value: "caixa" } });
     if (est.passos === "caixa") oc.selected = true;
     sel.appendChild(oc);
     chaves.forEach(function (k) {
@@ -1855,7 +1863,7 @@
     var ve = V().versoes || {}, b = ve.benchmarks || {};
     c.appendChild(h("p", { cls: "tl-notas", text: "Versões congeladas nesta sessão: questionário " + (ve.questionario || "—") + " · pontuação " + (ve.pontuacao || "—") +
       " · práticas " + (ve.praticas || "—") + " · recomendação " + (ve.recomendacao || "—") + " · benchmarks " + [b.br, b.eua].filter(Boolean).join(" e ") +
-      " · ROI " + (ve.roi || "—") + ". Proteção de grupos: k = " + (V().sessao.k || 5) + "." }));
+      " · ROI " + (ve.roi || "—") + "." }));
     $("dlg-notas").showModal();
   }
   function fecharDialogos() {

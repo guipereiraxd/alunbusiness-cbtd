@@ -10,8 +10,10 @@
  * - apaga as cópias em `mail` ligadas à sessão (certificados e testes);
  * - apaga os itens de `caixa_envios` (HMAC do e-mail, código, histórico);
  * - apaga `participantes` (nome e e-mail cifrados; o id é a HMAC);
- * - tira o vínculo das submissões (participanteId → null), que ficam como
- *   respostas anônimas;
+ * - tira o vínculo das submissões (participanteId → null), que seguem sem
+ *   vínculo com a pessoa (sem nome nem e-mail). Não são "anônimas": sem
+ *   número mínimo por escola, numa escola com uma só resposta o agregado da
+ *   escola continua sendo o dessa pessoa;
  * - apaga rascunhos remanescentes da sessão;
  * - limpa os destinatários de teste (HMAC e máscara) da sessão demo;
  * - grava `piiExcluidaEm` na sessão e audita só contagens.

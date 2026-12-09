@@ -128,6 +128,9 @@ function sessaoParaSaida(s, cfg) {
   if (!s) return null;
   const out = { ...s };
   if (out.teste) out.teste = { destinatariosMascarados: out.teste.destinatariosMascarados || [] };
+  // O k e o limite do selo gravados em sessões antigas não valem mais nada;
+  // não chegam ao admin.
+  if (out.privacidade) out.privacidade = privacidadeSemLegado(out.privacidade);
   out.padrao = !!(cfg && cfg.sessaoPadrao === s.id);
   out.urlParticipante = s.slug ? `${URL_SITE}/caixa/?s=${encodeURIComponent(s.slug)}` : null;
   return out;
@@ -314,7 +317,18 @@ async function versoesAtuais() {
 // Sessões
 // ---------------------------------------------------------------------------
 
-const PADRAO_PRIVACIDADE = Object.freeze({ k: 5, modo: "anonimo", nominalPermitido: false, amostraLimitadaAbaixoDe: 10 });
+// Sem "k": não há número mínimo de respostas por escola (decisão de
+// 09/12/2026, ver motor/protecao.js). Sem "amostraLimitadaAbaixoDe": o selo
+// "amostra limitada" virou regra fixa do motor (também 09/12/2026), não
+// parâmetro da sessão. Sessões antigas podem ter os dois gravados; o motor
+// ignora, salvar e duplicar os descartam.
+const PADRAO_PRIVACIDADE = Object.freeze({ modo: "anonimo", nominalPermitido: false });
+
+// Privacidade gravada sem os campos legados (k e limite do selo).
+function privacidadeSemLegado(priv) {
+  const { k: _kLegado, amostraLimitadaAbaixoDe: _amostraLegada, ...resto } = priv && typeof priv === "object" ? priv : {};
+  return resto;
+}
 
 // Limites do texto do certificado. Precisam ser IGUAIS aos de
 // src/pdf/certificado.js (LIMITE_TITULO, LIMITE_DATA, LIMITE_SIGNATARIO):
@@ -500,19 +514,11 @@ async function montarAtualizacaoSessao(sessao, campos) {
   }
   if ("privacidade" in c) {
     const p = c.privacidade || {};
-    const atual = { ...PADRAO_PRIVACIDADE, ...(sessao.privacidade || {}) };
-    if ("k" in p) {
-      const k = Number(p.k);
-      if (!Number.isInteger(k) || k < POLITICA.kMinimo || k > POLITICA.kMaximo) {
-        throw erro("invalid-argument", `k deve ser inteiro entre ${POLITICA.kMinimo} e ${POLITICA.kMaximo}.`, { campo: "privacidade.k" });
-      }
-      atual.k = k;
-    }
-    if ("amostraLimitadaAbaixoDe" in p) {
-      const a = Number(p.amostraLimitadaAbaixoDe);
-      if (!Number.isInteger(a) || a < 0 || a > 1000) throw erro("invalid-argument", "Limite de amostra inválido.", { campo: "privacidade.amostraLimitadaAbaixoDe" });
-      atual.amostraLimitadaAbaixoDe = a;
-    }
+    // "k" e "amostraLimitadaAbaixoDe" no pedido são ignorados em silêncio,
+    // seja qual for o valor, e os do documento saem: upd.privacidade
+    // substitui o mapa inteiro. Recusar quebraria o Salvar de quem ainda tem
+    // o admin.js antigo em cache, que manda os dois campos.
+    const atual = { ...PADRAO_PRIVACIDADE, ...privacidadeSemLegado(sessao.privacidade) };
     if ("nominalPermitido" in p) atual.nominalPermitido = p.nominalPermitido === true;
     if ("modo" in p) {
       if (!["anonimo", "nominal"].includes(p.modo)) throw erro("invalid-argument", "Modo inválido.", { campo: "privacidade.modo" });
@@ -765,8 +771,6 @@ async function calcularChecklist(sessao) {
   add("Benchmarks publicados (Brasil e EUA)", bmOk(br) && bmOk(eua), `${bm.br || "—"} · ${bm.eua || "—"}`);
   const roi = v.roi ? await col("roi").doc(v.roi).get() : null;
   add("Modelo de potencial de valor", roi && roi.exists, v.roi || "ausente");
-  const k = (sessao.privacidade && sessao.privacidade.k) || 0;
-  add("Proteção de grupos (k ≥ 5)", Number.isInteger(k) && k >= POLITICA.kMinimo, `k = ${k}`);
 
   // Segredos usados por toda participação (cifra do contato e HMAC do
   // e-mail). Um valor fora do formato passa no deploy e só falharia no
@@ -920,7 +924,9 @@ async function sessoesDuplicar(ctx, d) {
       escolas,
       escolaIds: escolas.map((e) => e.id),
       versoes,
-      privacidade: { ...PADRAO_PRIVACIDADE, ...(orig.privacidade || {}), modo: "anonimo" },
+      // O k e o limite do selo legados da origem ficam para trás (o motor
+      // os ignora).
+      privacidade: { ...PADRAO_PRIVACIDADE, ...privacidadeSemLegado(orig.privacidade), modo: "anonimo" },
       metaPublico: orig.metaPublico ?? null,
       certificado: cert,
       email: { ...emailPadrao(), ...(orig.email || {}) },
@@ -2498,7 +2504,10 @@ async function titularesExcluir(ctx, d) {
         // Apagar não deixa data para o painel perceber: incrementa a geração.
         tx.update(sessaoRef, { agregadoGeracao: (sSnap.get("agregadoGeracao") || 0) + 1 });
       } else {
-        // Respostas seguem anônimas: some a chave que ligava à pessoa.
+        // A resposta fica sem vínculo com a pessoa (sem nome nem e-mail):
+        // some a chave que ligava a ela. Não é "anônima": sem número mínimo
+        // por escola, numa escola com uma só resposta o agregado da escola
+        // continua sendo o dessa pessoa.
         tx.update(subRef, { participanteId: null });
       }
     }

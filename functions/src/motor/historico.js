@@ -7,8 +7,9 @@
 // lado, sem calcular variação. E mesmo compatível, a variação reflete também
 // a composição de quem respondeu — por isso o aviso acompanha o resultado.
 //
-// Os resumos passam pela MESMA proteção do painel (protecao.js): uma escola
-// "aguardando" numa edição não ganha número no histórico.
+// Os resumos passam pela MESMA regra do painel (protecao.js): toda escola
+// com ao menos uma resposta numa edição tem número no histórico, sem número
+// mínimo (decisão de 09/12/2026).
 
 const { protegerAgregado } = require("./protecao");
 
@@ -30,9 +31,9 @@ function resumoEstatistica(est) {
   };
 }
 
-// Resumo protegido de uma sessão, pronto para guardar/comparar. Chaveado por
+// Resumo agregado de uma sessão, pronto para comparar. Chaveado por
 // escolaId porque o histórico é exclusivo do admin (que já vê a lista de
-// escolas); ainda assim nada de grupo < k sai daqui.
+// escolas). É calculado na hora a partir de caixa_agregados, nunca gravado.
 function resumirSessao({ sessao, agregado }) {
   const prot = protegerAgregado({ sessao, agregado });
   const v = sessao.versoes || {};
@@ -49,10 +50,14 @@ function resumirSessao({ sessao, agregado }) {
     data: sessao.data ?? null,
     status: sessao.status ?? null,
     versoes: { questionario: v.questionario ?? null, pontuacao: v.pontuacao ?? null },
-    k: prot.k,
     respostas: prot.respostas,
     rotuloRespostas: prot.rotuloRespostas,
-    escolasElegiveis: prot.elegiveis.length,
+    escolasComRespostas: prot.escolasComRespostas,
+    // Igual a escolasComRespostas; mantido só para a tabela do histórico do
+    // admin anterior ao fim do número mínimo não quebrar. Não corrige os
+    // textos dela (que ainda dizem "elegíveis"): o site sai antes das
+    // funções (README, Operação → Privacidade).
+    escolasElegiveis: prot.escolasComRespostas,
     caixa: prot.caixa ? { status: "elegivel", ...resumoEstatistica(prot.caixa) } : null,
     escolas,
   };
@@ -73,14 +78,16 @@ function ponto(resumo, escolaId) {
       : null;
     alvo = e || { status: "ausente" };
   } else {
-    alvo = resumo.caixa || { status: "aguardando" };
+    // Sem caixa só quando a sessão não tem nenhuma resposta.
+    alvo = resumo.caixa || { status: "sem_respostas" };
   }
-  // Defesa extra: só números de grupos elegíveis, mesmo que o resumo
-  // recebido tenha vindo de outra fonte.
-  const elegivel = alvo.status === "elegivel" && Number.isInteger(alvo.n) && alvo.n >= (resumo.k || 5);
+  // Número só para grupo com respostas e n coerente, mesmo que o resumo
+  // tenha vindo de outra fonte. Não há limiar: um "k" num resumo antigo é
+  // ignorado, e n = 1 aparece.
+  const elegivel = alvo.status === "elegivel" && Number.isInteger(alvo.n) && alvo.n >= 1;
   return {
     ...base,
-    escolaStatus: elegivel ? "elegivel" : alvo.status === "elegivel" ? "aguardando" : alvo.status,
+    escolaStatus: elegivel ? "elegivel" : alvo.status === "elegivel" ? "sem_respostas" : alvo.status,
     n: elegivel ? alvo.n : null,
     media: elegivel ? alvo.media : null,
     nivel: elegivel ? alvo.nivel : null,

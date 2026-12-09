@@ -28,6 +28,7 @@ const adminMod = require("../src/admin");
 const auditoria = require("../src/auditoria");
 const config = require("../src/config");
 const conteudoQ = require("../src/conteudo/questionario");
+const { AVISO_PRIVACIDADE } = require("../src/conteudo/aviso");
 
 // ---------------------------------------------------------------------------
 // Firestore falso mínimo (só leitura de documentos por caminho).
@@ -771,7 +772,7 @@ test("público: caixaSessaoPublica não expõe pontos nem nada da etapa pós-env
       { id: "esc_aaaaaa", rotulo: "Escola 2", codigo: "B", ordem: 1 },
     ],
     versoes: { questionario: VERSAO_Q, pontuacao: "pont-v1", praticas: "prat-v2", roi: "roi-calculadora-v1" },
-    privacidade: { k: 5, modo: "anonimo" },
+    privacidade: { modo: "anonimo" },
     certificado: { ativo: true, titulo: "Certificado de teste", dataTexto: "8 de dezembro de 2026", atrasoMinutos: 30 },
     email: { assunto: "Um agradecimento especial pela sua participação!" },
   };
@@ -860,16 +861,49 @@ test("admin: extração de campos aceita formatos comuns do cliente", () => {
 });
 
 test("admin: sessão aberta só aceita campos operacionais", async () => {
-  const aberta = { status: "aberta", privacidade: { k: 5 } };
+  const aberta = { status: "aberta", privacidade: { modo: "anonimo" } };
   await assert.rejects(adminMod.montarAtualizacaoSessao(aberta, { escolas: [] }), (e) => e.code === "failed-precondition");
-  await assert.rejects(adminMod.montarAtualizacaoSessao(aberta, { privacidade: { k: 3 } }), (e) => e.code === "failed-precondition");
+  // Privacidade (permissão do modo nominal) continua só de rascunho.
+  await assert.rejects(adminMod.montarAtualizacaoSessao(aberta, { privacidade: { nominalPermitido: true } }), (e) => e.code === "failed-precondition");
   const upd = await adminMod.montarAtualizacaoSessao(aberta, { titulo: "Novo título", certificado: { marcaAprovada: true }, email: { from: "a@b.com" } });
   assert.deepEqual(upd, { titulo: "Novo título", "certificado.marcaAprovada": true, "email.from": "a@b.com" });
   await assert.rejects(adminMod.montarAtualizacaoSessao(aberta, { certificado: { atrasoMinutos: 5 } }), (e) => e.code === "failed-precondition");
-  const rasc = { status: "rascunho", privacidade: { k: 5, modo: "anonimo", nominalPermitido: false } };
-  await assert.rejects(adminMod.montarAtualizacaoSessao(rasc, { privacidade: { k: 4 } }), (e) => e.code === "invalid-argument", "k < 5");
+  const rasc = { status: "rascunho", privacidade: { modo: "anonimo", nominalPermitido: false } };
   const p = await adminMod.montarAtualizacaoSessao(rasc, { privacidade: { modo: "nominal" } });
   assert.equal(p.privacidade.modo, "anonimo", "nominal sem autorização cai para anônimo");
+  await assert.rejects(adminMod.montarAtualizacaoSessao(rasc, { privacidade: { modo: "aberto" } }), (e) => e.code === "invalid-argument");
+});
+
+test("admin: privacidade.k é ignorado ao salvar o rascunho, e o k legado do documento sai", async () => {
+  // Sem número mínimo por escola desde 09/12/2026. O admin.js antigo em
+  // cache ainda manda k: recusar quebraria o Salvar.
+  const rasc = { status: "rascunho", privacidade: { modo: "anonimo", nominalPermitido: false } };
+  for (const k of [4, 6, 0, "x", null]) {
+    const upd = await adminMod.montarAtualizacaoSessao(rasc, { privacidade: { k } });
+    assert.deepEqual(upd.privacidade, { modo: "anonimo", nominalPermitido: false }, `k = ${k}`);
+  }
+  const legado = { status: "rascunho", privacidade: { k: 5, modo: "anonimo", nominalPermitido: true, amostraLimitadaAbaixoDe: 12 } };
+  const upd = await adminMod.montarAtualizacaoSessao(legado, { privacidade: { modo: "nominal" } });
+  assert.deepEqual(upd.privacidade, { modo: "nominal", nominalPermitido: true });
+});
+
+test("admin: limite do selo de amostra limitada no pedido é ignorado sem erro, e o do documento sai", async () => {
+  // O selo virou regra fixa do motor (09/12/2026). O admin.js antigo em
+  // cache ainda manda privacidade.amostraLimitadaAbaixoDe, inclusive valores
+  // que antes eram recusados: nada disso pode quebrar o Salvar nem ser gravado.
+  const rasc = { status: "rascunho", privacidade: { modo: "anonimo", nominalPermitido: false, amostraLimitadaAbaixoDe: 10 } };
+  for (const a of [10, 50, 0, "7", null, 3, -1, 1001, 2.5, "x", {}, undefined]) {
+    const upd = await adminMod.montarAtualizacaoSessao(rasc, { privacidade: { amostraLimitadaAbaixoDe: a } });
+    assert.deepEqual(upd.privacidade, { modo: "anonimo", nominalPermitido: false }, `limite = ${a}`);
+    const comNominal = await adminMod.montarAtualizacaoSessao(rasc, { privacidade: { amostraLimitadaAbaixoDe: a, nominalPermitido: true } });
+    assert.deepEqual(comNominal.privacidade, { modo: "anonimo", nominalPermitido: true }, `limite = ${a}, com nominal`);
+  }
+  // Como o admin.js antigo manda: os dois campos legados e a permissão.
+  const antigo = await adminMod.montarAtualizacaoSessao(rasc, { privacidade: { k: 5, amostraLimitadaAbaixoDe: 8, nominalPermitido: false } });
+  assert.deepEqual(antigo.privacidade, { modo: "anonimo", nominalPermitido: false });
+  // Com a sessão aberta, a privacidade segue congelada, com ou sem o campo legado.
+  const aberta = { status: "aberta", privacidade: { modo: "anonimo", nominalPermitido: false, amostraLimitadaAbaixoDe: 10 } };
+  await assert.rejects(adminMod.montarAtualizacaoSessao(aberta, { privacidade: { amostraLimitadaAbaixoDe: 5 } }), (e) => e.code === "failed-precondition");
 });
 
 test("admin: limites do certificado iguais aos do gerador de PDF", async () => {
@@ -879,7 +913,7 @@ test("admin: limites do certificado iguais aos do gerador de PDF", async () => {
   assert.equal(adminMod.LIMITES_CERTIFICADO.titulo, pdf.LIMITE_TITULO);
   assert.equal(adminMod.LIMITES_CERTIFICADO.dataTexto, pdf.LIMITE_DATA);
   assert.equal(adminMod.LIMITES_CERTIFICADO.signatario, pdf.LIMITE_SIGNATARIO);
-  const aberta = { status: "aberta", privacidade: { k: 5 } };
+  const aberta = { status: "aberta", privacidade: {} };
   const ok = await adminMod.montarAtualizacaoSessao(aberta, { certificado: { titulo: "T".repeat(pdf.LIMITE_TITULO), dataTexto: "d".repeat(pdf.LIMITE_DATA) } });
   assert.equal(ok["certificado.titulo"].length, pdf.LIMITE_TITULO);
   await assert.rejects(adminMod.montarAtualizacaoSessao(aberta, { certificado: { titulo: "T".repeat(pdf.LIMITE_TITULO + 1) } }), (e) => e.code === "invalid-argument");
@@ -1053,7 +1087,7 @@ function sessaoDeTeste(status, extra = {}) {
     demo: false,
     escolas: [{ id: "esc_aaaa1111", rotulo: "Escola 1", codigo: status === "rascunho" ? null : "A", ordem: 1 }],
     escolaIds: ["esc_aaaa1111"],
-    privacidade: { k: 5, modo: "anonimo", nominalPermitido: false, amostraLimitadaAbaixoDe: 10 },
+    privacidade: { modo: "anonimo", nominalPermitido: false },
     versoes: JSON.parse(JSON.stringify(VERSOES_ABERTA)),
     agregadoGeracao: 0,
     ...extra,
@@ -1107,6 +1141,185 @@ test("admin: sessoes.atualizarRoi troca só o modelo de ROI da sessão aberta, c
       // Encerrada também pode.
       assert.equal((await chamarAdmin("sessoes.atualizarRoi", { ...dados, sessaoId: "ses_encerrada1" })).alterado, true);
       assert.equal(banco.ler("caixa_sessoes/ses_encerrada1").status, "encerrada");
+    }
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Sem número mínimo de respostas por escola (decisão de 09/12/2026): o k saiu
+// do checklist, da criação, do salvar e da duplicação; o k legado gravado em
+// sessões antigas é ignorado no painel, no telão, no CSV e no histórico.
+// ---------------------------------------------------------------------------
+
+/** Submissão completa e válida, montada pela pontuação real. */
+function submissaoCompleta(escolaId, pts, atualizadoEmMs) {
+  const { pontuar } = require("../src/motor/pontuacao");
+  const q = conteudoQ.QUESTIONARIOS[conteudoQ.QUESTIONARIO_ATUAL];
+  const sel = {};
+  q.perguntas.forEach((p, i) => {
+    sel[p.codigo] = p.opcoes.find((o) => o.pontos === pts[i]).id;
+  });
+  const r = pontuar(conteudoQ.QUESTIONARIO_ATUAL, sel);
+  assert.equal(r.ok, true);
+  return { escolaId, respostas: r.respostas, total: r.total, nivel: r.nivel, valida: true, atualizadoEm: util.ts(atualizadoEmMs) };
+}
+
+test("admin: checklist sem item de k; sessão sem k, com privacidade vazia ou com k legado tem os mesmos itens", async () => {
+  const { privacidade: _p, ...semPrivacidade } = sessaoDeTeste("rascunho");
+  await comMemDb(
+    {
+      "caixa_sessoes/ses_semprivac1": semPrivacidade,
+      "caixa_sessoes/ses_privvazia1": sessaoDeTeste("rascunho", { privacidade: {} }),
+      "caixa_sessoes/ses_klegado001": sessaoDeTeste("rascunho", { privacidade: { k: 0, modo: "anonimo" } }),
+      "caixa_sessoes/ses_klegado050": sessaoDeTeste("rascunho", { privacidade: { k: 50, modo: "anonimo" } }),
+    },
+    async () => {
+      const itens = {};
+      for (const sid of ["ses_semprivac1", "ses_privvazia1", "ses_klegado001", "ses_klegado050"]) {
+        const ck = await chamarAdmin("sessoes.checklist", { sessaoId: sid });
+        assert.ok(ck.length > 5, sid);
+        for (const i of ck) assert.doesNotMatch(`${i.item} ${i.detalhe || ""}`, /Proteção de grupos|\bk\b|k ≥/, `${sid}: ${i.item}`);
+        itens[sid] = ck.map((i) => [i.item, i.ok]);
+      }
+      assert.deepEqual(itens.ses_privvazia1, itens.ses_semprivac1);
+      assert.deepEqual(itens.ses_klegado001, itens.ses_semprivac1);
+      assert.deepEqual(itens.ses_klegado050, itens.ses_semprivac1);
+    }
+  );
+});
+
+test("admin: sessoes.criar grava a privacidade sem k e sem limite do selo", async () => {
+  await comMemDb({}, async (banco) => {
+    await chamarAdmin("sementes.garantir", {});
+    const s = await chamarAdmin("sessoes.criar", { titulo: "Edição sem k", slug: "edicao-sem-k", data: "2026-12-10", demo: true });
+    const esperado = { modo: "anonimo", nominalPermitido: false };
+    assert.deepEqual(s.privacidade, esperado);
+    assert.deepEqual(banco.ler(`caixa_sessoes/${s.id}`).privacidade, esperado);
+    assert.equal("amostraLimitadaAbaixoDe" in banco.ler(`caixa_sessoes/${s.id}`).privacidade, false);
+  });
+});
+
+test("admin: sessoes.salvar aceita k e limite do selo em silêncio e tira os legados do documento; a leitura não os mostra", async () => {
+  const sid = "ses_rascunhoaa";
+  const legado = sessaoDeTeste("rascunho", { privacidade: { k: 5, modo: "anonimo", nominalPermitido: false, amostraLimitadaAbaixoDe: 10 } });
+  await comMemDb({ [`caixa_sessoes/${sid}`]: legado }, async (banco) => {
+    // A leitura do admin já não devolve o k nem o limite do selo legados.
+    const lida = await chamarAdmin("sessoes.obter", { sessaoId: sid });
+    assert.deepEqual(lida.privacidade, { modo: "anonimo", nominalPermitido: false });
+    assert.equal(banco.ler(`caixa_sessoes/${sid}`).privacidade.k, 5, "ler não grava");
+    assert.equal(banco.ler(`caixa_sessoes/${sid}`).privacidade.amostraLimitadaAbaixoDe, 10, "ler não grava");
+    // Como o admin.js antigo em cache: k e o limite vão juntos e não podem
+    // quebrar o Salvar, nem com um limite que antes era recusado.
+    const r = await chamarAdmin("sessoes.salvar", { sessaoId: sid, alteracoes: { privacidade: { k: 6, amostraLimitadaAbaixoDe: 5000, nominalPermitido: true } } });
+    assert.deepEqual(r.privacidade, { modo: "anonimo", nominalPermitido: true });
+    assert.deepEqual(banco.ler(`caixa_sessoes/${sid}`).privacidade, { modo: "anonimo", nominalPermitido: true });
+  });
+});
+
+test("admin: sessoes.salvar com o admin.js novo (só a permissão do nominal) não grava limite do selo", async () => {
+  const sid = "ses_rascunhobb";
+  await comMemDb({ [`caixa_sessoes/${sid}`]: sessaoDeTeste("rascunho") }, async (banco) => {
+    const r = await chamarAdmin("sessoes.salvar", { sessaoId: sid, alteracoes: { privacidade: { nominalPermitido: true } } });
+    assert.deepEqual(r.privacidade, { modo: "anonimo", nominalPermitido: true });
+    assert.deepEqual(banco.ler(`caixa_sessoes/${sid}`).privacidade, { modo: "anonimo", nominalPermitido: true });
+  });
+});
+
+test("admin: sessoes.duplicar descarta o k e o limite do selo legados e mantém o resto da privacidade", async () => {
+  const sid = "ses_encerrada1";
+  const orig = sessaoDeTeste("encerrada", { privacidade: { k: 7, amostraLimitadaAbaixoDe: 12, modo: "nominal", nominalPermitido: true } });
+  await comMemDb({ [`caixa_sessoes/${sid}`]: orig }, async (banco) => {
+    await chamarAdmin("sementes.garantir", {});
+    const d = await chamarAdmin("sessoes.duplicar", { sessaoId: sid, titulo: "Edição seguinte", data: "2027-03-15" });
+    const esperado = { modo: "anonimo", nominalPermitido: true };
+    assert.deepEqual(d.privacidade, esperado);
+    assert.deepEqual(banco.ler(`caixa_sessoes/${d.id}`).privacidade, esperado);
+  });
+});
+
+test("painel, telão, CSV e histórico mostram escola com 1 resposta, com k legado na sessão", async () => {
+  const agora = Date.now();
+  const privLegada = { k: 50, modo: "anonimo", nominalPermitido: false, amostraLimitadaAbaixoDe: 10 };
+  await comMemDb(
+    {
+      "caixa_sessoes/ses_abertaaaaa": sessaoDeTeste("aberta", { privacidade: privLegada }),
+      "caixa_sessoes/ses_abertaaaaa/submissoes/sub_umaaaaaa": submissaoCompleta("esc_aaaa1111", [3, 3, 3, 3, 3, 3, 3, 3, 3, 3], agora - 5000),
+      "caixa_sessoes/ses_encerrada1": sessaoDeTeste("encerrada", { privacidade: privLegada }),
+      "caixa_sessoes/ses_encerrada1/submissoes/sub_doisaaaa": submissaoCompleta("esc_aaaa1111", [2, 2, 2, 2, 2, 2, 2, 2, 2, 2], agora - 9000),
+      "caixa_sessoes/ses_encerrada1/submissoes/sub_tresaaaa": submissaoCompleta("esc_aaaa1111", [4, 4, 4, 4, 4, 4, 4, 4, 4, 4], agora - 8000),
+    },
+    async () => {
+      await chamarAdmin("sementes.garantir", {});
+      const confere = (v, rotulo) => {
+        assert.equal(v.escolas.length, 1, rotulo);
+        const e = v.escolas[0];
+        assert.deepEqual([e.chave, e.status, e.n, e.media, e.nivel, e.amostraLimitada], ["A", "elegivel", 1, 3, 3, true], rotulo);
+        assert.ok(e.dimensoes && e.distribuicao, rotulo);
+        assert.equal(v.pulso.respostas, 1, rotulo);
+        assert.equal(v.pulso.media, 3, rotulo);
+        assert.equal(v.pulso.status, "disponivel", rotulo);
+        assert.ok(!("k" in v.sessao), rotulo);
+        // O limite 10 gravado na sessão não vale: o selo é fixo (menos de 3).
+        assert.equal(v.sessao.amostraLimitadaAbaixoDe, 3, rotulo);
+        assert.ok(v.recomendacoes.porEscola.A, rotulo);
+        assert.ok(v.roi.porEscola.A, rotulo);
+      };
+      const pedir = (dados) => painel.painel({ auth: { uid: UID_ADMIN }, data: { sessaoId: "ses_abertaaaaa", ...dados } });
+      confere(await pedir({}), "painel do admin");
+      confere(await pedir({ projecao: true }), "projeção do admin");
+      const link = await chamarAdmin("apresentacao.criar", { sessaoId: "ses_abertaaaaa", horas: 1 });
+      const token = link.url.split("#t=")[1];
+      painel.limparCacheVisao();
+      confere(await painel.painel({ data: { sessaoId: "ses_abertaaaaa", token } }), "telão pelo link");
+
+      const csv = (await chamarAdmin("exportar.csv", { sessaoId: "ses_abertaaaaa" })).conteudo;
+      assert.match(csv, /\r\nEscola A;A;Com respostas;1;3;3 — [^;]+;sim;/, "linha da escola com 1 resposta, com o selo");
+      assert.ok(csv.includes("Selo de amostra limitada;escolas com menos de 3 respostas"), "regra fixa no cabeçalho");
+      assert.ok(!/Aguardando|Limiar de proteção|elegíve/i.test(csv));
+
+      const c = await chamarAdmin("historico.comparar", { sessaoIds: ["ses_abertaaaaa", "ses_encerrada1"], escolaId: "esc_aaaa1111" });
+      assert.equal(c.compativel, true);
+      assert.deepEqual(c.pontos.map((p) => [p.sessaoId, p.escolaStatus, p.n, p.media]), [
+        ["ses_abertaaaaa", "elegivel", 1, 3],
+        ["ses_encerrada1", "elegivel", 2, 3],
+      ]);
+      assert.equal(c.variacoes[0].disponivel, true);
+      const lista = await chamarAdmin("historico.listar", {});
+      assert.ok(lista.every((r) => !("k" in r) && r.escolasComRespostas === 1 && r.escolasElegiveis === 1));
+    }
+  );
+});
+
+test("painel e CSV: selo de amostra limitada em 2 respostas e não em 3, mesmo com limite 10 gravado na sessão", async () => {
+  const agora = Date.now();
+  const escolas = [
+    { id: "esc_aaaa1111", rotulo: "Escola 1", codigo: "A", ordem: 1 },
+    { id: "esc_bbbb2222", rotulo: "Escola 2", codigo: "B", ordem: 2 },
+  ];
+  const sessao = sessaoDeTeste("aberta", {
+    escolas,
+    escolaIds: escolas.map((e) => e.id),
+    privacidade: { modo: "anonimo", nominalPermitido: false, amostraLimitadaAbaixoDe: 10 },
+  });
+  const pts = (v) => Array(10).fill(v);
+  await comMemDb(
+    {
+      "caixa_sessoes/ses_abertaaaaa": sessao,
+      "caixa_sessoes/ses_abertaaaaa/submissoes/sub_a1aaaaaa": submissaoCompleta("esc_aaaa1111", pts(2), agora - 9000),
+      "caixa_sessoes/ses_abertaaaaa/submissoes/sub_a2aaaaaa": submissaoCompleta("esc_aaaa1111", pts(3), agora - 8000),
+      "caixa_sessoes/ses_abertaaaaa/submissoes/sub_b1aaaaaa": submissaoCompleta("esc_bbbb2222", pts(2), agora - 7000),
+      "caixa_sessoes/ses_abertaaaaa/submissoes/sub_b2aaaaaa": submissaoCompleta("esc_bbbb2222", pts(3), agora - 6000),
+      "caixa_sessoes/ses_abertaaaaa/submissoes/sub_b3aaaaaa": submissaoCompleta("esc_bbbb2222", pts(4), agora - 5000),
+    },
+    async () => {
+      await chamarAdmin("sementes.garantir", {});
+      painel.limparCacheVisao();
+      const v = await painel.painel({ auth: { uid: UID_ADMIN }, data: { sessaoId: "ses_abertaaaaa" } });
+      assert.equal(v.sessao.amostraLimitadaAbaixoDe, 3);
+      assert.deepEqual(v.escolas.map((e) => [e.chave, e.n, e.amostraLimitada]), [["A", 2, true], ["B", 3, false]]);
+      const csv = (await chamarAdmin("exportar.csv", { sessaoId: "ses_abertaaaaa" })).conteudo;
+      assert.match(csv, /\r\nEscola A;A;Com respostas;2;[^;]*;[^;]*;sim;/);
+      assert.match(csv, /\r\nEscola B;B;Com respostas;3;[^;]*;[^;]*;não;/);
     }
   );
 });
@@ -1203,6 +1416,9 @@ test("config: região, CORS e política", () => {
   assert.ok(!config.CORS_ORIGENS.some((r) => r.test("https://evil.com")));
   assert.deepEqual(config.POLITICA.retentativasMin, [2, 10, 30, 120]);
   assert.equal(config.POLITICA.rascunhoDias, 7);
+  // Sem número mínimo nem máximo de respostas por escola (09/12/2026).
+  assert.equal("kMinimo" in config.POLITICA, false);
+  assert.equal("kMaximo" in config.POLITICA, false);
 });
 
 test("index: exporta as nove funções em southamerica-east1", () => {
@@ -1351,7 +1567,7 @@ test("A01: 150 pessoas pelo mesmo IP no mesmo minuto (landing, diagnóstico, cad
           await publico.sessaoPublica({ data: { slug: "sessao-aberta" }, rawRequest });
           await publico.sessaoPublica({ data: { slug: "sessao-aberta" }, rawRequest });
           await publico.rascunhoCriar({
-            data: { sessaoId: "ses_abertaaaaa", nome: `Pessoa ${i}`, email: `p${i}@exemplo.com`, escolaId: "esc_aaaa1111", avisoVersao: "aviso-v3", ciencia: true },
+            data: { sessaoId: "ses_abertaaaaa", nome: `Pessoa ${i}`, email: `p${i}@exemplo.com`, escolaId: "esc_aaaa1111", avisoVersao: AVISO_PRIVACIDADE.versao, ciencia: true },
             rawRequest,
           });
         } catch (e) {
@@ -1688,6 +1904,7 @@ test("A16: data por extenso acompanha a data em rascunho e na duplicação", asy
     assert.equal(d.certificado.dataTexto, "15 de março de 2027");
     assert.equal(d.certificado.titulo, "Edição dezembro", "título da palestra fica");
     assert.equal(d.certificado.testeEnviadoEm, null);
+    assert.equal("k" in d.privacidade, false);
     // Data herdada que não confere vira aviso (sem bloquear) no checklist.
     banco._dados.get(`caixa_sessoes/${d.id}`).certificado.dataTexto = "8 de dezembro de 2026";
     const ck2 = (await chamarAdmin("sessoes.checklist", { sessaoId: d.id })).find((i) => i.item === "Certificado configurado e testado");
@@ -1741,7 +1958,7 @@ test("A08: sessoes.obter não entrega o mapa código→escola a palestrante nem 
 });
 
 test("A27/A28: telão do admin sem 'em andamento'; troca de modo aparece mesmo com cache de outro processo", async () => {
-  const s = sessaoDeTeste("aberta", { privacidade: { k: 5, modo: "nominal", nominalPermitido: true, amostraLimitadaAbaixoDe: 10 }, atualizadoEm: util.ts(Date.now() - 60000) });
+  const s = sessaoDeTeste("aberta", { privacidade: { modo: "nominal", nominalPermitido: true, amostraLimitadaAbaixoDe: 10 }, atualizadoEm: util.ts(Date.now() - 60000) });
   await comMemDb(
     {
       "caixa_sessoes/ses_abertaaaaa": s,

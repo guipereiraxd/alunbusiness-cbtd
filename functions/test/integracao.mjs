@@ -92,6 +92,8 @@ const fsdb = getFirestore();
 const envios = require("../src/envios.js");
 const cripto = require("../src/cripto.js");
 const { QUESTIONARIOS, QUESTIONARIO_ATUAL } = require("../src/conteudo/questionario.js");
+// Versão vigente do aviso: o cadastro recusa qualquer outra.
+const AVISO_VERSAO = require("../src/conteudo/aviso.js").AVISO_PRIVACIDADE.versao;
 
 // ---------------------------------------------------------------------------
 // Utilidades do teste
@@ -164,7 +166,7 @@ const unico = () => crypto.randomBytes(4).toString("hex");
 
 /** Jornada completa de um participante; devolve { token, ref }. */
 async function participar(sessaoId, escolaId, { nome, email, pontos, enviarAgora = true }) {
-  const r = await ok("caixaRascunhoCriar", { sessaoId, nome, email, escolaId, avisoVersao: "aviso-v3", ciencia: true });
+  const r = await ok("caixaRascunhoCriar", { sessaoId, nome, email, escolaId, avisoVersao: AVISO_VERSAO, ciencia: true });
   const sel = selecoesPorPontos(pontos);
   const codigos = Object.keys(sel);
   // Salva em duas partes para exercitar a mescla e o controle de versão.
@@ -253,10 +255,19 @@ await passo("sessão real: criar, checklist barra abertura sem marca/teste", asy
   assert.equal(s.status, "rascunho");
   assert.equal(s.escolas.length, 6, "sessão real começa só com escolas não fictícias");
   assert.equal(s.certificado.atrasoMinutos, 30);
-  assert.equal(s.privacidade.k, 5);
+  // Sem número mínimo por escola (09/12/2026): a sessão nasce sem k.
+  assert.equal("k" in s.privacidade, false);
   assert.equal(s.privacidade.modo, "anonimo");
+  // Selo "amostra limitada" é regra fixa (09/12/2026): nada de limite gravado.
+  assert.deepEqual(s.privacidade, { modo: "anonimo", nominalPermitido: false });
+  // O admin.js antigo em cache ainda manda k e o limite do selo: o Salvar
+  // passa e não grava nenhum dos dois.
+  const salvo = await adm("sessoes.salvar", { sessaoId: T.sid, privacidade: { k: 6, amostraLimitadaAbaixoDe: 8, nominalPermitido: false } }, T.admin);
+  assert.deepEqual(salvo.privacidade, { modo: "anonimo", nominalPermitido: false });
+  assert.deepEqual((await fsdb.collection("caixa_sessoes").doc(T.sid).get()).get("privacidade"), { modo: "anonimo", nominalPermitido: false });
   const ck = await adm("sessoes.checklist", { sessaoId: T.sid }, T.admin);
   assert.ok(Array.isArray(ck));
+  for (const i of ck) assert.doesNotMatch(i.item, /Proteção de grupos|\bk\b/, i.item);
   const cert = ck.find((i) => /Certificado/.test(i.item));
   assert.equal(cert.ok, false);
   const r = await chamar("caixaAdmin", { acao: "sessoes.transicionar", dados: { sessaoId: T.sid, transicao: "abrir" } }, T.admin);
@@ -301,9 +312,10 @@ await passo("abrir: checklist ok, códigos sorteados, versões congeladas, sess�
   assert.equal(s.versoes.roi, "roi-v1", "sem modelo publicado, congela o qualitativo");
   T.escolas = s.escolas; // com rótulo e código
   await adm("config.salvar", { sessaoPadrao: T.sid }, T.admin);
-  // Depois de aberta: escolas e k congelados.
+  // Depois de aberta: escolas e privacidade congeladas. O ck.every acima é a
+  // prova ponta a ponta de que sessão sem k abre.
   await falha("caixaAdmin", { acao: "sessoes.salvar", dados: { sessaoId: T.sid, escolas: [] } }, T.admin, "FAILED_PRECONDITION");
-  await falha("caixaAdmin", { acao: "sessoes.salvar", dados: { sessaoId: T.sid, privacidade: { k: 6 } } }, T.admin, "FAILED_PRECONDITION");
+  await falha("caixaAdmin", { acao: "sessoes.salvar", dados: { sessaoId: T.sid, privacidade: { nominalPermitido: true } } }, T.admin, "FAILED_PRECONDITION");
 });
 
 await passo("público: landing da sessão padrão e por slug, sem pontos nem pós-envio (A01, A18)", async () => {
@@ -324,7 +336,7 @@ await passo("público: landing da sessão padrão e por slug, sem pontos nem pó
 
 await passo("cadastro: validações (A03) e rascunho com ordem embaralhada (A04)", async () => {
   const esc = T.escolas[0].id;
-  const base = { sessaoId: T.sid, nome: "Ana", email: "ana@x.com", escolaId: esc, avisoVersao: "aviso-v3", ciencia: true };
+  const base = { sessaoId: T.sid, nome: "Ana", email: "ana@x.com", escolaId: esc, avisoVersao: AVISO_VERSAO, ciencia: true };
   let r = await falha("caixaRascunhoCriar", { ...base, email: "ana@x" }, null, "INVALID_ARGUMENT");
   assert.equal(r.details.campo, "email");
   r = await falha("caixaRascunhoCriar", { ...base, escolaId: "esc_inexistente" }, null, "INVALID_ARGUMENT");
@@ -333,6 +345,9 @@ await passo("cadastro: validações (A03) e rascunho com ordem embaralhada (A04)
   assert.equal(r.details.campo, "nome");
   r = await falha("caixaRascunhoCriar", { ...base, ciencia: false }, null, "INVALID_ARGUMENT");
   assert.equal(r.details.campo, "ciencia");
+  // Página carregada antes da troca do aviso: precisa recarregar.
+  r = await falha("caixaRascunhoCriar", { ...base, avisoVersao: "aviso-v3" }, null, "INVALID_ARGUMENT");
+  assert.equal(r.details.campo, "aviso");
   const c = await ok("caixaRascunhoCriar", { ...base, nome: "João Ção da Silva-Ñúñez", email: "Joao.Externo+evento@Gmail.com" });
   assert.equal(c.token.length, 43);
   assert.equal(c.versao, 1);
@@ -441,7 +456,7 @@ await passo("duplicidade concorrente: mesmo e-mail em dois rascunhos → 1 submi
   T.subDupla = subs.docs[0].id;
 });
 
-await passo("carga do roteiro: escola A com 6, escola B com 4 (protegida), escola C com 1", async () => {
+await passo("carga do roteiro: escola A com 6, escola B com 4, escola C com 1", async () => {
   // T.escolas[0] já tem João (22 pts) e Dupla (30 pts) → mais 4 = 6.
   const [e0, e1, e2] = T.escolas;
   const lotes = [
@@ -463,36 +478,44 @@ function semNomesReais(json) {
   for (const w of ["@x.com", "Pessoa A", "João", "Dupla"]) assert.equal(json.includes(w), false, `PII "${w}" exposta`);
 }
 
-await passo("painel (admin): supressão k=5, residual fora, modo anônimo sem nomes nem ids (A13, A14)", async () => {
+// Escola da visão anônima pelo código sorteado na abertura.
+const escolaDoCodigo = (v, i) => v.escolas.find((e) => e.chave === T.escolas[i].codigo);
+const perto = (x, y, msg) => assert.ok(Math.abs(x - y) < 1e-9, `${msg}: ${x} ≠ ${y}`);
+
+await passo("painel (admin): toda escola com respostas aparece, total Caixa com todas, modo anônimo sem nomes nem ids (A14)", async () => {
   const v = await ok("caixaPainel", { sessaoId: T.sid }, T.admin);
   const json = JSON.stringify(v);
   semNomesReais(json);
   assert.equal(v.sessao.modo, "anonimo");
+  assert.equal("k" in v.sessao, false);
   assert.equal(v.escolas.length, 6);
   const porStatus = (s) => v.escolas.filter((e) => e.status === s);
-  assert.equal(porStatus("elegivel").length, 1);
-  assert.equal(porStatus("aguardando").length, 2, "B com 4 e C com 1");
+  assert.equal(porStatus("elegivel").length, 3, "A com 6, B com 4 e C com 1");
+  assert.equal(porStatus("aguardando").length, 0);
   assert.equal(porStatus("sem_respostas").length, 3);
-  for (const e of porStatus("aguardando")) {
-    assert.equal(e.n, null);
-    assert.equal(e.media, null);
-    assert.equal(e.nivel, null);
-    assert.equal(e.distribuicao, null);
-    assert.equal(e.dimensoes, null);
-  }
-  const a = porStatus("elegivel")[0];
+  const [a, b, c] = [0, 1, 2].map((i) => escolaDoCodigo(v, i));
   assert.equal(a.n, 6);
   // Médias da escola A: (22+30+20+15+40+25)/60 = 152/60
-  assert.ok(Math.abs(a.media - 152 / 60) < 1e-9, `média ${a.media}`);
-  // Residual (4+1=5) ≥ k=5 continua FORA: a Caixa cobre só as elegíveis,
-  // senão a diferença entre dois retratos seguidos isolaria um grupo < k.
-  assert.equal(v.pulso.respostas, 6);
-  assert.equal(v.pulso.rotuloRespostas, "respostas em escolas elegíveis");
-  assert.equal(v.pulso.cobertura.n, 6);
-  assert.equal(v.pulso.cobertura.residual, false);
+  perto(a.media, 152 / 60, "média de A");
+  assert.equal(b.n, 4);
+  perto(b.media, 42 / 40, "média de B");
+  assert.equal(c.n, 1);
+  assert.equal(c.media, 3);
+  // Selo fixo: só 1 ou 2 respostas. B, com 4, levava o selo no padrão antigo (10).
+  assert.equal(v.sessao.amostraLimitadaAbaixoDe, 3);
+  assert.equal(c.amostraLimitada, true);
+  assert.equal(b.amostraLimitada, false);
+  assert.equal(a.amostraLimitada, false);
+  assert.ok(c.dimensoes && c.distribuicao, "escola de uma pessoa aparece inteira");
+  // A Caixa soma as três (6 + 4 + 1), sem supressão complementar.
+  assert.equal(v.pulso.respostas, 11);
+  assert.equal(v.pulso.rotuloRespostas, "respostas válidas");
+  assert.deepEqual(v.pulso.cobertura, { n: 11, escolas: 3 });
+  perto(v.pulso.media, 224 / 110, "média da Caixa");
   assert.equal(typeof v.pulso.emAndamento, "number", "admin vê em andamento");
   assert.ok(v.pulso.emAndamento >= 1, "o rascunho incompleto conta");
-  assert.ok(!(T.escolas[1].id in (v.benchmark.porEscola || {})));
+  assert.deepEqual(Object.keys(v.benchmark.porEscola).sort(), [a.chave, b.chave, c.chave].sort());
+  assert.ok(!(T.escolas[1].id in v.benchmark.porEscola), "id real não é chave");
   for (const k of Object.keys(v.benchmark.porEscola || {})) assert.match(k, /^[A-Z]{1,2}$/);
 });
 
@@ -516,6 +539,10 @@ await passo("telão: link de projeção com token, expira/revoga (A23)", async (
   const v = await ok("caixaPainel", { sessaoId: T.sid, token });
   assert.equal(v.pulso.emAndamento, null);
   semNomesReais(JSON.stringify(v));
+  // O telão mostra a escola de uma pessoa como as demais.
+  const c = escolaDoCodigo(v, 2);
+  assert.equal(c.n, 1);
+  assert.equal(c.media, 3);
   await falha("caixaPainel", { sessaoId: T.sid }, null, "UNAUTHENTICATED");
   await falha("caixaPainel", { sessaoId: T.sid, token: cripto.novoToken() }, null, "PERMISSION_DENIED");
   await falha("caixaPainel", { sessaoId: "ses_outraqualquer", token }, null, "PERMISSION_DENIED");
@@ -719,28 +746,39 @@ await passo("invalidação e exclusão de titular atualizam o painel (A10, LGPD)
   await falha("caixaAdmin", { acao: "submissoes.invalidar", dados: { sessaoId: T.sid, submissaoId: T.subDupla, motivo: "de novo" } }, T.admin, "FAILED_PRECONDITION");
   await dormir(1700); // cache do painel: 1,5 s
   let v = await ok("caixaPainel", { sessaoId: T.sid }, T.admin);
-  let a = v.escolas.find((e) => e.status === "elegivel");
-  assert.equal(a.n, 5);
-  // Exclusão com respostas: escola A cai para 4 → protegida.
+  assert.equal(escolaDoCodigo(v, 0).n, 5);
+  assert.equal(v.pulso.respostas, 10);
+  // Exclusão com respostas: escola A cai para 4 e continua com resultados.
   const r = await adm("titulares.excluir", { sessaoId: T.sid, email: "a0@x.com", motivo: "pedido do titular via canal oficial", excluirRespostas: true }, T.admin);
   assert.equal(r.excluido, true);
   await dormir(1700);
   v = await ok("caixaPainel", { sessaoId: T.sid }, T.admin);
-  assert.equal(v.escolas.filter((e) => e.status === "elegivel").length, 0, "A agora tem 4 → aguardando");
-  // Sem elegíveis, nada da Caixa aparece, mesmo com o residual protegido
-  // (A 4 + B 4 + C 1 = 9 ≥ k): ele nunca entra nos números ao vivo.
-  assert.equal(v.pulso.respostas, null);
-  assert.equal(v.pulso.media, null);
-  assert.equal(v.pulso.cobertura, null);
-  for (const e of v.escolas) assert.equal(e.media, null);
+  const a = escolaDoCodigo(v, 0);
+  assert.equal(a.status, "elegivel");
+  assert.equal(a.n, 4);
+  perto(a.media, 102 / 40, "média de A depois da exclusão");
+  // A Caixa soma A 4 + B 4 + C 1 = 9.
+  assert.equal(v.pulso.respostas, 9);
+  assert.deepEqual(v.pulso.cobertura, { n: 9, escolas: 3 });
+  perto(v.pulso.media, 174 / 90, "média da Caixa depois da exclusão");
+  for (const e of v.escolas) assert.equal(e.media === null, e.status === "sem_respostas", e.chave);
   assert.equal((await fsdb.collection("mail").where("envioId", "in", T.subsA).get()).docs.filter((m) => m.get("to")[0] === "a0@x.com").length, 0, "mail do titular apagado");
 });
 
-await passo("exportação CSV agregada: protegida, anônima, sem PII (A24)", async () => {
+await passo("exportação CSV agregada: anônima, sem PII, com a escola de uma resposta (A24)", async () => {
   const r = await adm("exportar.csv", { sessaoId: T.sid }, T.admin);
   assert.match(r.nomeArquivo, /\.csv$/);
   assert.ok(r.conteudo.length > 100);
   semNomesReais(r.conteudo);
+  const cod = T.escolas[2].codigo;
+  assert.ok(r.conteudo.includes(`\r\nEscola ${cod};${cod};Com respostas;1;3;`), "linha da escola C com 1 resposta");
+  // Coluna "Amostra limitada": C (1 resposta) sim; B (4) não.
+  const codB = T.escolas[1].codigo;
+  assert.match(r.conteudo, new RegExp(`\r\nEscola ${cod};${cod};Com respostas;1;[^;]*;[^;]*;sim;`));
+  assert.match(r.conteudo, new RegExp(`\r\nEscola ${codB};${codB};Com respostas;4;[^;]*;[^;]*;não;`));
+  assert.ok(r.conteudo.includes("Selo de amostra limitada;escolas com menos de 3 respostas"));
+  assert.ok(!/Aguardando respostas suficientes|Limiar de proteção|sem dados pessoais/.test(r.conteudo));
+  assert.ok(r.conteudo.includes("sem nome nem e-mail de quem respondeu"));
 });
 
 await passo("encerrar: landing avisa, novas conclusões bloqueadas, jobs seguem (RF-11)", async () => {
@@ -753,7 +791,7 @@ await passo("encerrar: landing avisa, novas conclusões bloqueadas, jobs seguem 
   assert.equal(p.motivo, "encerrada");
   const e = await falha("caixaEnviar", { token: pendente.token, chave: "x" }, null, "FAILED_PRECONDITION");
   assert.equal(e.details.motivo, "encerrada");
-  await falha("caixaRascunhoCriar", { sessaoId: T.sid, nome: "Nova", email: "nova@x.com", escolaId: T.escolas[0].id, avisoVersao: "aviso-v3", ciencia: true }, null, "FAILED_PRECONDITION");
+  await falha("caixaRascunhoCriar", { sessaoId: T.sid, nome: "Nova", email: "nova@x.com", escolaId: T.escolas[0].id, avisoVersao: AVISO_VERSAO, ciencia: true }, null, "FAILED_PRECONDITION");
   const depois = (await fsdb.collection("caixa_envios").where("sessaoId", "==", T.sid).get()).docs.map((d) => [d.id, d.get("status")]);
   assert.deepEqual(depois, antes, "fechar a coleta não cancela jobs");
   await falha("caixaAdmin", { acao: "sessoes.transicionar", dados: { sessaoId: T.sid, transicao: "reabrir" } }, T.admin, "INVALID_ARGUMENT");
@@ -793,6 +831,13 @@ await passo("sessão demo: só destinatários de teste geram envio; nominal com 
 });
 
 await passo("duplicar e histórico entre sessões compatíveis (A22)", async () => {
+  // Sessão criada antes de 09/12/2026 tem o limite do selo gravado (10 era o
+  // padrão). Simula isso na origem: o CSV não muda e a cópia não o leva.
+  await fsdb.collection("caixa_sessoes").doc(T.sid).update({ "privacidade.amostraLimitadaAbaixoDe": 10 });
+  const csv = (await adm("exportar.csv", { sessaoId: T.sid }, T.admin)).conteudo;
+  const codB = T.escolas[1].codigo;
+  assert.match(csv, new RegExp(`\r\nEscola ${codB};${codB};Com respostas;4;[^;]*;[^;]*;não;`), "limite 10 gravado é ignorado");
+  assert.ok(csv.includes("Selo de amostra limitada;escolas com menos de 3 respostas"));
   const d = await adm("sessoes.duplicar", { sessaoId: T.sid }, T.admin);
   assert.equal(d.status, "rascunho");
   assert.equal(d.teste.destinatariosMascarados.length, 0);
@@ -802,8 +847,17 @@ await passo("duplicar e histórico entre sessões compatíveis (A22)", async () 
   assert.equal(subs.size, 0);
   const h = await adm("historico.listar", {}, T.admin);
   assert.ok(h.some((r) => r.sessaoId === T.sid) && h.some((r) => r.sessaoId === T.sidDemo));
+  assert.equal("k" in d.privacidade, false);
+  assert.equal("amostraLimitadaAbaixoDe" in d.privacidade, false);
+  assert.equal("amostraLimitadaAbaixoDe" in (await fsdb.collection("caixa_sessoes").doc(d.id).get()).get("privacidade"), false);
   const c = await adm("historico.comparar", { sessoes: [T.sid, T.sidDemo] }, T.admin);
   assert.equal(c.compativel, true);
+  // Escola C (uma resposta) tem número no histórico: o filtro antigo por k saiu.
+  const e = await adm("historico.comparar", { sessoes: [T.sid, T.sidDemo], escolaId: T.escolas[2].id }, T.admin);
+  const ponto = e.pontos.find((p) => p.sessaoId === T.sid);
+  assert.equal(ponto.escolaStatus, "elegivel");
+  assert.equal(ponto.n, 1);
+  assert.equal(ponto.media, 3);
 });
 
 await passo("lote falso: ritmo só no Pulso do admin; submissoes.invalidarJanela simula, recusa sem confirmação e invalida só a janela", async () => {
@@ -890,7 +944,7 @@ await passo("auditoria registra ações sem PII em claro", async () => {
 });
 
 await passo("manutenção: apaga rascunho expirado e mail de aceito após 7 dias", async () => {
-  const c = await ok("caixaRascunhoCriar", { sessaoId: T.sid, nome: "Abandonou", email: "abandono@x.com", escolaId: T.escolas[0].id, avisoVersao: "aviso-v3", ciencia: true });
+  const c = await ok("caixaRascunhoCriar", { sessaoId: T.sid, nome: "Abandonou", email: "abandono@x.com", escolaId: T.escolas[0].id, avisoVersao: AVISO_VERSAO, ciencia: true });
   const ref = fsdb.collection("caixa_rascunhos").doc(cripto.hashToken(c.token));
   await ref.update({ expiraEm: Timestamp.fromMillis(AGORA - MIN) });
   const st = await envios.manutencao({ agora: new Date(AGORA) });
@@ -1058,7 +1112,7 @@ await passo("excluir sessão de teste: só admin; recusa aberta, envio e e-mail 
   await participar(sid, esc, { nome: "Pessoa Autorizada", email: "excluir-ok@example.com", pontos });
   await participar(sid, esc, { nome: "Pessoa Sem Envio", email: "excluir-real@example.com", pontos });
   const pendente = await participar(sid, esc, { nome: "Pessoa Pendente", email: "excluir-pendente@example.com", pontos, enviarAgora: false });
-  await ok("caixaRascunhoCriar", { sessaoId: sid, nome: "Pessoa Solta", email: "excluir-solto@example.com", escolaId: esc, avisoVersao: "aviso-v3", ciencia: true });
+  await ok("caixaRascunhoCriar", { sessaoId: sid, nome: "Pessoa Solta", email: "excluir-solto@example.com", escolaId: esc, avisoVersao: AVISO_VERSAO, ciencia: true });
   // Dois links de projeção (um ativo e um revogado) e um palestrante cujo
   // escopo cita esta sessão e a real.
   const telao = await adm("apresentacao.criar", { sessaoId: sid, horas: 1 }, T.admin);

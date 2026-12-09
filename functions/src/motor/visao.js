@@ -1,10 +1,15 @@
 "use strict";
 
 // VISAO — o único objeto que painel, telão e exportação recebem
-// (contrato do DESIGN §5.5). Tudo aqui já sai protegido:
+// (contrato do DESIGN §5.5). Tudo aqui já sai pronto para exibir:
 //
-// - grupos com menos de k respostas não revelam n, média, nível,
-//   distribuição, dimensões, ROI nem recomendações (protecao.js);
+// - só agregados por escola e da Caixa: nenhuma submissão sai como registro
+//   próprio, e nome e e-mail de quem respondeu nunca entram. Toda escola com
+//   ao menos uma resposta válida aparece completa, sem número mínimo
+//   (protecao.js, decisão de 09/12/2026). Por isso não chamamos a saída de
+//   "sem respostas individuais" nem "sem dados pessoais": numa escola com uma
+//   só resposta, os números da escola são os dessa pessoa, e com o nome da
+//   escola na tela ela pode ser reconhecida;
 // - no modo ANÔNIMO nenhum nome real e nenhum escolaId real entram no
 //   objeto: cada escola vira { chave: código, rotulo: "Escola " + código }
 //   e TODA lista/objeto por escola é montado na ordem dos códigos. Se
@@ -56,15 +61,15 @@ function salvaguardaDoCatalogo(p) {
   return propria.length ? propria.join(" ") : null;
 }
 
-function notasMetodologia(k) {
+function notasMetodologia(limiteAmostra) {
   return [
     "Os resultados expressam percepções de participantes presentes, sujeitas a seleção e autoavaliação; não são auditoria de maturidade institucional nem medida de desempenho individual.",
     "Não há amostragem representativa: os resultados não devem ser extrapolados para todas as escolas nem para toda a Caixa.",
     "Os benchmarks vêm de outras unidades, amostras e instrumentos; a comparação é contextual e exploratória.",
     "Referência EUA*: números fornecidos, fonte não verificada.",
     "Brasil: participantes do curso EduCorp Alura + FIAP, não amostra nacional representativa.",
-    `Escolas com menos de ${k} respostas completas aparecem como "Aguardando respostas suficientes" e ficam fora de todas as estatísticas e totais da Caixa, que cobrem só as escolas elegíveis.`,
-    "Média Caixa ponderada pelo número de respondentes (equivale à média de todas as respostas da cobertura); a média das escolas com peso igual, quando exibida, é rotulada à parte.",
+    `Toda escola com ao menos uma resposta completa tem seus resultados exibidos; em escolas com poucas respostas, os números podem refletir as percepções de uma única pessoa. Escolas com menos de ${limiteAmostra} respostas levam o selo "amostra limitada", que só pede cautela. Os totais da Caixa incluem todas as escolas com respostas.`,
+    "Média Caixa ponderada pelo número de respondentes (equivale à média de todas as respostas válidas); a média das escolas com peso igual, quando exibida, é rotulada à parte.",
     "Percentuais inteiros calculados pelo método dos maiores restos para somarem 100.",
   ];
 }
@@ -270,6 +275,7 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
 
   const prot = protegerAgregado({ sessao, agregado });
   const { itens, provisorios } = identificarEscolas(prot.escolas, modo, sessao.status);
+  // "elegivel" = escola com ao menos uma resposta (protecao.js).
   const elegiveis = itens.filter((x) => x.status === "elegivel");
   const caixa = prot.caixa;
 
@@ -293,11 +299,15 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
     respostas: prot.respostas,
     rotuloRespostas: prot.rotuloRespostas,
     escolasComRespostas: prot.escolasComRespostas,
+    // Igual a escolasComRespostas desde o fim do número mínimo por escola.
+    // Mantido só para o telão e o admin anteriores a esta mudança (ou em
+    // cache) não quebrarem ao ler o campo. Isso não torna corretos os textos
+    // deles, que ainda falam em "elegíveis" e em k ao lado de escolas com
+    // n = 1: por isso o site sai antes das funções e as abas abertas são
+    // recarregadas (README, Operação → Privacidade).
     escolasElegiveis: elegiveis.length,
     escolasConfiguradas: itens.length,
-    meta: metaValor
-      ? { valor: metaValor, progresso: prot.respostas === null ? null : prot.respostas / metaValor }
-      : null,
+    meta: metaValor ? { valor: metaValor, progresso: prot.respostas / metaValor } : null,
     media,
     nivel: caixa ? caixa.nivel : null,
     cobertura: prot.cobertura,
@@ -306,7 +316,7 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
     mediaIgualitaria:
       igual === null
         ? null
-        : { valor: igual, escolas: elegiveis.length, rotulo: "Média das escolas elegíveis (peso igual por escola)" },
+        : { valor: igual, escolas: elegiveis.length, rotulo: "Média das escolas com respostas (peso igual por escola)" },
     desvioPadrao: caixa ? caixa.desvioPadrao : null,
     emAndamento: papel === "admin" && Number.isInteger(emAndamento) ? emAndamento : null,
     // Alerta operacional (conclusões no último minuto acima do limite): como
@@ -377,8 +387,8 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
       escolas: elegiveis.filter((x) => x.est.nivel === m.nivel).map((x) => x.chave),
     };
   });
-  // Mesmas regras para escola e Caixa: só grupos liberados pela proteção
-  // chegam aqui, e faixa numérica só com modelo publicado.
+  // Mesmas regras para escola e Caixa: só escolas com respostas chegam
+  // aqui, e faixa numérica só com modelo publicado.
   const valorDoNivel = (nivel) => ({
     nivel,
     valorAtual: MATRIZ[nivel - 1].potencial,
@@ -408,7 +418,10 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
       demo: sessao.demo === true,
       modo,
       nominalPermitido,
-      k: prot.k,
+      // Limite do selo "amostra limitada" (regra fixa de protecao.js, não
+      // mais um parâmetro da sessão): só informação, para o painel, o telão
+      // e o CSV dizerem "menos de 3 respostas" sem repetir o número.
+      amostraLimitadaAbaixoDe: prot.limiteAmostra,
       metaPublico: metaValor,
       codigosProvisorios: provisorios,
     },
@@ -474,7 +487,7 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
       origem: p.origem,
       salvaguarda: salvaguardaDoCatalogo(p),
     })),
-    notas: { metodologia: notasMetodologia(prot.k), interpretacao: INTERPRETACAO },
+    notas: { metodologia: notasMetodologia(prot.limiteAmostra), interpretacao: INTERPRETACAO },
     versoes,
   };
 }
