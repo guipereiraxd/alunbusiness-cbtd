@@ -206,36 +206,36 @@
      Avisos (região viva) e estados de carregamento/vazio/erro
      --------------------------------------------------------------------- */
   function anunciar(msg, tipo) {
-    var el = tipo === "erro" ? $("ad-alerta") : $("ad-anuncio");
-    var outro = tipo === "erro" ? $("ad-anuncio") : $("ad-alerta");
+    var el = tipo === "erro" ? $("cxa-alerta") : $("cxa-anuncio");
+    var outro = tipo === "erro" ? $("cxa-anuncio") : $("cxa-alerta");
     if (!el) return;
-    outro.classList.remove("ad-toast--on");
+    outro.classList.remove("cxa-toast--on");
     el.textContent = msg;
-    el.classList.add("ad-toast--on");
+    el.classList.add("cxa-toast--on");
     clearTimeout(el._t);
-    el._t = setTimeout(function () { el.classList.remove("ad-toast--on"); el.textContent = ""; }, tipo === "erro" ? 10000 : 5000);
+    el._t = setTimeout(function () { el.classList.remove("cxa-toast--on"); el.textContent = ""; }, tipo === "erro" ? 10000 : 5000);
   }
   function htmlCarregando(t) {
-    return '<p class="ad-estado ad-estado--carregando" role="status"><span class="ad-giro" aria-hidden="true"></span>' +
+    return '<p class="cxa-estado cxa-estado--carregando" role="status"><span class="cxa-giro" aria-hidden="true"></span>' +
       esc(t || "Carregando…") + "</p>";
   }
-  function htmlVazio(t) { return '<p class="ad-estado ad-estado--vazio">' + esc(t) + "</p>"; }
+  function htmlVazio(t) { return '<p class="cxa-estado cxa-estado--vazio">' + esc(t) + "</p>"; }
   function htmlErro(e, acaoRepetir) {
-    return '<div class="ad-estado ad-estado--erro" role="alert"><p>' + esc(textoErro(e)) + "</p>" +
-      (acaoRepetir ? '<button type="button" class="ad-bt ad-bt--sec" data-acao="' + esc(acaoRepetir) + '">Tentar de novo</button>' : "") +
+    return '<div class="cxa-estado cxa-estado--erro" role="alert"><p>' + esc(textoErro(e)) + "</p>" +
+      (acaoRepetir ? '<button type="button" class="cxa-bt cxa-bt--sec" data-acao="' + esc(acaoRepetir) + '">Tentar de novo</button>' : "") +
       "</div>";
   }
   function cabecalho(titulo, sub) {
-    return '<div class="ad-cab-vista"><h1 id="ad-h1" tabindex="-1">' + esc(titulo) + "</h1>" +
-      (sub ? '<p class="ad-sub">' + esc(sub) + "</p>" : "") + "</div>";
+    return '<div class="cxa-cab-vista"><h1 id="cxa-h1" tabindex="-1">' + esc(titulo) + "</h1>" +
+      (sub ? '<p class="cxa-sub">' + esc(sub) + "</p>" : "") + "</div>";
   }
   function btn(acao, rotulo, tipo, dados, extra) {
     var a = "";
     if (dados) Object.keys(dados).forEach(function (k) { a += " data-" + k + '="' + esc(dados[k]) + '"'; });
-    return '<button type="button" class="ad-bt ad-bt--' + (tipo || "sec") + '" data-acao="' + esc(acao) + '"' + a + (extra || "") + ">" +
+    return '<button type="button" class="cxa-bt cxa-bt--' + (tipo || "sec") + '" data-acao="' + esc(acao) + '"' + a + (extra || "") + ">" +
       esc(rotulo) + "</button>";
   }
-  function chip(txt, tipo) { return '<span class="ad-chip ad-chip--' + (tipo || "neutro") + '">' + esc(txt) + "</span>"; }
+  function chip(txt, tipo) { return '<span class="cxa-chip cxa-chip--' + (tipo || "neutro") + '">' + esc(txt) + "</span>"; }
   function ocupado(bt, sim, texto) {
     if (!bt) return;
     if (sim) {
@@ -248,8 +248,8 @@
     }
   }
   function erroNoForm(form, msg) {
-    var p = form.querySelector(".ad-form-erro");
-    if (!p) { p = document.createElement("p"); p.className = "ad-form-erro"; p.setAttribute("role", "alert"); form.appendChild(p); }
+    var p = form.querySelector(".cxa-form-erro");
+    if (!p) { p = document.createElement("p"); p.className = "cxa-form-erro"; p.setAttribute("role", "alert"); form.appendChild(p); }
     p.textContent = msg || "";
     p.hidden = !msg;
   }
@@ -260,11 +260,11 @@
     var id = o.id, dis = o.desab ? " disabled" : "", req = o.obrig ? " required aria-required=\"true\"" : "";
     var ajudaId = o.ajuda ? id + "-ajuda" : "";
     var desc = ajudaId ? ' aria-describedby="' + ajudaId + '"' : "";
-    var ajuda = o.ajuda ? '<small id="' + ajudaId + '" class="ad-ajuda">' + esc(o.ajuda) + "</small>" : "";
-    var rot = esc(o.rotulo) + (o.obrig ? ' <span class="ad-obrig" aria-hidden="true">*</span>' : "");
+    var ajuda = o.ajuda ? '<small id="' + ajudaId + '" class="cxa-ajuda">' + esc(o.ajuda) + "</small>" : "";
+    var rot = esc(o.rotulo) + (o.obrig ? ' <span class="cxa-obrig" aria-hidden="true">*</span>' : "");
     var v = o.valor == null ? "" : o.valor;
     if (o.tipo === "checkbox") {
-      return '<div class="ad-campo ad-campo--check"><label for="' + id + '"><input type="checkbox" id="' + id + '"' +
+      return '<div class="cxa-campo cxa-campo--check"><label for="' + id + '"><input type="checkbox" id="' + id + '"' +
         (v ? " checked" : "") + dis + desc + (o.muda ? ' data-muda="' + o.muda + '"' : "") + "> " + esc(o.rotulo) + "</label>" + ajuda + "</div>";
     }
     var ctl;
@@ -285,12 +285,12 @@
         (o.modo ? ' inputmode="' + o.modo + '"' : "") + (o.padrao ? ' pattern="' + esc(o.padrao) + '"' : "") +
         (o.entrada ? ' data-entrada="' + o.entrada + '"' : "") + ' spellcheck="false">';
     }
-    return '<div class="ad-campo' + (o.largo ? " ad-campo--largo" : "") + '"><label for="' + id + '">' + rot + "</label>" + ctl + ajuda + "</div>";
+    return '<div class="cxa-campo' + (o.largo ? " cxa-campo--largo" : "") + '"><label for="' + id + '">' + rot + "</label>" + ctl + ajuda + "</div>";
   }
   function campoCopiar(id, rotulo, v) {
-    return '<div class="ad-campo ad-campo--largo"><label for="' + id + '">' + esc(rotulo) + '</label><div class="ad-copiar">' +
+    return '<div class="cxa-campo cxa-campo--largo"><label for="' + id + '">' + esc(rotulo) + '</label><div class="cxa-copiar">' +
       '<input id="' + id + '" type="text" readonly value="' + esc(v) + '" spellcheck="false">' +
-      '<button type="button" class="ad-bt ad-bt--sec" data-acao="copiar" data-alvo="' + id + '">Copiar</button></div></div>';
+      '<button type="button" class="cxa-bt cxa-bt--sec" data-acao="copiar" data-alvo="' + id + '">Copiar</button></div></div>';
   }
 
   /* ---------------------------------------------------------------------
@@ -358,7 +358,7 @@
 
   function dialogo(opts) {
     return new Promise(function (resolve) {
-      var d = $("ad-dialogo");
+      var d = $("cxa-dialogo");
       if (DLG.resolver) DLG.resolver(null);
       DLG.resolver = resolve; DLG.opts = opts; DLG.ocupado = false; DLG.foco = document.activeElement;
       $("dlg-titulo").textContent = opts.titulo || "Confirmar";
@@ -376,7 +376,7 @@
       $("dlg-erro").textContent = "";
       var ok = $("dlg-ok");
       ok.textContent = opts.rotuloOk || "Confirmar";
-      ok.className = "ad-bt " + (opts.perigo ? "ad-bt--perigo" : "ad-bt--pri");
+      ok.className = "cxa-bt " + (opts.perigo ? "cxa-bt--perigo" : "cxa-bt--pri");
       ok.disabled = false; ok.removeAttribute("aria-busy");
       $("dlg-cancelar").disabled = false;
       // soAviso: diálogo só informativo (nada a confirmar), um botão só.
@@ -389,7 +389,7 @@
     });
   }
   function fecharDialogo(resultado) {
-    var d = $("ad-dialogo");
+    var d = $("cxa-dialogo");
     var r = DLG.resolver; DLG.resolver = null; DLG.ocupado = false;
     if (d.open && typeof d.close === "function") d.close(); else d.removeAttribute("open");
     $("dlg-campos").innerHTML = "";   // não deixa motivo nem e-mail digitado parado no DOM
@@ -420,7 +420,7 @@
     return out;
   }
   function ligarDialogo() {
-    var d = $("ad-dialogo");
+    var d = $("cxa-dialogo");
     $("dlg-form").addEventListener("submit", function (ev) {
       ev.preventDefault();
       if (DLG.ocupado || !DLG.opts) return;
@@ -452,7 +452,7 @@
   var ACOES = {}, FORMS = {}, MUDA = {}, ENTRADA = {};
   document.addEventListener("click", function (ev) {
     var el = ev.target.closest ? ev.target.closest("[data-acao]") : null;
-    if (!el || el.closest("#ad-dialogo")) return;
+    if (!el || el.closest("#cxa-dialogo")) return;
     var f = ACOES[el.getAttribute("data-acao")];
     if (f) { ev.preventDefault(); if (!el.disabled) f(el, ev); }
   });
@@ -516,14 +516,14 @@
     else location.hash = h;
   }
   function desenharAbas() {
-    var nav = $("ad-abas");
+    var nav = $("cxa-abas");
     nav.innerHTML = "<ul>" + abasDoPapel().map(function (a) {
       return '<li><a href="#/' + a.id + '" data-aba="' + a.id + '">' + esc(a.rotulo) + "</a></li>";
     }).join("") + "</ul>";
     nav.hidden = false;
   }
   function marcarAba(id) {
-    Array.prototype.forEach.call(document.querySelectorAll("#ad-abas a"), function (a) {
+    Array.prototype.forEach.call(document.querySelectorAll("#cxa-abas a"), function (a) {
       if (a.getAttribute("data-aba") === id) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
   }
@@ -535,9 +535,9 @@
     var r = lerRota(), abas = abasDoPapel();
     if (!abas.some(function (a) { return a.id === r.aba; })) { irPara(abas[0].id, "", true); return; }
     marcarAba(r.aba);
-    var vista = $("ad-vista");
+    var vista = $("cxa-vista");
     RENDER[r.aba](vista, r.id, ST.geracao);
-    var h1 = $("ad-h1");
+    var h1 = $("cxa-h1");
     if (h1) h1.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
@@ -574,7 +574,7 @@
     return (s.titulo || s.id) + " — " + fmtDia(s.data) + " (" + rotuloStatus(s.status) + (s.demo ? ", demo" : "") + ")";
   }
   function htmlSeletorSessao(aba, id) {
-    return '<div class="ad-campo ad-campo--linha"><label for="sel-sessao">Sessão</label><select id="sel-sessao" data-muda="sessao" data-aba="' +
+    return '<div class="cxa-campo cxa-campo--linha"><label for="sel-sessao">Sessão</label><select id="sel-sessao" data-muda="sessao" data-aba="' +
       aba + '">' + (id ? "" : '<option value="">Selecione…</option>') +
       (ST.sessoes || []).map(function (s) {
         return '<option value="' + esc(s.id) + '"' + (s.id === id ? " selected" : "") + ">" + esc(rotuloSessao(s)) + "</option>";
@@ -617,9 +617,9 @@
   function vistaListaSessoes(vista, g) {
     var adm = eAdmin();
     vista.innerHTML = cabecalho("Sessões", "Cada edição do diagnóstico é uma sessão independente, com link, escolas, versões e resultados próprios.") +
-      '<div class="ad-barra">' +
-        (adm ? '<a class="ad-bt ad-bt--pri" href="#/sessoes/nova">Nova sessão</a>' : "") +
-        '<div class="ad-campo ad-campo--linha"><label for="f-status-sessao">Mostrar</label><select id="f-status-sessao" data-muda="filtroSessoes">' +
+      '<div class="cxa-barra">' +
+        (adm ? '<a class="cxa-bt cxa-bt--pri" href="#/sessoes/nova">Nova sessão</a>' : "") +
+        '<div class="cxa-campo cxa-campo--linha"><label for="f-status-sessao">Mostrar</label><select id="f-status-sessao" data-muda="filtroSessoes">' +
           [["ativas", "Rascunho, abertas e encerradas"], ["todas", "Todas"], ["arquivadas", "Só arquivadas"]].map(function (o) {
             return '<option value="' + o[0] + '"' + (ST.filtroSessoes === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
           }).join("") + "</select></div>" +
@@ -643,18 +643,18 @@
         : "Nenhuma sessão neste filtro.");
       return;
     }
-    var h = '<div class="ad-tabela"><table class="ad-tab"><caption class="vh">Sessões</caption><thead><tr>' +
+    var h = '<div class="cxa-tabela"><table class="cxa-tab"><caption class="vh">Sessões</caption><thead><tr>' +
       '<th scope="col">Sessão</th><th scope="col">Data</th><th scope="col">Situação</th><th scope="col">Tipo</th>' +
       '<th scope="col">Link</th><th scope="col">Atalhos</th></tr></thead><tbody>';
     l.forEach(function (s) {
       var id = encodeURIComponent(s.id);
-      h += '<tr><th scope="row"><a class="ad-lk" href="#/sessoes/' + id + '">' + esc(s.titulo || s.id) + "</a>" +
+      h += '<tr><th scope="row"><a class="cxa-lk" href="#/sessoes/' + id + '">' + esc(s.titulo || s.id) + "</a>" +
         (s.padrao === true || pad === s.id ? " " + chip("Padrão de /caixa/", "destaque") : "") + "</th>" +
         "<td>" + esc(fmtDia(s.data)) + "</td><td>" + chipStatus(s.status) + "</td>" +
         "<td>" + (s.demo ? chip("Demonstração", "info") : "Real") + "</td>" +
-        '<td><code>?s=' + esc(s.slug || "") + "</code></td><td class=\"ad-atalhos\">" +
-        (pode(["admin", "palestrante"]) ? '<a class="ad-lk" href="#/painel/' + id + '">Painel</a>' : "") +
-        (pode(["admin", "suporte"]) ? '<a class="ad-lk" href="#/envios/' + id + '">Envios</a>' : "") +
+        '<td><code>?s=' + esc(s.slug || "") + "</code></td><td class=\"cxa-atalhos\">" +
+        (pode(["admin", "palestrante"]) ? '<a class="cxa-lk" href="#/painel/' + id + '">Painel</a>' : "") +
+        (pode(["admin", "suporte"]) ? '<a class="cxa-lk" href="#/envios/' + id + '">Envios</a>' : "") +
         "</td></tr>";
     });
     $("sessoes-corpo").innerHTML = h + "</tbody></table></div>";
@@ -671,7 +671,7 @@
     }).then(function (r) {
       if (!r) return;
       var box = $("sementes-res");
-      if (box) box.innerHTML = '<div class="ad-alerta ad-alerta--ok" role="status"><p><b>Sementes conferidas.</b></p>' + htmlValor(r.resposta) + "</div>";
+      if (box) box.innerHTML = '<div class="cxa-alerta cxa-alerta--ok" role="status"><p><b>Sementes conferidas.</b></p>' + htmlValor(r.resposta) + "</div>";
       anunciar("Sementes conferidas.");
       ST.escolasLista = [];
     });
@@ -680,10 +680,10 @@
   /* --- nova sessão --- */
   function vistaNovaSessao(vista) {
     if (!eAdmin()) { irPara("sessoes", "", true); return; }
-    vista.innerHTML = '<p class="ad-migalha"><a class="ad-lk" href="#/sessoes">← Sessões</a></p>' +
+    vista.innerHTML = '<p class="cxa-migalha"><a class="cxa-lk" href="#/sessoes">← Sessões</a></p>' +
       cabecalho("Nova sessão", "A sessão nasce em rascunho, com as versões atuais do questionário, da pontuação, das práticas e das referências. Escolas e demais ajustes vêm depois, na própria sessão.") +
-      '<form class="ad-form ad-cartao" data-form="novaSessao" onsubmit="return false" novalidate>' +
-        '<div class="ad-grade">' +
+      '<form class="cxa-form cxa-cartao" data-form="novaSessao" onsubmit="return false" novalidate>' +
+        '<div class="cxa-grade">' +
           campo({ id: "ns-titulo", rotulo: "Título da palestra/dinâmica", obrig: true, max: 150, entrada: "tituloNova", largo: true }) +
           campo({ id: "ns-slug", rotulo: "Slug do link", obrig: true, max: 60, padrao: "[a-z0-9]+(-[a-z0-9]+)*", entrada: "slugNova",
                   ajuda: "Vira o link permanente: alunbusiness.md/caixa/?s=slug. Letras minúsculas, números e hífen." }) +
@@ -692,8 +692,8 @@
           campo({ id: "ns-demo", rotulo: "Sessão de demonstração/teste", tipo: "checkbox",
                   ajuda: "Não pode ser mudado depois. Em demonstração, e-mails só saem para destinatários de teste cadastrados." }) +
         "</div>" +
-        '<div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">Criar sessão</button>' +
-        '<a class="ad-bt ad-bt--sec" href="#/sessoes">Cancelar</a></div>' +
+        '<div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Criar sessão</button>' +
+        '<a class="cxa-bt cxa-bt--sec" href="#/sessoes">Cancelar</a></div>' +
       "</form>";
   }
   ENTRADA.tituloNova = function (el) { var s = $("ns-slug"); if (s && !s.getAttribute("data-editado")) s.value = slugificar(el.value); };
@@ -719,7 +719,7 @@
   function vistaSessao(vista, id, g) {
     var adm = eAdmin();
     ST.ultimaSessao = id;
-    vista.innerHTML = '<p class="ad-migalha"><a class="ad-lk" href="#/sessoes">← Sessões</a></p>' + cabecalho("Sessão") +
+    vista.innerHTML = '<p class="cxa-migalha"><a class="cxa-lk" href="#/sessoes">← Sessões</a></p>' + cabecalho("Sessão") +
       '<div id="sessao-corpo">' + htmlCarregando("Carregando a sessão…") + "</div>";
     Promise.all([
       admin("sessoes.obter", { sessaoId: id }),
@@ -741,7 +741,7 @@
 
   function desenharSessao(s) {
     var adm = eAdmin(), st = s.status, padrao = s.padrao === true || !!(ST.config && ST.config.sessaoPadrao === s.id);
-    $("ad-h1").textContent = s.titulo || "Sessão sem título";
+    $("cxa-h1").textContent = s.titulo || "Sessão sem título";
     var meta = ["Data: " + fmtDia(s.data), "Slug: " + (s.slug || "—"),
                 s.palestrante ? "Palestrante: " + s.palestrante : "",
                 s.abertaEm ? "Aberta em " + fmtDataHora(s.abertaEm) : "",
@@ -749,11 +749,11 @@
                 s.arquivadaEm ? "Arquivada em " + fmtDataHora(s.arquivadaEm) : "",
                 s.piiExcluidaEm ? "Dados pessoais excluídos em " + fmtDataHora(s.piiExcluidaEm) + " (prazo de retenção)" : "",
                 s.contagens && s.contagens.submissoesValidas != null ? fmtInt(s.contagens.submissoesValidas) + " resposta(s) válida(s)" : ""].filter(Boolean);
-    var h = '<p class="ad-chips">' + chipStatus(st) + (s.demo ? chip("Demonstração", "info") : chip("Sessão real", "neutro")) +
+    var h = '<p class="cxa-chips">' + chipStatus(st) + (s.demo ? chip("Demonstração", "info") : chip("Sessão real", "neutro")) +
       (padrao ? chip("Sessão padrão de /caixa/", "destaque") : "") + "</p>" +
-      '<p class="ad-meta">' + meta.map(esc).join(" · ") + "</p>";
+      '<p class="cxa-meta">' + meta.map(esc).join(" · ") + "</p>";
 
-    h += '<div class="ad-barra ad-barra--acoes" role="group" aria-label="Ações da sessão">';
+    h += '<div class="cxa-barra cxa-barra--acoes" role="group" aria-label="Ações da sessão">';
     if (adm) {
       if (st === "rascunho") h += btn("transicao", "Abrir sessão", "pri", { t: "abrir" }, ' id="bt-abrir"');
       if (st === "aberta") h += btn("transicao", "Encerrar coleta", "perigo", { t: "encerrar" });
@@ -764,13 +764,13 @@
       if (st !== "arquivada" || padrao) h += btn("padrao", padrao ? "Deixar de ser a padrão" : "Definir como sessão padrão");
       h += btn("exportar", "Exportar CSV agregado", "sec", { sessao: s.id });
     }
-    if (pode(["admin", "palestrante"])) h += '<a class="ad-bt ad-bt--sec" href="#/painel/' + encodeURIComponent(s.id) + '">Painel da sessão</a>';
-    if (pode(["admin", "suporte"])) h += '<a class="ad-bt ad-bt--sec" href="#/envios/' + encodeURIComponent(s.id) + '">Envios</a>';
+    if (pode(["admin", "palestrante"])) h += '<a class="cxa-bt cxa-bt--sec" href="#/painel/' + encodeURIComponent(s.id) + '">Painel da sessão</a>';
+    if (pode(["admin", "suporte"])) h += '<a class="cxa-bt cxa-bt--sec" href="#/envios/' + encodeURIComponent(s.id) + '">Envios</a>';
     h += "</div>";
-    if (adm && st === "rascunho") h += '<p class="ad-nota" id="abrir-nota">O botão “Abrir sessão” só fica ativo com o checklist completo.</p>';
+    if (adm && st === "rascunho") h += '<p class="cxa-nota" id="abrir-nota">O botão “Abrir sessão” só fica ativo com o checklist completo.</p>';
 
     if (adm && st === "rascunho") {
-      h += '<section class="ad-sec" aria-labelledby="h-check"><h2 id="h-check">Checklist de abertura</h2>' +
+      h += '<section class="cxa-sec" aria-labelledby="h-check"><h2 id="h-check">Checklist de abertura</h2>' +
         '<div id="sessao-checklist">' + htmlCarregando("Conferindo requisitos…") + "</div></section>";
     }
     h += secaoLinks(s, padrao);
@@ -790,20 +790,20 @@
       s.status === "rascunho" ? "Sessão em rascunho: quem abrir o link verá “indisponível” até a abertura." :
       s.status === "encerrada" ? "Coleta encerrada: o link mostra “Esta edição do diagnóstico está encerrada.”" :
       "Sessão arquivada: o link mostra “indisponível”.";
-    return '<section class="ad-sec" aria-labelledby="h-link"><h2 id="h-link">Link e QR do participante</h2>' +
-      (aviso ? '<p class="ad-nota">' + esc(aviso) + "</p>" : "") +
-      '<div class="ad-link-qr"><div class="ad-qr" id="sessao-qr"></div><div class="ad-link-campos">' +
+    return '<section class="cxa-sec" aria-labelledby="h-link"><h2 id="h-link">Link e QR do participante</h2>' +
+      (aviso ? '<p class="cxa-nota">' + esc(aviso) + "</p>" : "") +
+      '<div class="cxa-link-qr"><div class="cxa-qr" id="sessao-qr"></div><div class="cxa-link-campos">' +
         campoCopiar("link-part", "Link permanente desta sessão", url) +
         (padrao ? campoCopiar("link-canon", "Link canônico (abre a sessão padrão)", SITE + "/caixa/") : "") +
-        '<p class="ad-barra">' + btn("baixarQr", "Baixar QR (SVG para impressão)") +
-        '<a class="ad-bt ad-bt--sec" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Abrir o link ↗</a></p>' +
+        '<p class="cxa-barra">' + btn("baixarQr", "Baixar QR (SVG para impressão)") +
+        '<a class="cxa-bt cxa-bt--sec" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Abrir o link ↗</a></p>' +
       "</div></div></section>";
   }
   function desenharQr(s) {
     var box = $("sessao-qr"); if (!box) return;
     var url = urlParticipante(s);
     var svg = qrSvg(url, "QR code do link " + url);
-    box.innerHTML = svg || '<p class="ad-nota">QR indisponível: a biblioteca qrcode-generator não carregou (a rede pode estar bloqueando cdnjs.cloudflare.com). O link ao lado funciona normalmente.</p>';
+    box.innerHTML = svg || '<p class="cxa-nota">QR indisponível: a biblioteca qrcode-generator não carregou (a rede pode estar bloqueando cdnjs.cloudflare.com). O link ao lado funciona normalmente.</p>';
   }
   ACOES.baixarQr = function () {
     var s = ST.sessaoAtual; if (!s) return;
@@ -816,14 +816,14 @@
   /* --- link de projeção --- */
   function secaoProjecao(s) {
     var opcoes = []; for (var i = 1; i <= 12; i++) opcoes.push([i, i + (i === 1 ? " hora" : " horas")]);
-    return '<section class="ad-sec" aria-labelledby="h-proj"><h2 id="h-proj">Link de projeção (telão)</h2>' +
-      '<p class="ad-nota">Abre só o telão desta sessão, sem login, com dados agregados, até expirar ou ser revogado. O link completo aparece uma única vez: copie agora. Não publique.</p>' +
-      '<form class="ad-form ad-linha-form" data-form="projecao" onsubmit="return false">' +
+    return '<section class="cxa-sec" aria-labelledby="h-proj"><h2 id="h-proj">Link de projeção (telão)</h2>' +
+      '<p class="cxa-nota">Abre só o telão desta sessão, sem login, com dados agregados, até expirar ou ser revogado. O link completo aparece uma única vez: copie agora. Não publique.</p>' +
+      '<form class="cxa-form cxa-linha-form" data-form="projecao" onsubmit="return false">' +
         campo({ id: "pj-horas", rotulo: "Validade", tipo: "select", valor: 4, opcoes: opcoes }) +
-        '<button type="submit" class="ad-bt ad-bt--pri">Criar link de projeção</button>' +
-        '<a class="ad-bt ad-bt--sec" href="' + esc(BASE + "apresentacao/?sessao=" + encodeURIComponent(s.id)) + '" target="_blank" rel="noopener">Abrir telão com o seu login ↗</a>' +
+        '<button type="submit" class="cxa-bt cxa-bt--pri">Criar link de projeção</button>' +
+        '<a class="cxa-bt cxa-bt--sec" href="' + esc(BASE + "apresentacao/?sessao=" + encodeURIComponent(s.id)) + '" target="_blank" rel="noopener">Abrir telão com o seu login ↗</a>' +
       '</form><div id="pj-novo"></div>' +
-      '<h3 class="ad-h3">Links emitidos</h3><div id="pj-lista">' + htmlCarregando("Carregando links…") + "</div></section>";
+      '<h3 class="cxa-h3">Links emitidos</h3><div id="pj-lista">' + htmlCarregando("Carregando links…") + "</div></section>";
   }
   FORMS.projecao = function (form) {
     var s = ST.sessaoAtual; if (!s) return;
@@ -834,9 +834,9 @@
       ocupado(bt, false);
       var url = urlSegura(r && r.url);
       if (!url) throw { codigo: "internal", mensagem: "O servidor não devolveu o link." };
-      $("pj-novo").innerHTML = '<div class="ad-alerta ad-alerta--ok">' +
+      $("pj-novo").innerHTML = '<div class="cxa-alerta cxa-alerta--ok">' +
         campoCopiar("pj-url", "Link criado" + (r.expiraEm ? " — válido até " + fmtDataHora(r.expiraEm) : " — válido por " + horas + " h"), url) +
-        '<p><a class="ad-lk" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Abrir em nova aba ↗</a></p></div>';
+        '<p><a class="cxa-lk" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Abrir em nova aba ↗</a></p></div>';
       anunciar("Link de projeção criado.");
       carregarProjecoes(s.id, ST.geracao);
     }).catch(function (e) { ocupado(bt, false); erroNoForm(form, textoErro(e)); });
@@ -847,7 +847,7 @@
       var l = lista(r, ["links", "apresentacoes", "itens"]);
       if (!l.length) { $("pj-lista").innerHTML = htmlVazio("Nenhum link de projeção emitido para esta sessão."); return; }
       var agora = Date.now();
-      var h = '<div class="ad-tabela"><table class="ad-tab"><caption class="vh">Links de projeção emitidos</caption><thead><tr>' +
+      var h = '<div class="cxa-tabela"><table class="cxa-tab"><caption class="vh">Links de projeção emitidos</caption><thead><tr>' +
         '<th scope="col">Identificação</th><th scope="col">Criado em</th><th scope="col">Por</th><th scope="col">Expira em</th>' +
         '<th scope="col">Situação</th><th scope="col"><span class="vh">Ações</span></th></tr></thead><tbody>';
       l.forEach(function (it) {
@@ -879,10 +879,10 @@
       var itens = lista(r, ["itens", "checklist", "lista"]);
       var ok = r && typeof r.ok === "boolean" ? r.ok : itens.length > 0 && itens.every(function (i) { return i.ok; });
       var pend = itens.filter(function (i) { return !i.ok; }).length;
-      var h = '<p class="ad-alerta ' + (ok ? "ad-alerta--ok" : "ad-alerta--aviso") + '">' +
+      var h = '<p class="cxa-alerta ' + (ok ? "cxa-alerta--ok" : "cxa-alerta--aviso") + '">' +
         (ok ? "Tudo certo: a sessão pode ser aberta." : pend + (pend === 1 ? " pendência impede" : " pendências impedem") + " a abertura.") + "</p>" +
-        '<ul class="ad-check-lista">' + itens.map(function (i) {
-          return '<li class="' + (i.ok ? "ok" : "pendente") + '"><span class="ad-check-ic" aria-hidden="true">' + (i.ok ? "✓" : "✕") + "</span>" +
+        '<ul class="cxa-check-lista">' + itens.map(function (i) {
+          return '<li class="' + (i.ok ? "ok" : "pendente") + '"><span class="cxa-check-ic" aria-hidden="true">' + (i.ok ? "✓" : "✕") + "</span>" +
             '<span><b>' + esc(i.item || i.id || "") + '</b> <span class="vh">' + (i.ok ? "(ok)" : "(pendente)") + "</span>" +
             (i.detalhe ? '<small>' + esc(i.detalhe) + "</small>" : "") + "</span></li>";
         }).join("") + "</ul>" + btn("recarregarChecklist", "Conferir de novo");
@@ -1062,12 +1062,12 @@
     var op = !arq;                         // textos operacionais: editáveis até arquivar
     var pv = s.privacidade || {}, cert = s.certificado || {}, em = s.email || {}, vs = s.versoes || {};
     var bm = vs.benchmarks || {};
-    var h = '<section class="ad-sec" aria-labelledby="h-cfg"><h2 id="h-cfg">Configuração</h2>' +
-      (rasc ? "" : '<p class="ad-nota">' + (arq ? "Sessão arquivada: configuração somente leitura." :
+    var h = '<section class="cxa-sec" aria-labelledby="h-cfg"><h2 id="h-cfg">Configuração</h2>' +
+      (rasc ? "" : '<p class="cxa-nota">' + (arq ? "Sessão arquivada: configuração somente leitura." :
         "Sessão " + rotuloStatus(st).toLowerCase() + ": só os textos operacionais (título, descrição, palestrante, meta, certificado e e-mail) podem mudar, e cada mudança fica na auditoria. Escolas, versões e privacidade estão congeladas.") + "</p>") +
-      '<form class="ad-form" data-form="config" onsubmit="return false" novalidate>';
+      '<form class="cxa-form" data-form="config" onsubmit="return false" novalidate>';
 
-    h += '<fieldset class="ad-fs"><legend>Identificação</legend><div class="ad-grade">' +
+    h += '<fieldset class="cxa-fs"><legend>Identificação</legend><div class="cxa-grade">' +
       campo({ id: "cf-titulo", rotulo: "Título", valor: s.titulo, obrig: true, desab: !op, max: 150, largo: true }) +
       campo({ id: "cf-descricao", rotulo: "Descrição curta", tipo: "textarea", valor: s.descricao, desab: !op, max: 500, largo: true }) +
       campo({ id: "cf-data", rotulo: "Data", tipo: "date", valor: s.data, obrig: true, desab: !rasc }) +
@@ -1078,34 +1078,34 @@
               ajuda: "Sem meta, o painel não mostra percentual de participação." }) +
       "</div></fieldset>";
 
-    h += '<fieldset class="ad-fs"><legend>Privacidade e proteção de grupos</legend><div class="ad-grade">' +
+    h += '<fieldset class="cxa-fs"><legend>Privacidade e proteção de grupos</legend><div class="cxa-grade">' +
       campo({ id: "cf-k", rotulo: "Mínimo de respostas por escola (k)", tipo: "number", min: 5, passo: 1, valor: pv.k != null ? pv.k : 5, desab: !rasc,
               ajuda: "Nunca abaixo de 5. Escola com menos respostas não mostra nada." }) +
       campo({ id: "cf-amostra", rotulo: "Ressalva de amostra limitada abaixo de", tipo: "number", min: 0, passo: 1,
               valor: pv.amostraLimitadaAbaixoDe != null ? pv.amostraLimitadaAbaixoDe : 10, desab: !rasc }) +
       campo({ id: "cf-nominal", rotulo: "Permitir modo nominal (nomes reais das escolas no painel/telão)", tipo: "checkbox",
               valor: !!pv.nominalPermitido, desab: !rasc }) +
-      '<p class="ad-nota ad-campo--largo">Modo atual: <b>' + (pv.modo === "nominal" ? "nominal" : "anônimo") + "</b>. A troca é feita no Painel, com confirmação.</p>" +
+      '<p class="cxa-nota cxa-campo--largo">Modo atual: <b>' + (pv.modo === "nominal" ? "nominal" : "anônimo") + "</b>. A troca é feita no Painel, com confirmação.</p>" +
       "</div></fieldset>";
 
-    h += '<fieldset class="ad-fs"><legend>Escolas da sessão</legend>' + htmlEscolasDaSessao(s, rasc) + "</fieldset>";
+    h += '<fieldset class="cxa-fs"><legend>Escolas da sessão</legend>' + htmlEscolasDaSessao(s, rasc) + "</fieldset>";
 
     // Versões não são escolhidas aqui: ao abrir, o servidor congela as que
     // estiverem em vigor (código atual + benchmark publicado mais recente de
     // cada grupo + modelo de ROI publicado ou, sem publicado, a semente
     // qualitativa roi-v1; ver versoesAtuais em functions/src/admin.js).
-    h += '<fieldset class="ad-fs"><legend>Versões ' + (rasc ? "(previstas; congeladas ao abrir)" : "congeladas") + "</legend>" +
-      '<p class="ad-meta">Questionário <code>' + esc(vs.questionario || "—") + "</code> · pontuação <code>" + esc(vs.pontuacao || "—") +
+    h += '<fieldset class="cxa-fs"><legend>Versões ' + (rasc ? "(previstas; congeladas ao abrir)" : "congeladas") + "</legend>" +
+      '<p class="cxa-meta">Questionário <code>' + esc(vs.questionario || "—") + "</code> · pontuação <code>" + esc(vs.pontuacao || "—") +
       "</code> · práticas <code>" + esc(vs.praticas || "—") + "</code> · recomendação <code>" + esc(vs.recomendacao || "—") +
       "</code> · benchmark Brasil <code>" + esc(bm.br || "—") + "</code> · Referência EUA* <code>" + esc(bm.eua || "—") +
       "</code> · ROI <code>" + esc(vs.roi || "—") + "</code>" +
       (s.roiAtualizadoEm ? " · ROI trocado em " + esc(fmtDataHora(s.roiAtualizadoEm)) + (s.roiAtualizadoPor ? " por " + esc(quemFez(s.roiAtualizadoPor)) : "") : "") + "</p>" +
-      (rasc ? '<p class="ad-nota">Ao abrir, a sessão congela as versões em vigor naquele momento: o código atual, o benchmark publicado mais recente de cada grupo e o modelo de ROI publicado (sem nenhum publicado, o modelo qualitativo roi-v1, sem números). Publicar um modelo depois de abrir não muda esta sessão: será preciso usar “Atualizar versão de ROI desta sessão”. Para trocar uma referência, publique a versão na aba Referências antes de abrir.</p>' : "") +
+      (rasc ? '<p class="cxa-nota">Ao abrir, a sessão congela as versões em vigor naquele momento: o código atual, o benchmark publicado mais recente de cada grupo e o modelo de ROI publicado (sem nenhum publicado, o modelo qualitativo roi-v1, sem números). Publicar um modelo depois de abrir não muda esta sessão: será preciso usar “Atualizar versão de ROI desta sessão”. Para trocar uma referência, publique a versão na aba Referências antes de abrir.</p>' : "") +
       // Depois da abertura, só o ROI pode ser trocado: é apresentação, não
       // muda resposta, nível nem recomendação, então não exige duplicar.
       (st === "aberta" || st === "encerrada"
-        ? '<p class="ad-nota">O modelo de ROI ficou congelado na abertura. Se outro modelo foi publicado depois, dá para trocar só nesta sessão: muda a leitura do potencial de valor no painel e no telão, nenhuma resposta, nível ou recomendação.</p>' +
-          '<p class="ad-barra">' + btn("atualizarRoi", "Atualizar versão de ROI desta sessão") + "</p>"
+        ? '<p class="cxa-nota">O modelo de ROI ficou congelado na abertura. Se outro modelo foi publicado depois, dá para trocar só nesta sessão: muda a leitura do potencial de valor no painel e no telão, nenhuma resposta, nível ou recomendação.</p>' +
+          '<p class="cxa-barra">' + btn("atualizarRoi", "Atualizar versão de ROI desta sessão") + "</p>"
         : "") +
       "</fieldset>";
 
@@ -1113,8 +1113,8 @@
     // recusa mudar o que o envio de teste conferiu. O aviso fica à vista
     // junto dos campos (nada é desabilitado) e reaparece ao salvar.
     var envioLigado = (st === "aberta" || st === "encerrada") && cert.ativo === true;
-    h += '<fieldset class="ad-fs"><legend>Certificado (surpresa: nunca aparece para o participante)</legend>' +
-      (envioLigado ? htmlNotaA15(s) : "") + '<div class="ad-grade">' +
+    h += '<fieldset class="cxa-fs"><legend>Certificado (surpresa: nunca aparece para o participante)</legend>' +
+      (envioLigado ? htmlNotaA15(s) : "") + '<div class="cxa-grade">' +
       campo({ id: "cf-cert-ativo", rotulo: "Enviar certificado por e-mail após a conclusão", tipo: "checkbox", valor: !!cert.ativo, desab: !op, muda: "a15",
               ajuda: "Sai " + (cert.atrasoMinutos || 30) + " minutos depois de cada conclusão válida." +
                 (rasc ? "" : " Com a sessão " + rotuloStatus(st).toLowerCase() + ", ligar o envio exige o mesmo do checklist de abertura (título, data por extenso, marcas aprovadas e envio de teste) e vale só para quem concluir depois: quem concluiu com o envio desligado não recebe.") }) +
@@ -1125,13 +1125,13 @@
               valor: !!cert.marcaAprovada, desab: !op, muda: "a15" }) +
       campo({ id: "cf-cert-susp", rotulo: "Motivo da suspensão (se o envio ficar desligado)", tipo: "textarea", valor: cert.suspensoMotivo, desab: !op, max: 300, largo: true,
               ajuda: "Com o envio desligado, o checklist exige este motivo." }) +
-      '<p class="ad-nota ad-campo--largo">Último envio de teste: <b>' + esc(cert.testeEnviadoEm ? fmtDataHora(cert.testeEnviadoEm) : "nenhum") +
-      '</b>. O teste é feito na aba <a class="ad-lk" href="#/envios/' + encodeURIComponent(s.id) + '">Envios</a>.</p>' +
+      '<p class="cxa-nota cxa-campo--largo">Último envio de teste: <b>' + esc(cert.testeEnviadoEm ? fmtDataHora(cert.testeEnviadoEm) : "nenhum") +
+      '</b>. O teste é feito na aba <a class="cxa-lk" href="#/envios/' + encodeURIComponent(s.id) + '">Envios</a>.</p>' +
       "</div></fieldset>";
 
-    h += '<fieldset class="ad-fs"><legend>E-mail de agradecimento</legend>' +
-      (envioLigado ? '<p class="ad-alerta ad-alerta--aviso">Com o envio do certificado ligado, o servidor também recusa mudar assunto, assinatura e remetente (nome, from e reply-to), conferidos no envio de teste. O caminho para mudar está no quadro “Envio ligado”, no certificado acima.</p>' : "") +
-      '<div class="ad-grade">' +
+    h += '<fieldset class="cxa-fs"><legend>E-mail de agradecimento</legend>' +
+      (envioLigado ? '<p class="cxa-alerta cxa-alerta--aviso">Com o envio do certificado ligado, o servidor também recusa mudar assunto, assinatura e remetente (nome, from e reply-to), conferidos no envio de teste. O caminho para mudar está no quadro “Envio ligado”, no certificado acima.</p>' : "") +
+      '<div class="cxa-grade">' +
       campo({ id: "cf-em-assunto", rotulo: "Assunto", valor: em.assunto, obrig: true, desab: !op, max: 200, largo: true, entrada: "a15" }) +
       campo({ id: "cf-em-assinatura", rotulo: "Assinatura", tipo: "textarea", valor: em.assinatura, desab: !op, max: 500, entrada: "a15" }) +
       campo({ id: "cf-em-nome", rotulo: "Nome do remetente", valor: em.remetenteNome, desab: !op, max: 80, entrada: "a15" }) +
@@ -1143,15 +1143,15 @@
     if (op && !rasc) h += campo({ id: "cf-motivo", rotulo: "Motivo da alteração (vai para a auditoria)", tipo: "textarea", max: 400, largo: true });
     // Região viva sempre presente (vazia some pelo CSS): avisa, enquanto se
     // edita, que o salvar seria recusado (A15) e oferece desfazer.
-    if (op && !rasc) h += '<div class="ad-alerta ad-alerta--erro ad-a15-vivo" id="cf-a15-vivo" role="status"></div>' +
-      '<p class="ad-barra" id="cf-a15-desfazer" hidden>' + btn("a15Desfazer", "Desfazer as mudanças nesses campos") + "</p>";
-    if (op) h += '<div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">Salvar configuração</button></div>';
+    if (op && !rasc) h += '<div class="cxa-alerta cxa-alerta--erro cxa-a15-vivo" id="cf-a15-vivo" role="status"></div>' +
+      '<p class="cxa-barra" id="cf-a15-desfazer" hidden>' + btn("a15Desfazer", "Desfazer as mudanças nesses campos") + "</p>";
+    if (op) h += '<div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Salvar configuração</button></div>';
     return h + "</form></section>";
   }
   function htmlEscolasDaSessao(s, rasc) {
     var atuais = (s.escolas || []).map(function (e) { return e.id; });
     if (!rasc) {
-      return '<p class="ad-nota">' + (s.escolas || []).length + " escola(s) congelada(s) nesta sessão. Correção de nome oficial é feita na aba Escolas, com motivo.</p>";
+      return '<p class="cxa-nota">' + (s.escolas || []).length + " escola(s) congelada(s) nesta sessão. Correção de nome oficial é feita na aba Escolas, com motivo.</p>";
     }
     var cat = (ST.catalogoEscolas || []).slice().sort(function (a, b) { return (a.ordem || 0) - (b.ordem || 0) || String(a.nome).localeCompare(String(b.nome), "pt-BR"); });
     // escola já ligada à sessão mas inativa no catálogo continua aparecendo, para não sumir sem querer
@@ -1159,10 +1159,10 @@
     if (!vis.length) {
       return htmlVazio("Nenhuma escola cadastrada. Cadastre na aba Escolas ou use “Preparar referências e escolas de teste” na lista de sessões.");
     }
-    return '<p class="ad-nota">Marque as escolas que aparecem no cadastro do participante. A ordem do dropdown é alfabética; os códigos anônimos são sorteados ao abrir.</p>' +
-      '<p class="ad-barra">' + btn("escolasTodas", "Marcar todas") + btn("escolasNenhuma", "Desmarcar todas") + "</p>" +
-      '<div class="ad-escolas-sel" role="group" aria-label="Escolas da sessão">' + vis.map(function (e) {
-        return '<label class="ad-check"><input type="checkbox" class="cf-escola" value="' + esc(e.id) + '"' +
+    return '<p class="cxa-nota">Marque as escolas que aparecem no cadastro do participante. A ordem do dropdown é alfabética; os códigos anônimos são sorteados ao abrir.</p>' +
+      '<p class="cxa-barra">' + btn("escolasTodas", "Marcar todas") + btn("escolasNenhuma", "Desmarcar todas") + "</p>" +
+      '<div class="cxa-escolas-sel" role="group" aria-label="Escolas da sessão">' + vis.map(function (e) {
+        return '<label class="cxa-check"><input type="checkbox" class="cf-escola" value="' + esc(e.id) + '"' +
           (atuais.indexOf(e.id) >= 0 ? " checked" : "") + "> " + esc(e.nome || e.id) +
           (e.ficticia ? " " + chip("fictícia", "aviso") : "") + (e.ativo === false ? " " + chip("inativa", "apagado") : "") + "</label>";
       }).join("") + "</div>";
@@ -1322,7 +1322,7 @@
   function juntarE(l) { return l.length < 2 ? (l[0] || "") : l.slice(0, -1).join(", ") + " e " + l[l.length - 1]; }
   // No diálogo modal vai sem link: navegar com ele aberto o deixaria por
   // cima da outra tela.
-  function linkEnvios(s, semLink) { return semLink ? "aba Envios" : '<a class="ad-lk" href="#/envios/' + encodeURIComponent(s.id) + '">aba Envios</a>'; }
+  function linkEnvios(s, semLink) { return semLink ? "aba Envios" : '<a class="cxa-lk" href="#/envios/' + encodeURIComponent(s.id) + '">aba Envios</a>'; }
   function passosA15(s, ligando, semLink) {
     return ligando
       ? "<ol><li>Desmarque “Enviar certificado por e-mail após a conclusão” e salve a mudança.</li>" +
@@ -1332,7 +1332,7 @@
         "<li>Refaça o envio de teste na " + linkEnvios(s, semLink) + ".</li><li>Religue o envio, salve e retome a fila.</li></ol>";
   }
   function htmlNotaA15(s) {
-    return '<div class="ad-alerta ad-alerta--aviso ad-a15" id="cf-a15-nota">' +
+    return '<div class="cxa-alerta cxa-alerta--aviso cxa-a15" id="cf-a15-nota">' +
       "<p><b>Envio ligado: o que o envio de teste conferiu não pode mudar.</b> Com o envio ligado, o servidor recusa salvar mudança em título, " +
       "data por extenso, signatário ou aprovação das marcas do certificado, e em assunto, assinatura ou remetente do e-mail: o certificado " +
       "passaria a sair sem teste, inclusive para quem já está na fila.</p><p>Para mudar algum deles:</p>" + passosA15(s, false) +
@@ -1496,12 +1496,12 @@
 
   function secaoTesteDest(s) {
     var masc = (s.teste && s.teste.destinatariosMascarados) || [];
-    return '<section class="ad-sec" aria-labelledby="h-tdest"><h2 id="h-tdest">Destinatários de teste (sessão de demonstração)</h2>' +
-      '<p class="ad-nota">Em demonstração, o certificado só é enviado para estes endereços. O servidor guarda apenas a versão mascarada e uma chave (HMAC), não o e-mail em claro.</p>' +
+    return '<section class="cxa-sec" aria-labelledby="h-tdest"><h2 id="h-tdest">Destinatários de teste (sessão de demonstração)</h2>' +
+      '<p class="cxa-nota">Em demonstração, o certificado só é enviado para estes endereços. O servidor guarda apenas a versão mascarada e uma chave (HMAC), não o e-mail em claro.</p>' +
       '<p>Atuais: ' + (masc.length ? masc.map(function (m) { return "<code>" + esc(m) + "</code>"; }).join(", ") : "nenhum") + "</p>" +
-      '<form class="ad-form" data-form="testeDest" onsubmit="return false" novalidate>' +
+      '<form class="cxa-form" data-form="testeDest" onsubmit="return false" novalidate>' +
         campo({ id: "td-emails", rotulo: "Novos destinatários (um por linha; substitui a lista atual)", tipo: "textarea", linhas: 4, largo: true }) +
-        '<div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">Salvar destinatários</button></div>' +
+        '<div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Salvar destinatários</button></div>' +
       "</form></section>";
   }
   FORMS.testeDest = function (form) {
@@ -1528,9 +1528,9 @@
   function secaoMapaCodigos(s) {
     var l = (s.escolas || []).slice().sort(function (a, b) { return String(a.codigo || "").localeCompare(String(b.codigo || "")); });
     if (!l.length) return "";
-    return '<section class="ad-sec"><details class="ad-det"><summary>Mapa de códigos anônimos (não projetar)</summary>' +
-      '<p class="ad-nota">No modo anônimo o painel e o telão mostram só “Escola A, B…”. Este mapa é só para a operação.</p>' +
-      '<div class="ad-tabela"><table class="ad-tab"><caption class="vh">Mapa de códigos</caption><thead><tr><th scope="col">Código</th><th scope="col">Escola</th><th scope="col">ID</th></tr></thead><tbody>' +
+    return '<section class="cxa-sec"><details class="cxa-det"><summary>Mapa de códigos anônimos (não projetar)</summary>' +
+      '<p class="cxa-nota">No modo anônimo o painel e o telão mostram só “Escola A, B…”. Este mapa é só para a operação.</p>' +
+      '<div class="cxa-tabela"><table class="cxa-tab"><caption class="vh">Mapa de códigos</caption><thead><tr><th scope="col">Código</th><th scope="col">Escola</th><th scope="col">ID</th></tr></thead><tbody>' +
       l.map(function (e) { return "<tr><td>" + esc(e.codigo || "—") + "</td><td>" + esc(e.rotulo || "") + "</td><td><code>" + esc(e.id) + "</code></td></tr>"; }).join("") +
       "</tbody></table></div></details></section>";
   }
@@ -1565,11 +1565,11 @@
     });
     var ops = [["", "Todas as escolas da sessão"]].concat(escolas.map(function (e) { return [e.id, e.rotulo || e.id]; }));
     IJ.chave = "";
-    return '<section class="ad-sec" aria-labelledby="h-ij"><h2 id="h-ij">Invalidar respostas por período</h2>' +
-      '<p class="ad-nota">Para um lote de respostas que não deve contar (robô, QR code que circulou fora da sala, teste feito com o link real). ' +
+    return '<section class="cxa-sec" aria-labelledby="h-ij"><h2 id="h-ij">Invalidar respostas por período</h2>' +
+      '<p class="cxa-nota">Para um lote de respostas que não deve contar (robô, QR code que circulou fora da sala, teste feito com o link real). ' +
       "As respostas válidas enviadas no período deixam de contar nos agregados, e os certificados delas que ainda não saíram são cancelados. " +
       "Simule antes para ver quantas seriam invalidadas.</p>" +
-      '<form class="ad-form" data-form="invJanela" onsubmit="return false" novalidate><div class="ad-grade">' +
+      '<form class="cxa-form" data-form="invJanela" onsubmit="return false" novalidate><div class="cxa-grade">' +
         campo({ id: "ij-de", rotulo: "Início (horário de Brasília)", tipo: "datetime-local", obrig: true, entrada: "ij",
                 ajuda: "Pela hora de envio da resposta, no horário de Brasília, qualquer que seja o fuso deste computador." }) +
         campo({ id: "ij-ate", rotulo: "Fim (horário de Brasília)", tipo: "datetime-local", obrig: true, entrada: "ij",
@@ -1578,7 +1578,7 @@
         campo({ id: "ij-motivo", rotulo: "Motivo (fica registrado na auditoria)", tipo: "textarea", obrig: true, max: 400, linhas: 2, largo: true,
                 ajuda: "Não escreva nome nem e-mail de ninguém: descreva o ocorrido (ex.: “dezenas de respostas em poucos segundos depois que o QR circulou fora da sala”)." }) +
       '</div><div id="ij-res" aria-live="polite"></div>' +
-      '<div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--sec">Simular</button>' +
+      '<div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--sec">Simular</button>' +
         btn("invJanela", "Invalidar respostas do período…", "perigo") + "</div>" +
       "</form></section>";
   }
@@ -1624,7 +1624,7 @@
   }
   function htmlSimulacaoIJ(x, p) {
     var total = num(x && x.total), max = num(x && x.maxPorChamada), ja = num(x && x.jaInvalidadas);
-    var h = '<div class="ad-alerta ' + (total ? "ad-alerta--aviso" : "ad-alerta--ok") + '"><p><b>Simulação (nada foi alterado):</b> ' +
+    var h = '<div class="cxa-alerta ' + (total ? "cxa-alerta--aviso" : "cxa-alerta--ok") + '"><p><b>Simulação (nada foi alterado):</b> ' +
       (total == null ? "o servidor não informou a contagem."
         : total === 0 ? "nenhuma resposta válida no período, " + esc(p.resumo) + "."
         : fmtInt(total) + (total === 1 ? " resposta válida seria invalidada" : " respostas válidas seriam invalidadas") + ", " + esc(p.resumo) + ".") + "</p>";
@@ -1632,7 +1632,7 @@
     if (x && x.haMais && max) h += "<p>Cada confirmação invalida no máximo " + fmtInt(max) + " respostas, as mais antigas primeiro; o restante pede outra confirmação.</p>";
     var por = Array.isArray(x && x.porEscola) ? x.porEscola.filter(function (e) { return e && num(e.n); }) : [];
     if (por.length > 1 || (por.length === 1 && !p.escolaId)) {
-      h += '<p>Por escola:</p><ul class="ad-ij-por">' + por.map(function (e) {
+      h += '<p>Por escola:</p><ul class="cxa-ij-por">' + por.map(function (e) {
         return "<li>" + esc(e.rotulo || e.escolaId || "—") + ": " + fmtInt(e.n) + "</li>";
       }).join("") + "</ul>";
     }
@@ -1659,7 +1659,7 @@
   // Mudou período ou escola: a simulação mostrada deixa de valer.
   function ijMudou() {
     var r = $("ij-res");
-    if (r && IJ.chave) { IJ.chave = ""; r.innerHTML = '<p class="ad-nota">Período ou escola mudou: simule de novo.</p>'; }
+    if (r && IJ.chave) { IJ.chave = ""; r.innerHTML = '<p class="cxa-nota">Período ou escola mudou: simule de novo.</p>'; }
   }
   ENTRADA.ij = ijMudou;
   MUDA.ij = ijMudou;
@@ -1718,7 +1718,7 @@
     var f = IJ.feito, rf = IJ.refazer;
     IJ.feito = null; IJ.refazer = null;
     if (!f || f.sessao !== s.id) return;
-    $("ij-res").innerHTML = '<div class="ad-alerta ad-alerta--ok"><p><b>' + esc(f.msg) + "</b> Os agregados do painel e do telão são recalculados.</p>" +
+    $("ij-res").innerHTML = '<div class="cxa-alerta cxa-alerta--ok"><p><b>' + esc(f.msg) + "</b> Os agregados do painel e do telão são recalculados.</p>" +
       (f.resto ? "<p>" + esc(f.resto) + "</p>" : "") + "</div>";
     if (rf) { $("ij-de").value = rf.de; $("ij-ate").value = rf.ate; $("ij-escola").value = rf.escola; $("ij-motivo").value = rf.motivo; }
   }
@@ -1730,19 +1730,19 @@
 
   RENDER.painel = function (vista, id, g) {
     vista.innerHTML = cabecalho("Painel", "Visão de operação: os mesmos agregados protegidos do telão, em tabelas. Respostas individuais nunca aparecem.") +
-      '<div class="ad-barra" id="pn-barra">' + htmlCarregando("Carregando sessões…") + "</div>" +
-      '<p id="pn-estado" class="ad-ao-vivo"></p><div id="pn-corpo"></div>';
+      '<div class="cxa-barra" id="pn-barra">' + htmlCarregando("Carregando sessões…") + "</div>" +
+      '<p id="pn-estado" class="cxa-ao-vivo"></p><div id="pn-corpo"></div>';
     ST.painel.visao = null; ST.painel.assinatura = ""; ST.painel.falhas = 0; ST.painel.abertos = {}; ST.painel.ritmoAnomalo = false;
     comSessao("painel", id, g, "pn-barra", function (s) {
       if (!s) { $("pn-corpo").innerHTML = htmlVazio("Nenhuma sessão disponível para o seu acesso."); return; }
       $("pn-barra").innerHTML = htmlSeletorSessao("painel", s.id) +
-        '<div class="ad-grupo" role="group" aria-labelledby="pn-modo-rot"><span id="pn-modo-rot" class="ad-grupo-rot">Modo</span>' +
-          '<button type="button" class="ad-bt ad-bt--alt" data-acao="modo" data-modo="anonimo" id="pn-anon" aria-pressed="false">Anônimo</button>' +
-          '<button type="button" class="ad-bt ad-bt--alt" data-acao="modo" data-modo="nominal" id="pn-nom" aria-pressed="false">Nominal</button></div>' +
+        '<div class="cxa-grupo" role="group" aria-labelledby="pn-modo-rot"><span id="pn-modo-rot" class="cxa-grupo-rot">Modo</span>' +
+          '<button type="button" class="cxa-bt cxa-bt--alt" data-acao="modo" data-modo="anonimo" id="pn-anon" aria-pressed="false">Anônimo</button>' +
+          '<button type="button" class="cxa-bt cxa-bt--alt" data-acao="modo" data-modo="nominal" id="pn-nom" aria-pressed="false">Nominal</button></div>' +
         btn("atualizarPainel", "Atualizar agora") +
-        '<label class="ad-check"><input type="checkbox" id="pn-auto" data-muda="autoPainel"' + (ST.painel.auto ? " checked" : "") + "> Atualizar a cada 5 s</label>" +
+        '<label class="cxa-check"><input type="checkbox" id="pn-auto" data-muda="autoPainel"' + (ST.painel.auto ? " checked" : "") + "> Atualizar a cada 5 s</label>" +
         (eAdmin() ? btn("exportar", "Exportar CSV agregado", "sec", { sessao: s.id }) : "") +
-        '<a class="ad-bt ad-bt--sec" href="' + esc(BASE + "apresentacao/?sessao=" + encodeURIComponent(s.id)) + '" target="_blank" rel="noopener">Abrir telão ↗</a>';
+        '<a class="cxa-bt cxa-bt--sec" href="' + esc(BASE + "apresentacao/?sessao=" + encodeURIComponent(s.id)) + '" target="_blank" rel="noopener">Abrir telão ↗</a>';
       $("pn-corpo").innerHTML = htmlCarregando("Calculando a visão agregada…");
       buscarVisao(g, s.id);
     });
@@ -1786,12 +1786,12 @@
     var el = $("pn-estado"); if (!el) return;
     var ult = ST.painel.ultimaOk ? fmtHora(ST.painel.ultimaOk) : "—";
     if (!e) {
-      el.className = "ad-ao-vivo ad-ao-vivo--ok";
-      el.innerHTML = '<span class="ad-ponto" aria-hidden="true"></span>' + (ST.painel.auto ? "Ao vivo · " : "Atualização automática desligada · ") +
+      el.className = "cxa-ao-vivo cxa-ao-vivo--ok";
+      el.innerHTML = '<span class="cxa-ponto" aria-hidden="true"></span>' + (ST.painel.auto ? "Ao vivo · " : "Atualização automática desligada · ") +
         "última atualização às " + esc(ult);
     } else {
-      el.className = "ad-ao-vivo ad-ao-vivo--erro";
-      el.innerHTML = '<span class="ad-ponto" aria-hidden="true"></span>' +
+      el.className = "cxa-ao-vivo cxa-ao-vivo--erro";
+      el.innerHTML = '<span class="cxa-ponto" aria-hidden="true"></span>' +
         (fatal ? esc(textoErro(e)) : "Atualização temporariamente interrompida · último dado válido às " + esc(ult) +
           (ST.painel.auto ? " · nova tentativa em " + Math.round(atrasoPainel() / 1000) + " s" : ""));
     }
@@ -1861,7 +1861,7 @@
     // o servidor manda o rótulo em minúscula (o histórico o usa no meio da frase)
     var rotResp = String(p.rotuloRespostas || "Respostas válidas");
     rotResp = rotResp.charAt(0).toUpperCase() + rotResp.slice(1);
-    h += '<section class="ad-sec" aria-labelledby="pn-h-pulso"><h2 id="pn-h-pulso">Pulso</h2><div class="ad-kpis">' +
+    h += '<section class="cxa-sec" aria-labelledby="pn-h-pulso"><h2 id="pn-h-pulso">Pulso</h2><div class="cxa-kpis">' +
       kpi(rotResp, supr ? "—" : fmtInt(p.respostas), supr ? "suprimido para proteger grupos pequenos" : "") +
       kpi("Escolas com respostas", fmtInt(p.escolasComRespostas), "de " + fmtInt(p.escolasConfiguradas) + " configuradas") +
       kpi("Escolas elegíveis", fmtInt(p.escolasElegiveis), "com ao menos k = " + fmtInt(ses.k) + " respostas") +
@@ -1879,10 +1879,10 @@
     if (ritmo && ritmo.anomalo) h += htmlAlertaRitmo(ritmo, ses);
     if (p.cobertura) {
       var esc_ = Array.isArray(p.cobertura.escolas) ? p.cobertura.escolas.length : p.cobertura.escolas;
-      h += '<p class="ad-nota">Cobertura das estatísticas Caixa: ' + esc(fmtInt(p.cobertura.n)) + " respostas em " + esc(fmtInt(esc_)) +
+      h += '<p class="cxa-nota">Cobertura das estatísticas Caixa: ' + esc(fmtInt(p.cobertura.n)) + " respostas em " + esc(fmtInt(esc_)) +
         " escola(s). Grupos abaixo de k ficam fora quando o resíduo também é pequeno, para nenhuma diferença entre totais revelar uma escola.</p>";
     }
-    h += '<p class="ad-meta">Sessão ' + esc(ses.titulo || "") + " · " + esc(fmtDia(ses.data)) + " · " + esc(rotuloStatus(ses.status)) +
+    h += '<p class="cxa-meta">Sessão ' + esc(ses.titulo || "") + " · " + esc(fmtDia(ses.data)) + " · " + esc(rotuloStatus(ses.status)) +
       " · modo " + (ses.modo === "nominal" ? "nominal" : "anônimo") + " · revisão " + esc(v.revisao != null ? v.revisao : "—") +
       " · agregado calculado em " + esc(fmtDataHora(v.atualizadoEm)) + "</p></section>";
 
@@ -1904,27 +1904,27 @@
   }
   function htmlAlertaRitmo(r, ses) {
     var sid = ses && ses.id;
-    return '<div class="ad-alerta ad-alerta--erro" id="pn-ritmo"><p><b>Alerta de ritmo:</b> ' + fmtInt(r.ultimoMinuto) +
+    return '<div class="cxa-alerta cxa-alerta--erro" id="pn-ritmo"><p><b>Alerta de ritmo:</b> ' + fmtInt(r.ultimoMinuto) +
       (r.ultimoMinuto === 1 ? " conclusão" : " conclusões") + " no último minuto, acima do limite de " + fmtInt(r.limite) +
       ". Pode ser um lote falso (robô, QR code que circulou fora da sala) ou um pico legítimo da dinâmica: confira antes de agir.</p>" +
-      (eAdmin() && sid ? '<p>Se for lote falso, use “Invalidar respostas por período” na <a class="ad-lk" href="#/sessoes/' + encodeURIComponent(sid) +
+      (eAdmin() && sid ? '<p>Se for lote falso, use “Invalidar respostas por período” na <a class="cxa-lk" href="#/sessoes/' + encodeURIComponent(sid) +
         '">página da sessão</a>, simulando antes. Este alerta não aparece no telão.</p>' : "<p>Este alerta não aparece no telão.</p>") + "</div>";
   }
   function kpi(rotulo, valorTxt, nota) {
-    return '<div class="ad-kpi"><span class="ad-kpi-rot">' + esc(rotulo) + '</span><b class="ad-kpi-val">' + esc(valorTxt) + "</b>" +
-      (nota ? '<span class="ad-kpi-nota">' + esc(nota) + "</span>" : "") + "</div>";
+    return '<div class="cxa-kpi"><span class="cxa-kpi-rot">' + esc(rotulo) + '</span><b class="cxa-kpi-val">' + esc(valorTxt) + "</b>" +
+      (nota ? '<span class="cxa-kpi-nota">' + esc(nota) + "</span>" : "") + "</div>";
   }
   function htmlBenchmark(v, rot) {
     var b = v.benchmark || {}, series = (b.series || []).slice(), por = b.porEscola || {};
     var chaves = Object.keys(por);
     var sel = ST.painel.benchEscola && por[ST.painel.benchEscola] ? ST.painel.benchEscola : "";
     if (sel) series.push({ id: "escola", rotulo: (rot[sel] || sel) + " — percepções", percentuais: por[sel].percentuais, contagens: por[sel].contagens, n: por[sel].n });
-    var h = '<section class="ad-sec" aria-labelledby="pn-h-bench"><h2 id="pn-h-bench">Benchmark Brasil × EUA × Caixa</h2>' +
-      '<div class="ad-barra">' + campo({ id: "pn-bench-escola", rotulo: "Comparar também com a escola", tipo: "select", muda: "benchEscola", valor: sel,
+    var h = '<section class="cxa-sec" aria-labelledby="pn-h-bench"><h2 id="pn-h-bench">Benchmark Brasil × EUA × Caixa</h2>' +
+      '<div class="cxa-barra">' + campo({ id: "pn-bench-escola", rotulo: "Comparar também com a escola", tipo: "select", muda: "benchEscola", valor: sel,
         opcoes: [["", "— nenhuma —"]].concat(chaves.map(function (k) { return [k, rot[k] || k]; })),
         ajuda: chaves.length ? "Só escolas elegíveis; cada série usa o próprio denominador." : "Nenhuma escola elegível ainda." }) + "</div>";
     if (!series.length) return h + htmlVazio("Sem séries de benchmark nesta visão.") + "</section>";
-    h += '<div class="ad-tabela"><table class="ad-tab ad-tab--num"><caption class="vh">Distribuição percentual por nível em cada série</caption><thead><tr><th scope="col">Nível</th>' +
+    h += '<div class="cxa-tabela"><table class="cxa-tab cxa-tab--num"><caption class="vh">Distribuição percentual por nível em cada série</caption><thead><tr><th scope="col">Nível</th>' +
       series.map(function (s) {
         return '<th scope="col">' + esc(s.rotulo || s.id) + (s.n != null ? '<br><small>n = ' + esc(fmtInt(s.n)) + "</small>" : "") +
           (s.modeloOrigem ? "<br><small>Origem: " + esc(s.modeloOrigem) + "</small>" : "") + "</th>";
@@ -1939,7 +1939,7 @@
     }
     var ag = b.agrupado || {};
     [["baixo", "Níveis 1 + 2"], ["alto", "Níveis 3 + 4"]].forEach(function (g) {
-      h += '<tr class="ad-tr-soma"><th scope="row">' + g[1] + "</th>" + series.map(function (s) {
+      h += '<tr class="cxa-tr-soma"><th scope="row">' + g[1] + "</th>" + series.map(function (s) {
         var x = s.id === "escola" ? (s.percentuais ? (g[0] === "baixo" ? s.percentuais[0] + s.percentuais[1] : s.percentuais[2] + s.percentuais[3]) : null)
                                   : (ag[g[0]] ? ag[g[0]][s.id] : null);
         return "<td>" + (x == null ? "—" : esc(fmtPct(x))) + "</td>";
@@ -1948,19 +1948,19 @@
     h += "</tbody></table></div>";
     var notas = listaTextos([b.notaModelo].concat(b.notas || [], series.filter(function (s) { return s.nota; }).map(function (s) { return (s.rotulo || s.id) + ": " + s.nota; })))
       .filter(function (n, i, a) { return a.indexOf(n) === i; });
-    if (notas.length) h += '<ul class="ad-notas">' + notas.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + "</ul>";
-    return h + '<p class="ad-nota">Diferenças são em pontos percentuais e contextuais: não indicam causa nem significância estatística.</p></section>';
+    if (notas.length) h += '<ul class="cxa-notas">' + notas.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + "</ul>";
+    return h + '<p class="cxa-nota">Diferenças são em pontos percentuais e contextuais: não indicam causa nem significância estatística.</p></section>';
   }
   function htmlEscolas(v, nomes) {
     var l = (v.escolas || []).slice(), o = ST.painel.ordem;
     function chaveOrd(e, campoNum) { return e.status === "elegivel" && num(e[campoNum]) != null ? e[campoNum] : -1; }
     if (o === "maturidade") l.sort(function (a, b) { return chaveOrd(b, "media") - chaveOrd(a, "media"); });
     if (o === "volume") l.sort(function (a, b) { return chaveOrd(b, "n") - chaveOrd(a, "n"); });
-    var h = '<section class="ad-sec" aria-labelledby="pn-h-esc"><h2 id="pn-h-esc">Maturidade por escola</h2><div class="ad-barra">' +
+    var h = '<section class="cxa-sec" aria-labelledby="pn-h-esc"><h2 id="pn-h-esc">Maturidade por escola</h2><div class="cxa-barra">' +
       campo({ id: "pn-ordem", rotulo: "Ordenar por", tipo: "select", muda: "ordemEscolas", valor: o,
               opcoes: [["padrao", "Ordem da visão (código/alfabética)"], ["maturidade", "Maturidade média"], ["volume", "Número de respostas"]] }) + "</div>";
     if (!l.length) return h + htmlVazio("Nenhuma escola configurada nesta sessão.") + "</section>";
-    h += '<div class="ad-tabela ad-tabela--alta"><table class="ad-tab ad-tab--num"><caption class="vh">Maturidade por escola, com supressão de grupos pequenos</caption><thead><tr>' +
+    h += '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab cxa-tab--num"><caption class="vh">Maturidade por escola, com supressão de grupos pequenos</caption><thead><tr>' +
       '<th scope="col">Escola</th><th scope="col">Situação</th><th scope="col">n</th><th scope="col">Média</th><th scope="col">Nível</th>' +
       '<th scope="col">N1</th><th scope="col">N2</th><th scope="col">N3</th><th scope="col">N4</th><th scope="col">Distribuição</th>' +
       '<th scope="col">Mais fortes</th><th scope="col">Mais frágeis</th></tr></thead><tbody>';
@@ -1981,8 +1981,8 @@
     return h + "</section>";
   }
   function miniBarra(pc) {
-    return '<span class="ad-mini" aria-hidden="true">' + pc.map(function (x, i) {
-      return x > 0 ? '<i class="ad-n' + (i + 1) + '" style="width:' + Math.max(0, Math.min(100, Number(x) || 0)) + '%"></i>' : "";
+    return '<span class="cxa-mini" aria-hidden="true">' + pc.map(function (x, i) {
+      return x > 0 ? '<i class="cxa-n' + (i + 1) + '" style="width:' + Math.max(0, Math.min(100, Number(x) || 0)) + '%"></i>' : "";
     }).join("") + "</span>";
   }
   function originaisNiveis(v) {
@@ -1991,24 +1991,24 @@
   }
   function legendaNiveis(nomes, originais) {
     originais = originais || {};
-    return '<ul class="ad-legenda" aria-label="Legenda dos níveis">' + [1, 2, 3, 4].map(function (n) {
-      return '<li><span class="ad-sw ad-n' + n + '" aria-hidden="true"></span>N' + n + (nomes[n] ? " · " + esc(nomes[n]) : "") +
+    return '<ul class="cxa-legenda" aria-label="Legenda dos níveis">' + [1, 2, 3, 4].map(function (n) {
+      return '<li><span class="cxa-sw cxa-n' + n + '" aria-hidden="true"></span>N' + n + (nomes[n] ? " · " + esc(nomes[n]) : "") +
         (originais[n] ? ' <small lang="en">(' + esc(originais[n]) + ")</small>" : "") + "</li>";
     }).join("") + "</ul>";
   }
   function celulaDim(m, forte, fragil) {
-    if (num(m) == null) return '<td class="ad-cel-sup"><span aria-hidden="true">—</span><span class="vh">suprimido</span></td>';
+    if (num(m) == null) return '<td class="cxa-cel-sup"><span aria-hidden="true">—</span><span class="vh">suprimido</span></td>';
     var n = nivelDaMedia(m);
-    return '<td class="ad-cel"><span class="ad-sw ad-n' + n + '" aria-hidden="true"></span>' + esc(fmtMedia(m)) +
+    return '<td class="cxa-cel"><span class="cxa-sw cxa-n' + n + '" aria-hidden="true"></span>' + esc(fmtMedia(m)) +
       '<span class="vh"> (nível ' + n + ")</span>" +
-      (forte ? '<span class="ad-marca" aria-hidden="true">▲</span><span class="vh">, entre as mais fortes</span>' : "") +
-      (fragil ? '<span class="ad-marca" aria-hidden="true">▼</span><span class="vh">, entre as mais frágeis</span>' : "") + "</td>";
+      (forte ? '<span class="cxa-marca" aria-hidden="true">▲</span><span class="vh">, entre as mais fortes</span>' : "") +
+      (fragil ? '<span class="cxa-marca" aria-hidden="true">▼</span><span class="vh">, entre as mais frágeis</span>' : "") + "</td>";
   }
   function htmlDimensoes(v, rot) {
     var d = v.dimensoes || {}, cols = d.colunas || [];
-    var h = '<section class="ad-sec" aria-labelledby="pn-h-dim"><h2 id="pn-h-dim">Dez dimensões (Q01–Q10)</h2>';
+    var h = '<section class="cxa-sec" aria-labelledby="pn-h-dim"><h2 id="pn-h-dim">Dez dimensões (Q01–Q10)</h2>';
     if (!cols.length) return h + htmlVazio("Sem dimensões nesta visão.") + "</section>";
-    h += '<div class="ad-tabela ad-tabela--alta"><table class="ad-tab ad-tab--num ad-tab--mapa"><caption class="vh">Média por dimensão; células suprimidas não têm valor nem cor</caption><thead><tr><th scope="col">Grupo</th>' +
+    h += '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab cxa-tab--num cxa-tab--mapa"><caption class="vh">Média por dimensão; células suprimidas não têm valor nem cor</caption><thead><tr><th scope="col">Grupo</th>' +
       cols.map(function (c) { return '<th scope="col"><abbr title="' + esc(c.titulo) + '">' + esc(c.codigo) + "</abbr></th>"; }).join("") + "</tr></thead><tbody>";
     function linha(rotulo, medias, dest) {
       var f = (dest && dest.fortes) || [], fr = (dest && dest.frageis) || [];
@@ -2020,7 +2020,7 @@
     (v.escolas || []).forEach(function (e) { h += linha(e.rotulo || e.chave, e.status === "elegivel" ? e.dimensoes : null, e.destaques); });
     var nomes = {}; (v.niveis || []).forEach(function (n) { nomes[n.nivel] = n.nome; });
     h += "</tbody></table></div>" + legendaNiveis(nomes, originaisNiveis(v)) +
-      '<p class="ad-nota">▲ duas dimensões mais fortes · ▼ três mais frágeis (empate pelo código). Diferenças pequenas não são evidência robusta.</p>';
+      '<p class="cxa-nota">▲ duas dimensões mais fortes · ▼ três mais frágeis (empate pelo código). Diferenças pequenas não são evidência robusta.</p>';
     return h + "</section>";
   }
   function htmlFaixa(f, m) {
@@ -2037,19 +2037,19 @@
   }
   function htmlRoi(v, rot) {
     var r = v.roi || {}, m = r.modelo || {}, numr = !!m.numerico;
-    var h = '<section class="ad-sec" aria-labelledby="pn-h-roi"><h2 id="pn-h-roi">Potencial de geração de valor</h2>' +
-      '<p class="ad-meta">Modelo: ' + esc(m.rotulo || m.id || "—") + (m.id && m.rotulo ? " <code>" + esc(m.id) + "</code>" : "") +
+    var h = '<section class="cxa-sec" aria-labelledby="pn-h-roi"><h2 id="pn-h-roi">Potencial de geração de valor</h2>' +
+      '<p class="cxa-meta">Modelo: ' + esc(m.rotulo || m.id || "—") + (m.id && m.rotulo ? " <code>" + esc(m.id) + "</code>" : "") +
       " · " + esc(rotuloStatusRoi(m.status)) + (m.fonte ? " · fonte: " + esc(m.fonte) : "") + "</p>";
     if (numr) {
-      h += (m.unidade || m.modeloOrigem ? '<dl class="ad-kv">' +
+      h += (m.unidade || m.modeloOrigem ? '<dl class="cxa-kv">' +
         (m.unidade ? "<dt>Unidade</dt><dd>" + esc(m.unidade) + "</dd>" : "") +
         (m.modeloOrigem ? "<dt>Níveis de origem</dt><dd>" + esc(m.modeloOrigem) + "</dd>" : "") + "</dl>" : "");
     } else {
-      h += '<p class="ad-alerta ad-alerta--aviso">' + esc(m.aviso || "Potencial qualitativo — estimativa financeira não validada") + "</p>";
+      h += '<p class="cxa-alerta cxa-alerta--aviso">' + esc(m.aviso || "Potencial qualitativo — estimativa financeira não validada") + "</p>";
     }
     var est = r.estagios || [];
     if (est.length) {
-      h += '<div class="ad-tabela"><table class="ad-tab"><caption class="vh">Estágios de potencial de valor</caption><thead><tr><th scope="col">Nível</th><th scope="col">Potencial de valor</th>' +
+      h += '<div class="cxa-tabela"><table class="cxa-tab"><caption class="vh">Estágios de potencial de valor</caption><thead><tr><th scope="col">Nível</th><th scope="col">Potencial de valor</th>' +
         '<th scope="col">Evidências para mensurar</th>' + (numr ? '<th scope="col">Faixa de referência</th>' : "") + '<th scope="col">Escolas neste nível</th></tr></thead><tbody>' +
         est.map(function (e) {
           return '<tr><th scope="row">N' + esc(e.nivel) + (e.nome ? " · " + esc(e.nome) : "") + "</th><td>" + esc(e.potencial || "—") + "</td><td>" + esc(e.evidencias || "—") + "</td>" +
@@ -2063,7 +2063,7 @@
     if (r.caixa) linhas.push(["Caixa (geral, grupos protegidos)", r.caixa]);
     ks.forEach(function (k) { linhas.push([rot[k] || k, por[k]]); });
     if (linhas.length) {
-      h += '<h3 class="ad-h3">Caixa e escolas elegíveis</h3><div class="ad-tabela"><table class="ad-tab"><caption class="vh">Potencial de valor da Caixa e de cada escola elegível</caption><thead><tr>' +
+      h += '<h3 class="cxa-h3">Caixa e escolas elegíveis</h3><div class="cxa-tabela"><table class="cxa-tab"><caption class="vh">Potencial de valor da Caixa e de cada escola elegível</caption><thead><tr>' +
         '<th scope="col">Grupo</th><th scope="col">Nível</th><th scope="col">Valor atual</th><th scope="col">Próximo passo</th>' +
         '<th scope="col">Dimensões a evoluir</th><th scope="col">Práticas</th>' +
         (numr ? '<th scope="col">Faixa atual</th><th scope="col">Faixa do próximo nível</th>' : "") + "</tr></thead><tbody>" +
@@ -2077,22 +2077,22 @@
     } else h += htmlVazio("Nenhuma escola elegível para a leitura de potencial de valor.");
     var premissas = listaTextos(m.premissas), refs = Array.isArray(m.referencias) ? m.referencias : [];
     if (numr && premissas.length) {
-      h += '<h3 class="ad-h3">Premissas do modelo</h3><ul class="ad-notas">' + premissas.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ul>";
+      h += '<h3 class="cxa-h3">Premissas do modelo</h3><ul class="cxa-notas">' + premissas.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ul>";
     }
     if (numr && refs.length) {
-      h += '<details class="ad-det" id="pn-det-refs"' + (ST.painel.abertos["pn-det-refs"] ? " open" : "") + "><summary>Referências de valor (" + refs.length +
+      h += '<details class="cxa-det" id="pn-det-refs"' + (ST.painel.abertos["pn-det-refs"] ? " open" : "") + "><summary>Referências de valor (" + refs.length +
         "; contexto, não são resultado da Caixa)</summary>" + htmlReferencias(refs, "Referências de valor do modelo de ROI") + "</details>";
     }
-    return h + '<p class="ad-nota">Hipótese de evolução da capacidade de capturar e demonstrar valor: maturidade não é causa matemática de ROI. Não some nem pondere ROI entre escolas.</p></section>';
+    return h + '<p class="cxa-nota">Hipótese de evolução da capacidade de capturar e demonstrar valor: maturidade não é causa matemática de ROI. Não some nem pondere ROI entre escolas.</p></section>';
   }
   function htmlRec(rec, idDet, titulo, aberto) {
-    var h = '<details class="ad-det" id="' + idDet + '"' + (aberto ? " open" : "") + "><summary>" + esc(titulo) +
+    var h = '<details class="cxa-det" id="' + idDet + '"' + (aberto ? " open" : "") + "><summary>" + esc(titulo) +
       (rec ? " · nível " + esc(rec.nivel) + " · média " + esc(fmtMedia(rec.media)) + " · n = " + esc(fmtInt(rec.n)) : " · protegido") + "</summary>";
     if (!rec) return h + htmlVazio("Sem recomendações: grupo abaixo do mínimo de respostas.") + "</details>";
     var pr = rec.prioridades || [];
     if (!pr.length) h += htmlVazio("Nenhuma prioridade calculada.");
     else {
-      h += '<div class="ad-tabela"><table class="ad-tab"><caption class="vh">Prioridades — ' + esc(titulo) + "</caption><thead><tr>" +
+      h += '<div class="cxa-tabela"><table class="cxa-tab"><caption class="vh">Prioridades — ' + esc(titulo) + "</caption><thead><tr>" +
         '<th scope="col">Dimensão</th><th scope="col">Média</th><th scope="col">Nível → alvo</th><th scope="col">Práticas</th>' +
         '<th scope="col">Ação inicial</th><th scope="col">Indicador</th><th scope="col">Horizonte</th></tr></thead><tbody>' +
         pr.map(function (p) {
@@ -2104,21 +2104,21 @@
           return '<tr><th scope="row">' + esc(p.dimensao) + (p.titulo ? " · " + esc(p.titulo) : "") +
             (p.consolidacao ? " " + chip("consolidação", "info") : "") + (p.porQueAgora ? "<small>" + esc(p.porQueAgora) + "</small>" : "") + "</th>" +
             "<td>" + esc(fmtMedia(p.media)) + "</td><td>N" + esc(p.nivelDimensao) + " → N" + esc(p.alvo) + "</td>" +
-            '<td><ul class="ad-praticas">' + (p.praticas || []).map(function (x) {
+            '<td><ul class="cxa-praticas">' + (p.praticas || []).map(function (x) {
               return "<li><b>" + esc(x.id) + "</b> " + esc(x.texto || "") + "</li>";
             }).join("") + "</ul>" +
-            (extras.length ? '<p class="ad-nota" role="note"><b>Atenção:</b> ' + esc(extras.join(" ")) + "</p>" : "") +
+            (extras.length ? '<p class="cxa-nota" role="note"><b>Atenção:</b> ' + esc(extras.join(" ")) + "</p>" : "") +
             "</td><td>" + esc(p.acao || "—") + "</td><td>" + esc(p.indicador || "—") + "</td>" +
             "<td>" + (p.horizonteDias ? esc(p.horizonteDias) + " dias" : "—") + "</td></tr>";
         }).join("") + "</tbody></table></div>";
     }
-    if (rec.salvaguarda) h += '<p class="ad-nota">' + esc(rec.salvaguarda) + "</p>";
+    if (rec.salvaguarda) h += '<p class="cxa-nota">' + esc(rec.salvaguarda) + "</p>";
     return h + "</details>";
   }
   function htmlRecomendacoes(v, rot) {
     var r = v.recomendacoes || {}, por = r.porEscola || {};
-    var h = '<section class="ad-sec" aria-labelledby="pn-h-rec"><h2 id="pn-h-rec">Próximos passos</h2>' +
-      '<p class="ad-nota">Algoritmo determinístico (sem IA): até três dimensões prioritárias abaixo de 3,5, com práticas do nível seguinte. São hipóteses a validar com a escola.</p>' +
+    var h = '<section class="cxa-sec" aria-labelledby="pn-h-rec"><h2 id="pn-h-rec">Próximos passos</h2>' +
+      '<p class="cxa-nota">Algoritmo determinístico (sem IA): até três dimensões prioritárias abaixo de 3,5, com práticas do nível seguinte. São hipóteses a validar com a escola.</p>' +
       htmlRec(r.caixa, "pn-det-rec-caixa", "Caixa (médias gerais protegidas)", ST.painel.abertos["pn-det-rec-caixa"] !== false);
     (v.escolas || []).forEach(function (e) {
       if (e.status !== "elegivel") return;
@@ -2130,27 +2130,27 @@
       // em contexto regulado): só texto vindo da VISAO; sem o campo, nada
       var salva = function (c) { return c && typeof c.salvaguarda === "string" ? c.salvaguarda.trim() : ""; };
       var nSalva = cat.filter(salva).length;
-      h += '<details class="ad-det" id="pn-det-catalogo"' + (ST.painel.abertos["pn-det-catalogo"] ? " open" : "") + "><summary>Catálogo de práticas (" + cat.length +
+      h += '<details class="cxa-det" id="pn-det-catalogo"' + (ST.painel.abertos["pn-det-catalogo"] ? " open" : "") + "><summary>Catálogo de práticas (" + cat.length +
         (nSalva ? " · " + nSalva + " com salvaguarda" : "") + ")</summary>" +
-        '<div class="ad-tabela ad-tabela--alta"><table class="ad-tab"><caption class="vh">Catálogo de práticas</caption><thead><tr><th scope="col">ID</th><th scope="col">Categoria</th>' +
+        '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab"><caption class="vh">Catálogo de práticas</caption><thead><tr><th scope="col">ID</th><th scope="col">Categoria</th>' +
         '<th scope="col">Dimensão</th><th scope="col">Nível-alvo</th><th scope="col">Prática</th></tr></thead><tbody>' +
         cat.map(function (c) {
           var sg = salva(c);
           return '<tr><th scope="row">' + esc(c.id) + "</th><td>" + esc(c.categoria) + "</td><td>" + esc(c.dimensao) + "</td><td>N" + esc(c.nivelAlvo) + "</td><td>" + esc(c.texto) +
-            (sg ? '<p class="ad-salva"><b>Salvaguarda:</b> ' + esc(sg) + "</p>" : "") + "</td></tr>";
+            (sg ? '<p class="cxa-salva"><b>Salvaguarda:</b> ' + esc(sg) + "</p>" : "") + "</td></tr>";
         }).join("") + "</tbody></table></div></details>";
     }
     return h + "</section>";
   }
   function htmlNotas(v) {
     var n = v.notas || {}, vs = v.versoes || {}, bm = vs.benchmarks || {};
-    var h = '<section class="ad-sec" aria-labelledby="pn-h-notas"><h2 id="pn-h-notas">Notas metodológicas e versões</h2>';
+    var h = '<section class="cxa-sec" aria-labelledby="pn-h-notas"><h2 id="pn-h-notas">Notas metodológicas e versões</h2>';
     var met = n.metodologia || [];
-    if (met.length) h += '<ul class="ad-notas">' + met.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>";
-    if (n.interpretacao) h += '<p class="ad-nota">' + esc(n.interpretacao) + "</p>";
+    if (met.length) h += '<ul class="cxa-notas">' + met.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>";
+    if (n.interpretacao) h += '<p class="cxa-nota">' + esc(n.interpretacao) + "</p>";
     var mm = v.modeloMaturidade || {};
-    if (mm.fonte) h += '<p class="ad-meta">Níveis: ' + esc(mm.fonte) + ".</p>";
-    h += '<p class="ad-meta">Questionário <code>' + esc(vs.questionario || "—") + "</code> · pontuação <code>" + esc(vs.pontuacao || "—") +
+    if (mm.fonte) h += '<p class="cxa-meta">Níveis: ' + esc(mm.fonte) + ".</p>";
+    h += '<p class="cxa-meta">Questionário <code>' + esc(vs.questionario || "—") + "</code> · pontuação <code>" + esc(vs.pontuacao || "—") +
       "</code> · práticas <code>" + esc(vs.praticas || "—") + "</code> · recomendação <code>" + esc(vs.recomendacao || "—") +
       "</code> · benchmark BR <code>" + esc(bm.br || "—") + "</code> · EUA <code>" + esc(bm.eua || "—") + "</code> · ROI <code>" + esc(vs.roi || "—") + "</code></p>";
     return h + "</section>";
@@ -2174,10 +2174,10 @@
   RENDER.envios = function (vista, id, g) {
     var adm = eAdmin();
     vista.innerHTML = cabecalho("Envios", "Acompanhamento do e-mail de agradecimento com o certificado. A lista mostra só o mínimo: primeiro nome e e-mail mascarado.") +
-      '<div class="ad-barra" id="ev-barra">' + htmlCarregando("Carregando sessões…") + "</div>" +
-      (adm ? '<section class="ad-sec" aria-labelledby="h-pausa"><h2 id="h-pausa">Pausa geral (todas as sessões)</h2><div id="ev-pausa">' + htmlCarregando() + "</div></section>" : "") +
-      '<section class="ad-sec" aria-labelledby="h-ev-resumo"><h2 id="h-ev-resumo">Resumo por situação</h2><div id="ev-resumo"></div></section>' +
-      '<section class="ad-sec" aria-labelledby="h-ev-lista"><h2 id="h-ev-lista">Envios da sessão</h2><div id="ev-lista"></div></section>' +
+      '<div class="cxa-barra" id="ev-barra">' + htmlCarregando("Carregando sessões…") + "</div>" +
+      (adm ? '<section class="cxa-sec" aria-labelledby="h-pausa"><h2 id="h-pausa">Pausa geral (todas as sessões)</h2><div id="ev-pausa">' + htmlCarregando() + "</div></section>" : "") +
+      '<section class="cxa-sec" aria-labelledby="h-ev-resumo"><h2 id="h-ev-resumo">Resumo por situação</h2><div id="ev-resumo"></div></section>' +
+      '<section class="cxa-sec" aria-labelledby="h-ev-lista"><h2 id="h-ev-lista">Envios da sessão</h2><div id="ev-lista"></div></section>' +
       '<div id="ev-extra"></div>';
     ST.envios.dados = null;
     ST.suporte = { email: "", r: null };
@@ -2194,9 +2194,9 @@
       if (!vivo(g) || !$("ev-pausa")) return;
       var p = !!(cfg && cfg.pausaEnvios);
       $("ev-pausa").innerHTML = (p
-        ? '<p class="ad-alerta ad-alerta--erro"><b>Envios pausados.</b> O worker não pega envios novos; os que já estavam em voo continuam sendo conferidos. Nada se perde.' +
+        ? '<p class="cxa-alerta cxa-alerta--erro"><b>Envios pausados.</b> O worker não pega envios novos; os que já estavam em voo continuam sendo conferidos. Nada se perde.' +
           (cfg.atualizadoEm ? " Desde " + esc(fmtDataHora(cfg.atualizadoEm)) + "." : "") + "</p>" + btn("pausa", "Retomar envios", "pri", { pausar: "0" })
-        : '<p class="ad-alerta ad-alerta--ok">Envios em operação normal.</p>' + btn("pausa", "Pausar todos os envios", "perigo", { pausar: "1" }));
+        : '<p class="cxa-alerta cxa-alerta--ok">Envios em operação normal.</p>' + btn("pausa", "Pausar todos os envios", "perigo", { pausar: "1" }));
     }).catch(function (e) { if (vivo(g) && $("ev-pausa")) $("ev-pausa").innerHTML = htmlErro(e, "recarregar"); });
   }
   ACOES.pausa = function (el) {
@@ -2235,13 +2235,13 @@
     var linhas = ORDEM_ENVIO.concat(Object.keys(c).filter(function (k) { return ORDEM_ENVIO.indexOf(k) < 0; }));
     linhas.forEach(function (k) { total += Number(c[k]) || 0; });
     var decidir = (Number(c.unknown_delivery) || 0) + (Number(c.failed) || 0) + (Number(c.bounced) || 0);
-    var h = (d.pausa && !eAdmin() ? '<p class="ad-alerta ad-alerta--erro"><b>Envios pausados pelo administrador.</b> A fila está guardada e volta a andar quando a pausa for retirada.</p>' : "") +
-      (decidir ? '<p class="ad-alerta ad-alerta--erro">' + decidir + " envio(s) precisam de decisão (falha, devolução ou entrega incerta).</p>" : "") +
-      '<div class="ad-tabela ad-tabela--estreita"><table class="ad-tab ad-tab--num"><caption class="vh">Quantidade de envios por situação</caption><thead><tr><th scope="col">Situação</th><th scope="col">Quantidade</th></tr></thead><tbody>' +
+    var h = (d.pausa && !eAdmin() ? '<p class="cxa-alerta cxa-alerta--erro"><b>Envios pausados pelo administrador.</b> A fila está guardada e volta a andar quando a pausa for retirada.</p>' : "") +
+      (decidir ? '<p class="cxa-alerta cxa-alerta--erro">' + decidir + " envio(s) precisam de decisão (falha, devolução ou entrega incerta).</p>" : "") +
+      '<div class="cxa-tabela cxa-tabela--estreita"><table class="cxa-tab cxa-tab--num"><caption class="vh">Quantidade de envios por situação</caption><thead><tr><th scope="col">Situação</th><th scope="col">Quantidade</th></tr></thead><tbody>' +
       linhas.map(function (k) {
         return '<tr><th scope="row">' + chipEnvio(k) + "</th><td>" + esc(fmtInt(Number(c[k]) || 0)) + "</td></tr>";
-      }).join("") + '<tr class="ad-tr-soma"><th scope="row">Total</th><td>' + esc(fmtInt(total)) + "</td></tr></tbody></table></div>" +
-      '<p class="ad-nota">Com SMTP pela extensão de e-mail, o fim normal é “Aceito pelo provedor”: não há confirmação de entrega na caixa de entrada.' +
+      }).join("") + '<tr class="cxa-tr-soma"><th scope="row">Total</th><td>' + esc(fmtInt(total)) + "</td></tr></tbody></table></div>" +
+      '<p class="cxa-nota">Com SMTP pela extensão de e-mail, o fim normal é “Aceito pelo provedor”: não há confirmação de entrega na caixa de entrada.' +
       (num(d.total) > d.itens.length ? " A lista abaixo mostra os " + d.itens.length + " mais recentes de " + esc(fmtInt(d.total)) + "." : "") + "</p>";
     $("ev-resumo").innerHTML = h;
     desenharListaEnvios();
@@ -2251,18 +2251,18 @@
     var f = ST.envios.filtro;
     var presentes = ORDEM_ENVIO.filter(function (k) { return d.itens.some(function (i) { return i.status === k; }); });
     var l = d.itens.filter(function (i) { return !f || i.status === f; });
-    var h = '<div class="ad-barra">' + campo({ id: "ev-filtro", rotulo: "Situação", tipo: "select", muda: "filtroEnvios", valor: f,
+    var h = '<div class="cxa-barra">' + campo({ id: "ev-filtro", rotulo: "Situação", tipo: "select", muda: "filtroEnvios", valor: f,
       opcoes: [["", "Todas (" + d.itens.length + ")"]].concat(presentes.map(function (k) { return [k, (STATUS_ENVIO[k] || [k])[0]]; })) }) + "</div>";
     if (!d.itens.length) { $("ev-lista").innerHTML = htmlVazio("Nenhum envio nesta sessão ainda."); return; }
     if (!l.length) { $("ev-lista").innerHTML = h + htmlVazio("Nenhum envio nesta situação."); return; }
-    h += '<div class="ad-tabela ad-tabela--alta"><table class="ad-tab"><caption class="vh">Envios da sessão (dados mínimos)</caption><thead><tr>' +
+    h += '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab"><caption class="vh">Envios da sessão (dados mínimos)</caption><thead><tr>' +
       '<th scope="col">Código</th><th scope="col">Situação</th><th scope="col">Tentativa</th><th scope="col">Vence/venceu em</th>' +
       '<th scope="col">Primeiro nome</th><th scope="col">E-mail</th><th scope="col"><span class="vh">Ações</span></th></tr></thead><tbody>';
     l.forEach(function (i) {
       var eid = i.id || i.submissaoId || "";
       h += '<tr><td><code>' + esc(i.codigo || "—") + "</code></td><td>" + chipEnvio(i.status) + (i.reenvioManual ? " " + chip("reenvio manual", "info") : "") + "</td>" +
         "<td>" + esc(fmtInt(i.tentativa)) + "</td><td>" + esc(fmtDataHora(i.venceEm)) + "</td>" +
-        "<td>" + esc(i.primeiroNome || "—") + "</td><td>" + esc(i.emailMascarado || "—") + '</td><td class="ad-atalhos">' +
+        "<td>" + esc(i.primeiroNome || "—") + "</td><td>" + esc(i.emailMascarado || "—") + '</td><td class="cxa-atalhos">' +
         (CANCELAVEIS.indexOf(i.status) >= 0 ? btn("cancelarEnvio", "Cancelar", "perigo", { id: eid, codigo: i.codigo || "" }) : "") +
         (REENVIAVEIS.indexOf(i.status) >= 0 ? btn("reenviar", "Reenviar", "sec", { id: eid, status: i.status, codigo: i.codigo || "" }) : "") +
         "</td></tr>";
@@ -2324,13 +2324,13 @@
   /* --- envio de teste --- */
   function secaoEnvioTeste(s) {
     var cert = s.certificado || {};
-    return '<section class="ad-sec" aria-labelledby="h-ev-teste"><h2 id="h-ev-teste">Envio de teste do certificado</h2>' +
-      '<p class="ad-nota">Gera o PDF com o título e a data desta sessão e envia agora para o endereço informado. É requisito do checklist de abertura. Último teste: <b>' +
+    return '<section class="cxa-sec" aria-labelledby="h-ev-teste"><h2 id="h-ev-teste">Envio de teste do certificado</h2>' +
+      '<p class="cxa-nota">Gera o PDF com o título e a data desta sessão e envia agora para o endereço informado. É requisito do checklist de abertura. Último teste: <b>' +
       esc(cert.testeEnviadoEm ? fmtDataHora(cert.testeEnviadoEm) : "nenhum registrado na lista") + "</b>.</p>" +
-      '<form class="ad-form" data-form="envioTeste" onsubmit="return false" novalidate><div class="ad-grade">' +
+      '<form class="cxa-form" data-form="envioTeste" onsubmit="return false" novalidate><div class="cxa-grade">' +
         campo({ id: "et-nome", rotulo: "Nome no certificado", obrig: true, max: 150 }) +
         campo({ id: "et-email", rotulo: "E-mail de destino", tipo: "email", obrig: true, max: 254, modo: "email" }) +
-      '</div><div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">Enviar teste</button></div></form>' +
+      '</div><div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Enviar teste</button></div></form>' +
       '<div id="et-res"></div></section>';
   }
   FORMS.envioTeste = function (form) {
@@ -2348,7 +2348,7 @@
       if (!x) return;
       var mid = x.resposta && (x.resposta.mailDocId || x.resposta.id) || "";
       var kb = x.resposta && x.resposta.tamanhoKb;
-      $("et-res").innerHTML = '<div class="ad-alerta ad-alerta--ok"><p>Teste gravado na fila de e-mail' + (mid ? ' (documento <code>' + esc(mid) + "</code>)" : "") +
+      $("et-res").innerHTML = '<div class="cxa-alerta cxa-alerta--ok"><p>Teste gravado na fila de e-mail' + (mid ? ' (documento <code>' + esc(mid) + "</code>)" : "") +
         (kb != null ? ", PDF de " + esc(fmtInt(kb)) + " KB" : "") + ". O checklist da sessão já considera o teste feito.</p>" +
         (mid ? btn("statusMail", "Conferir status de entrega", "sec", { id: mid }) + '<div id="et-status" aria-live="polite"></div>' : "") + "</div>";
       anunciar("E-mail de teste enviado para a fila.");
@@ -2366,7 +2366,7 @@
            PROCESSING: "Sendo processado pela extensão.", RETRY: "A extensão vai tentar de novo." }[st] ||
          "Ainda não processado pela extensão de e-mail.");
       var erroTxt = d.erro || d.error, tent = d.tentativas != null ? d.tentativas : d.attempts;
-      $("et-status").innerHTML = '<p class="ad-nota">' + esc(txt) + (erroTxt ? " Detalhe: " + esc(erroTxt) : "") +
+      $("et-status").innerHTML = '<p class="cxa-nota">' + esc(txt) + (erroTxt ? " Detalhe: " + esc(erroTxt) : "") +
         (tent ? " Tentativas: " + esc(tent) + "." : "") + (d.fim ? " Concluído às " + esc(fmtHora(d.fim)) + "." : "") +
         ' <span class="vh">Conferido às ' + esc(fmtHora(new Date())) + "</span></p>";
     }).catch(function (e) { ocupado(el, false); $("et-status").innerHTML = htmlErro(e); });
@@ -2374,11 +2374,11 @@
 
   /* --- suporte ao titular --- */
   function secaoSuporte() {
-    return '<section class="ad-sec" aria-labelledby="h-sup"><h2 id="h-sup">Suporte ao titular</h2>' +
-      '<p class="ad-nota">Busca pelo e-mail exato, nesta sessão, para atender um pedido. Mostra só o mínimo; respostas nunca aparecem.</p>' +
-      '<form class="ad-form ad-linha-form" data-form="suporteBuscar" onsubmit="return false" novalidate>' +
+    return '<section class="cxa-sec" aria-labelledby="h-sup"><h2 id="h-sup">Suporte ao titular</h2>' +
+      '<p class="cxa-nota">Busca pelo e-mail exato, nesta sessão, para atender um pedido. Mostra só o mínimo; respostas nunca aparecem.</p>' +
+      '<form class="cxa-form cxa-linha-form" data-form="suporteBuscar" onsubmit="return false" novalidate>' +
         campo({ id: "sp-email", rotulo: "E-mail do titular", tipo: "email", max: 254, modo: "email" }) +
-        '<button type="submit" class="ad-bt ad-bt--pri">Buscar</button>' + btn("limparSuporte", "Limpar") +
+        '<button type="submit" class="cxa-bt cxa-bt--pri">Buscar</button>' + btn("limparSuporte", "Limpar") +
       '</form><div id="sp-res" aria-live="polite"></div></section>';
   }
   ACOES.limparSuporte = function () { ST.suporte = { email: "", r: null }; if ($("sp-email")) $("sp-email").value = ""; if ($("sp-res")) $("sp-res").innerHTML = ""; };
@@ -2403,12 +2403,12 @@
     if (!x.encontrado) { $("sp-res").innerHTML = htmlVazio("Nenhum registro com esse e-mail nesta sessão."); return; }
     var sub = x.submissao || null, env = x.envio || null;
     var eid = (env && (env.id || env.envioId)) || (sub && sub.id) || "";
-    var h = '<div class="ad-cartao"><dl class="ad-kv">' +
+    var h = '<div class="cxa-cartao"><dl class="cxa-kv">' +
       "<dt>Nome</dt><dd>" + esc(x.nomeMascarado || "—") + "</dd>" +
       "<dt>Submissão</dt><dd>" + (sub ? "<code>" + esc(sub.id) + "</code> · enviada em " + esc(fmtDataHora(sub.enviadoEm)) + " · " +
         (sub.valida === false ? chip("invalidada", "erro") : chip("válida", "ok")) : "nenhuma (só cadastro)") + "</dd>" +
       "<dt>Envio do certificado</dt><dd>" + (env ? chipEnvio(env.status) : "sem envio") + "</dd></dl>" +
-      '<div class="ad-barra">' + btn("corrigirContato", "Corrigir nome ou e-mail");
+      '<div class="cxa-barra">' + btn("corrigirContato", "Corrigir nome ou e-mail");
     if (env && CANCELAVEIS.indexOf(env.status) >= 0) h += btn("cancelarEnvio", "Cancelar envio", "perigo", { id: eid });
     if (env && REENVIAVEIS.indexOf(env.status) >= 0) h += btn("reenviar", "Reenviar", "sec", { id: eid, status: env.status });
     if (adm && sub && sub.valida !== false) h += btn("invalidar", "Invalidar submissão", "perigo", { id: sub.id });
@@ -2465,7 +2465,7 @@
       if (x.resposta && x.resposta.encontrado === false) { anunciar("Titular não encontrado nesta sessão: nada foi excluído.", "erro"); return; }
       ST.suporte = { email: "", r: null };
       if ($("sp-email")) $("sp-email").value = "";
-      $("sp-res").innerHTML = '<p class="ad-alerta ad-alerta--ok">Dados do titular excluídos' +
+      $("sp-res").innerHTML = '<p class="cxa-alerta cxa-alerta--ok">Dados do titular excluídos' +
         (x.resposta && x.resposta.respostasExcluidas ? ", inclusive a resposta" : "; a resposta segue anônima nos agregados") + ".</p>";
       anunciar("Dados do titular excluídos.");
       var rr = lerRota(); if (rr.id) carregarEnvios(ST.geracao, rr.id);
@@ -2477,16 +2477,16 @@
      --------------------------------------------------------------------- */
   RENDER.escolas = function (vista, id, g) {
     vista.innerHTML = cabecalho("Escolas", "Catálogo de escolas temáticas. O ID nunca muda; corrigir o nome oficial exige motivo e fica no histórico. Escola com respostas não é removida: desative.") +
-      '<div class="ad-barra">' + btn("novaEscola", "Nova escola", "pri") + btn("recarregar", "Atualizar") + "</div>" +
+      '<div class="cxa-barra">' + btn("novaEscola", "Nova escola", "pri") + btn("recarregar", "Atualizar") + "</div>" +
       '<div id="es-form"></div><div id="es-lista">' + htmlCarregando("Carregando escolas…") + "</div>" +
-      '<section class="ad-sec" aria-labelledby="h-imp"><h2 id="h-imp">Importar CSV</h2>' +
-        '<p class="ad-nota">Uma escola por linha, separador “;” ou “,”. Primeira coluna: nome oficial (linha de cabeçalho opcional). A prévia separa novas, duplicadas (comparação sem acento e sem maiúsculas) e inválidas antes de gravar.</p>' +
-        '<form class="ad-form" data-form="importarPrevia" onsubmit="return false" novalidate><div class="ad-grade">' +
-          '<div class="ad-campo"><label for="es-arquivo">Arquivo CSV</label><input type="file" id="es-arquivo" accept=".csv,.txt,text/csv,text/plain" data-muda="arquivoCsv"></div>' +
+      '<section class="cxa-sec" aria-labelledby="h-imp"><h2 id="h-imp">Importar CSV</h2>' +
+        '<p class="cxa-nota">Uma escola por linha, separador “;” ou “,”. Primeira coluna: nome oficial (linha de cabeçalho opcional). A prévia separa novas, duplicadas (comparação sem acento e sem maiúsculas) e inválidas antes de gravar.</p>' +
+        '<form class="cxa-form" data-form="importarPrevia" onsubmit="return false" novalidate><div class="cxa-grade">' +
+          '<div class="cxa-campo"><label for="es-arquivo">Arquivo CSV</label><input type="file" id="es-arquivo" accept=".csv,.txt,text/csv,text/plain" data-muda="arquivoCsv"></div>' +
           campo({ id: "es-csv", rotulo: "Ou cole o conteúdo", tipo: "textarea", linhas: 6, largo: true }) +
           campo({ id: "es-ficticia", rotulo: "Importar como escolas fictícias (só para demonstração)", tipo: "checkbox",
                   ajuda: "Fictícias não podem entrar em sessão real: o checklist barra a abertura." }) +
-        '</div><div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">Pré-visualizar</button></div></form>' +
+        '</div><div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Pré-visualizar</button></div></form>' +
         '<div id="es-previa"></div></section>';
     ST.escolaEditando = null;
     carregarEscolas(g);
@@ -2503,7 +2503,7 @@
   function desenharEscolas() {
     var l = ST.escolasLista;
     if (!l.length) { $("es-lista").innerHTML = htmlVazio("Nenhuma escola cadastrada. Crie uma, importe um CSV ou prepare as escolas de teste na aba Sessões."); return; }
-    var h = '<div class="ad-tabela ad-tabela--alta"><table class="ad-tab"><caption class="vh">Escolas cadastradas</caption><thead><tr>' +
+    var h = '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab"><caption class="vh">Escolas cadastradas</caption><thead><tr>' +
       '<th scope="col">Ordem</th><th scope="col">Nome oficial</th><th scope="col">ID</th><th scope="col">Situação</th>' +
       '<th scope="col">Aliases</th><th scope="col">Correções de nome</th><th scope="col"><span class="vh">Ações</span></th></tr></thead><tbody>';
     l.forEach(function (e) {
@@ -2512,7 +2512,7 @@
         (e.ficticia ? " " + chip("fictícia", "aviso") : "") + "</th><td><code>" + esc(e.id) + "</code></td>" +
         "<td>" + (e.ativo === false ? chip("Inativa", "apagado") : chip("Ativa", "ok")) + "</td>" +
         "<td>" + esc((e.aliases || []).join(", ") || "—") + "</td><td>" +
-        (hist.length ? '<details class="ad-det ad-det--min"><summary>' + hist.length + "</summary><ul class=\"ad-hist\">" + hist.map(function (x) {
+        (hist.length ? '<details class="cxa-det cxa-det--min"><summary>' + hist.length + "</summary><ul class=\"cxa-hist\">" + hist.map(function (x) {
           return "<li>" + esc(fmtDataHora(x.em)) + ": “" + esc(x.de) + "” → “" + esc(x.para) + "”" + (x.motivo ? " — " + esc(x.motivo) : "") + "</li>";
         }).join("") + "</ul></details>" : "—") + "</td>" +
         "<td>" + btn("editarEscola", "Editar", "sec", { id: e.id }) + "</td></tr>";
@@ -2523,16 +2523,16 @@
     var nova = !e;
     e = e || { nome: "", aliases: [], ordem: (ST.escolasLista.length + 1), ativo: true };
     ST.escolaEditando = nova ? null : e;
-    $("es-form").innerHTML = '<form class="ad-form ad-cartao" data-form="escola" onsubmit="return false" novalidate aria-labelledby="h-es-form">' +
-      '<h2 id="h-es-form" class="ad-h3">' + (nova ? "Nova escola" : "Editar escola <code>" + esc(e.id) + "</code>") + "</h2><div class=\"ad-grade\">" +
+    $("es-form").innerHTML = '<form class="cxa-form cxa-cartao" data-form="escola" onsubmit="return false" novalidate aria-labelledby="h-es-form">' +
+      '<h2 id="h-es-form" class="cxa-h3">' + (nova ? "Nova escola" : "Editar escola <code>" + esc(e.id) + "</code>") + "</h2><div class=\"cxa-grade\">" +
       campo({ id: "es-nome", rotulo: "Nome oficial", obrig: true, valor: e.nome, max: 150, largo: true }) +
       campo({ id: "es-aliases", rotulo: "Aliases internos (separados por vírgula)", valor: (e.aliases || []).join(", "), max: 400 }) +
       campo({ id: "es-ordem", rotulo: "Ordem", tipo: "number", min: 0, passo: 1, valor: e.ordem }) +
       campo({ id: "es-ativo", rotulo: "Ativa (aparece para novas sessões)", tipo: "checkbox", valor: e.ativo !== false }) +
       (nova ? "" : campo({ id: "es-motivo", rotulo: "Motivo da correção (obrigatório se o nome mudar)", tipo: "textarea", max: 400, largo: true })) +
-      '</div><div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">' + (nova ? "Criar escola" : "Salvar") + "</button>" +
+      '</div><div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">' + (nova ? "Criar escola" : "Salvar") + "</button>" +
       btn("fecharEscola", "Cancelar") + (nova ? "" : btn("removerEscola", "Remover do catálogo", "perigo", { id: e.id })) + "</div>" +
-      (nova ? "" : '<p class="ad-nota">Remover só funciona para escola que nenhuma sessão usa. Com sessão ou respostas, desmarque “Ativa”.</p>') + "</form>";
+      (nova ? "" : '<p class="cxa-nota">Remover só funciona para escola que nenhuma sessão usa. Com sessão ou respostas, desmarque “Ativa”.</p>') + "</form>";
     $("es-nome").focus();
   }
   ACOES.novaEscola = function () { formEscola(null); };
@@ -2598,7 +2598,7 @@
   };
   function itensPrevia(l, titulo, tipo) {
     if (!l.length) return "";
-    return '<h3 class="ad-h3">' + esc(titulo) + " (" + l.length + ")</h3><ul class=\"ad-previa ad-previa--" + tipo + '">' + l.map(function (x) {
+    return '<h3 class="cxa-h3">' + esc(titulo) + " (" + l.length + ")</h3><ul class=\"cxa-previa cxa-previa--" + tipo + '">' + l.map(function (x) {
       if (x == null || typeof x !== "object") return "<li>" + esc(x) + "</li>";
       var t = x.nome || x.rotulo || x.conteudo || x.texto || "";
       var extra = [x.linha != null ? "linha " + x.linha : "", x.existente ? "já existe como “" + (x.existente.nome || x.existente) + "”" : "",
@@ -2617,10 +2617,10 @@
       ocupado(bt, false);
       var novas = lista(r && r.novas, []), dup = lista(r && r.duplicadas, []), inv = lista(r && r.invalidas, []);
       ST.importCsv = csv;
-      $("es-previa").innerHTML = '<div class="ad-cartao">' +
-        (novas.length ? "" : '<p class="ad-alerta ad-alerta--aviso">Nada novo para importar.</p>') +
+      $("es-previa").innerHTML = '<div class="cxa-cartao">' +
+        (novas.length ? "" : '<p class="cxa-alerta cxa-alerta--aviso">Nada novo para importar.</p>') +
         itensPrevia(novas, "Novas", "nova") + itensPrevia(dup, "Duplicadas (ignoradas)", "dup") + itensPrevia(inv, "Inválidas (ignoradas)", "inv") +
-        (novas.length ? '<div class="ad-acoes-form">' + btn("importarConfirmar", "Importar " + novas.length + " escola(s) nova(s)", "pri", { n: novas.length }) +
+        (novas.length ? '<div class="cxa-acoes-form">' + btn("importarConfirmar", "Importar " + novas.length + " escola(s) nova(s)", "pri", { n: novas.length }) +
           btn("descartarPrevia", "Descartar") + "</div>" : "") + "</div>";
     }).catch(function (e) { ocupado(bt, false); erroNoForm(form, textoErro(e)); });
   };
@@ -2649,13 +2649,13 @@
   var NOTA_MODELO = "Benchmarks levantados com a nomenclatura anterior do modelo (2025). Não há equivalência estatística comprovada entre os modelos; a comparação por nível é contextual.";
   RENDER.referencias = function (vista, id, g) {
     vista.innerHTML = cabecalho("Referências", "Benchmarks e modelos de ROI são versionados: nada é editado, cada mudança vira uma versão nova. A sessão congela as versões escolhidas ao abrir.") +
-      '<div class="ad-barra">' + btn("sementes", "Preparar referências e escolas de teste") + btn("recarregar", "Atualizar") + '</div><div id="sementes-res"></div>' +
-      '<section class="ad-sec" aria-labelledby="h-bm"><h2 id="h-bm">Benchmarks</h2><div id="rf-bm">' + htmlCarregando("Carregando benchmarks…") + "</div>" +
-        '<details class="ad-det" id="rf-det-bm"><summary>Nova versão de benchmark</summary>' + formBenchmark() + "</details></section>" +
-      '<section class="ad-sec" aria-labelledby="h-roi"><h2 id="h-roi">Modelos de ROI</h2>' +
-        '<p class="ad-nota">Por padrão o potencial é só qualitativo. Números só aparecem no painel e no telão com um modelo publicado que tenha unidade e valores nos quatro níveis. Só um modelo fica publicado por vez. As faixas são referência do nível, não ROI obtido pela Caixa.</p>' +
+      '<div class="cxa-barra">' + btn("sementes", "Preparar referências e escolas de teste") + btn("recarregar", "Atualizar") + '</div><div id="sementes-res"></div>' +
+      '<section class="cxa-sec" aria-labelledby="h-bm"><h2 id="h-bm">Benchmarks</h2><div id="rf-bm">' + htmlCarregando("Carregando benchmarks…") + "</div>" +
+        '<details class="cxa-det" id="rf-det-bm"><summary>Nova versão de benchmark</summary>' + formBenchmark() + "</details></section>" +
+      '<section class="cxa-sec" aria-labelledby="h-roi"><h2 id="h-roi">Modelos de ROI</h2>' +
+        '<p class="cxa-nota">Por padrão o potencial é só qualitativo. Números só aparecem no painel e no telão com um modelo publicado que tenha unidade e valores nos quatro níveis. Só um modelo fica publicado por vez. As faixas são referência do nível, não ROI obtido pela Caixa.</p>' +
         '<div id="rf-roi">' + htmlCarregando("Carregando modelos…") + "</div>" +
-        '<details class="ad-det" id="rf-det-roi"><summary>Nova versão de modelo de ROI</summary>' + formRoi() + "</details></section>";
+        '<details class="cxa-det" id="rf-det-roi"><summary>Nova versão de modelo de ROI</summary>' + formRoi() + "</details></section>";
     carregarReferencias(g);
   };
   function carregarReferencias(g) {
@@ -2678,8 +2678,8 @@
     if (!l.length) { $("rf-bm").innerHTML = htmlVazio("Nenhum benchmark cadastrado. Use “Preparar referências e escolas de teste”."); return; }
     // Documento sem modeloOrigem é anterior ao campo, logo do modelo antigo.
     var anterior = l.some(function (b) { return !b.modeloOrigem || /anterior/i.test(b.modeloOrigem); });
-    $("rf-bm").innerHTML = (anterior ? '<p class="ad-alerta ad-alerta--aviso">' + esc(ST.notaModelo || NOTA_MODELO) + "</p>" : "") +
-      '<div class="ad-tabela"><table class="ad-tab ad-tab--num"><caption class="vh">Versões de benchmark</caption><thead><tr>' +
+    $("rf-bm").innerHTML = (anterior ? '<p class="cxa-alerta cxa-alerta--aviso">' + esc(ST.notaModelo || NOTA_MODELO) + "</p>" : "") +
+      '<div class="cxa-tabela"><table class="cxa-tab cxa-tab--num"><caption class="vh">Versões de benchmark</caption><thead><tr>' +
       '<th scope="col">Grupo</th><th scope="col">Versão</th><th scope="col">Rótulo</th><th scope="col">Modelo de origem</th><th scope="col">N1</th><th scope="col">N2</th><th scope="col">N3</th><th scope="col">N4</th>' +
       '<th scope="col">Verificação</th><th scope="col">Publicação</th><th scope="col">Origem · universo · ano</th><th scope="col">Nota</th></tr></thead><tbody>' +
       l.map(function (b) {
@@ -2694,7 +2694,7 @@
       }).join("") + "</tbody></table></div>";
   }
   function formBenchmark() {
-    return '<form class="ad-form" data-form="benchmark" onsubmit="return false" novalidate><div class="ad-grade">' +
+    return '<form class="cxa-form" data-form="benchmark" onsubmit="return false" novalidate><div class="cxa-grade">' +
       campo({ id: "bm-grupo", rotulo: "Grupo", tipo: "select", opcoes: [["br", "Brasil"], ["eua", "EUA"]], valor: "br" }) +
       campo({ id: "bm-rotulo", rotulo: "Rótulo exibido", obrig: true, max: 120, largo: true }) +
       campo({ id: "bm-modelo", rotulo: "Modelo de origem (opcional)", max: 150, largo: true,
@@ -2702,14 +2702,14 @@
       [1, 2, 3, 4].map(function (n) {
         return campo({ id: "bm-n" + n, rotulo: "Nível " + n + " (%)", tipo: "number", min: 0, maxv: 100, passo: "any", obrig: true, entrada: "somaBench", modo: "decimal" });
       }).join("") +
-      '<p class="ad-nota ad-campo--largo" id="bm-soma" aria-live="polite">Soma: —</p>' +
+      '<p class="cxa-nota cxa-campo--largo" id="bm-soma" aria-live="polite">Soma: —</p>' +
       campo({ id: "bm-origem", rotulo: "Origem", max: 300, largo: true }) +
       campo({ id: "bm-universo", rotulo: "Universo", max: 200 }) +
       campo({ id: "bm-ano", rotulo: "Ano (se conhecido)", tipo: "number", min: 1990, maxv: 2100, passo: 1 }) +
       campo({ id: "bm-verif", rotulo: "Verificação", tipo: "select", opcoes: [["nao_verificado", "Não verificado"], ["verificado", "Verificado"]], valor: "nao_verificado" }) +
       campo({ id: "bm-pub", rotulo: "Publicação", tipo: "select", opcoes: [["rascunho", "Rascunho"], ["publicado", "Publicado"]], valor: "rascunho" }) +
       campo({ id: "bm-nota", rotulo: "Nota metodológica", tipo: "textarea", max: 600, largo: true }) +
-      '</div><div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">Criar versão</button></div></form>';
+      '</div><div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Criar versão</button></div></form>';
   }
   function somaBench() {
     var s = 0, ok = true;
@@ -2792,7 +2792,7 @@
     return !!x && x === y;
   }
   function htmlReferencias(refs, legenda) {
-    return '<div class="ad-tabela"><table class="ad-tab"><caption class="vh">' + esc(legenda) + "</caption><thead><tr>" +
+    return '<div class="cxa-tabela"><table class="cxa-tab"><caption class="vh">' + esc(legenda) + "</caption><thead><tr>" +
       '<th scope="col">Programa</th><th scope="col">Contexto</th><th scope="col">Retorno por R$ 1</th><th scope="col">Fonte</th></tr></thead><tbody>' +
       refs.map(function (r) {
         r = r || {};
@@ -2810,9 +2810,9 @@
     if (!l.length) { $("rf-roi").innerHTML = htmlVazio("Nenhum modelo de ROI cadastrado. Use “Preparar referências e escolas de teste”."); return; }
     var pub = l.filter(function (m) { return m.status === "publicado"; });
     var h = pub.length
-      ? '<p class="ad-alerta ad-alerta--ok">Publicado agora: <b>' + esc(rotuloRoi(pub[0])) + "</b>." +
+      ? '<p class="cxa-alerta cxa-alerta--ok">Publicado agora: <b>' + esc(rotuloRoi(pub[0])) + "</b>." +
         (pub.length > 1 ? " Atenção: " + pub.length + " modelos aparecem como publicados; o painel usa o de versão mais alta." : "") + "</p>"
-      : '<p class="ad-alerta ad-alerta--aviso">Nenhum modelo publicado: o painel e o telão mostram só o potencial qualitativo.</p>';
+      : '<p class="cxa-alerta cxa-alerta--aviso">Nenhum modelo publicado: o painel e o telão mostram só o potencial qualitativo.</p>';
     $("rf-roi").innerHTML = h + l.map(function (m) { return htmlModeloRoi(m, l.length <= 3); }).join("");
   }
   function htmlModeloRoi(m, aberto) {
@@ -2840,15 +2840,15 @@
     }
     kv += "<dt>Criado</dt><dd>" + esc(fmtDataHora(m.criadoEm)) + (m.criadoPor ? " · por " + esc(quemFez(m.criadoPor)) : "") + "</dd>";
 
-    var h = '<details class="ad-det" id="' + did + '"' + (aberto ? " open" : "") + "><summary>" + esc(m.rotulo || m.id) +
+    var h = '<details class="cxa-det" id="' + did + '"' + (aberto ? " open" : "") + "><summary>" + esc(m.rotulo || m.id) +
       " <small>v" + esc(m.versao != null ? m.versao : "?") + "</small> " + chip(s[0], s[1]) + "</summary>" +
-      '<p class="ad-meta"><code>' + esc(m.id) + "</code></p>" +
-      '<dl class="ad-kv">' + kv + "</dl>";
+      '<p class="cxa-meta"><code>' + esc(m.id) + "</code></p>" +
+      '<dl class="cxa-kv">' + kv + "</dl>";
     if (!completo) {
-      h += '<p class="ad-nota">Sem faixas numéricas nos quatro níveis: ' +
+      h += '<p class="cxa-nota">Sem faixas numéricas nos quatro níveis: ' +
         (pub ? "mesmo publicado, " : "se publicado, ") + "o painel e o telão mostram só o potencial qualitativo.</p>";
     }
-    h += '<div class="ad-tabela"><table class="ad-tab ad-tab--num"><caption class="vh">Faixas por nível do modelo ' + esc(m.rotulo || m.id) + "</caption><thead><tr>" +
+    h += '<div class="cxa-tabela"><table class="cxa-tab cxa-tab--num"><caption class="vh">Faixas por nível do modelo ' + esc(m.rotulo || m.id) + "</caption><thead><tr>" +
       '<th scope="col">Nível</th><th scope="col">Faixa de referência</th><th scope="col">ROI %</th>' +
       '<th scope="col">Nível na calculadora</th><th scope="col">Período</th><th scope="col">Premissas do nível</th></tr></thead><tbody>' +
       [1, 2, 3, 4].map(function (k) {
@@ -2859,16 +2859,16 @@
           "<td>" + esc(n.periodo || "—") + "</td><td>" + esc(pre) + "</td></tr>";
       }).join("") + "</tbody></table></div>";
     if (premissas.length) {
-      h += '<h3 class="ad-h3">Premissas do modelo</h3><ul class="ad-notas">' +
+      h += '<h3 class="cxa-h3">Premissas do modelo</h3><ul class="cxa-notas">' +
         premissas.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ul>";
     }
     if (refs.length) {
-      h += '<h3 class="ad-h3">Referências de valor (contexto; não são resultado da Caixa)</h3>' +
+      h += '<h3 class="cxa-h3">Referências de valor (contexto; não são resultado da Caixa)</h3>' +
         htmlReferencias(refs, "Referências de valor do modelo " + (m.rotulo || m.id));
     }
     var opcoes = (pub ? [["validado", "Validado (despublica)"], ["rascunho", "Rascunho (despublica)"]]
                       : [["validado", "Validado"], ["rascunho", "Rascunho"]]).filter(function (o) { return o[0] !== m.status; });
-    h += '<div class="ad-linha-form ad-roi-acoes">' +
+    h += '<div class="cxa-linha-form cxa-roi-acoes">' +
       (pub ? "" : btn("roiPublicar", "Publicar", "pri", { id: m.id })) +
       campo({ id: did + "-st", rotulo: "Mudar status para", tipo: "select", valor: opcoes[0][0], opcoes: opcoes }) +
       btn("roiStatus", "Alterar status", "sec", { id: m.id, sel: did + "-st", atual: m.status || "" }) + "</div>";
@@ -2923,13 +2923,13 @@
     }).then(function (r) { if (r) { anunciar(despublica ? "Modelo despublicado." : "Status do modelo alterado."); carregarReferencias(ST.geracao); } });
   };
   function formRoi() {
-    var h = '<form class="ad-form" data-form="roi" onsubmit="return false" novalidate><div class="ad-grade">' +
+    var h = '<form class="cxa-form" data-form="roi" onsubmit="return false" novalidate><div class="cxa-grade">' +
       campo({ id: "ro-rotulo", rotulo: "Rótulo", obrig: true, max: 120 }) +
       campo({ id: "ro-fonte", rotulo: "Fonte", obrig: true, max: 300, largo: true }) +
       campo({ id: "ro-resp", rotulo: "Responsável", max: 120 }) + "</div>" +
-      '<p class="ad-nota">Deixe os números vazios enquanto não houver metodologia validada: vazio é “sem estimativa”, nunca zero.</p>';
+      '<p class="cxa-nota">Deixe os números vazios enquanto não houver metodologia validada: vazio é “sem estimativa”, nunca zero.</p>';
     for (var n = 1; n <= 4; n++) {
-      h += '<fieldset class="ad-fs"><legend>Nível ' + n + '</legend><div class="ad-grade">' +
+      h += '<fieldset class="cxa-fs"><legend>Nível ' + n + '</legend><div class="cxa-grade">' +
         campo({ id: "ro-" + n + "-rot", rotulo: "Rótulo na calculadora", max: 120 }) +
         campo({ id: "ro-" + n + "-un", rotulo: "Unidade", tipo: "select", valor: "", opcoes: [["", "—"], ["%", "%"], ["multiplo", "múltiplo"], ["faixa", "faixa"], ["categoria", "categoria"]] }) +
         campo({ id: "ro-" + n + "-min", rotulo: "Mínimo", tipo: "number", passo: "any", modo: "decimal" }) +
@@ -2939,7 +2939,7 @@
         campo({ id: "ro-" + n + "-pre", rotulo: "Premissas", tipo: "textarea", max: 600, largo: true }) +
         "</div></fieldset>";
     }
-    return h + '<div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">Criar versão em rascunho</button></div></form>';
+    return h + '<div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Criar versão em rascunho</button></div></form>';
   }
   FORMS.roi = function (form) {
     if (!valor("ro-rotulo")) return erroNoForm(form, "Informe o rótulo."), $("ro-rotulo").focus();
@@ -2973,9 +2973,9 @@
      --------------------------------------------------------------------- */
   RENDER.equipe = function (vista, id, g) {
     vista.innerHTML = cabecalho("Equipe", "Acesso por UID do Firebase Auth. A pessoa entra uma vez nesta página, vê o próprio UID e o envia para você.") +
-      '<div class="ad-grade ad-grade--2">' + campoCopiar("eq-meu-uid", "Seu UID", (ST.eu && ST.eu.uid) || (ST.usuario && ST.usuario.uid) || "") + "</div>" +
-      '<section class="ad-sec" aria-labelledby="h-eq"><h2 id="h-eq">Papéis</h2><div id="eq-lista">' + htmlCarregando("Carregando papéis…") + "</div></section>" +
-      '<section class="ad-sec" aria-labelledby="h-eq-form"><h2 id="h-eq-form">Conceder ou alterar acesso</h2><div id="eq-form">' + htmlCarregando() + "</div></section>";
+      '<div class="cxa-grade cxa-grade--2">' + campoCopiar("eq-meu-uid", "Seu UID", (ST.eu && ST.eu.uid) || (ST.usuario && ST.usuario.uid) || "") + "</div>" +
+      '<section class="cxa-sec" aria-labelledby="h-eq"><h2 id="h-eq">Papéis</h2><div id="eq-lista">' + htmlCarregando("Carregando papéis…") + "</div></section>" +
+      '<section class="cxa-sec" aria-labelledby="h-eq-form"><h2 id="h-eq-form">Conceder ou alterar acesso</h2><div id="eq-form">' + htmlCarregando() + "</div></section>";
     Promise.all([admin("papeis.listar", {}), carregarSessoes(true).catch(function () { return []; })]).then(function (rs) {
       if (!vivo(g)) return;
       var r = rs[0];
@@ -2992,7 +2992,7 @@
   function desenharPapeis() {
     var l = ST.papeis || [], h = "";
     if (!l.length) { $("eq-lista").innerHTML = htmlVazio("Nenhum papel concedido ainda."); return; }
-    h += '<div class="ad-tabela"><table class="ad-tab"><caption class="vh">Papéis concedidos</caption><thead><tr><th scope="col">Rótulo</th><th scope="col">UID</th>' +
+    h += '<div class="cxa-tabela"><table class="cxa-tab"><caption class="vh">Papéis concedidos</caption><thead><tr><th scope="col">Rótulo</th><th scope="col">UID</th>' +
       '<th scope="col">Papel</th><th scope="col">Sessões</th><th scope="col">Situação</th><th scope="col"><span class="vh">Ações</span></th></tr></thead><tbody>' +
       l.map(function (p) {
         // Admin de partida vem do parâmetro CAIXA_ADMIN_UIDS do servidor: não se edita por aqui.
@@ -3000,7 +3000,7 @@
         return '<tr><th scope="row">' + esc(p.rotulo || "—") + "</th><td><code>" + esc(p.uid) + "</code></td><td>" + esc(PAPEIS[p.papel] || p.papel) + "</td>" +
           "<td>" + esc(rotuloEscopo(p.sessoes)) + "</td><td>" + (p.ativo === false ? chip("Inativo", "apagado") : chip("Ativo", "ok")) +
           (fixo ? " " + chip("parâmetro do servidor", "info") : "") + "</td>" +
-          "<td>" + (fixo ? '<span class="ad-meta">não editável aqui</span>' : btn("editarPapel", "Editar", "sec", { uid: p.uid })) + "</td></tr>";
+          "<td>" + (fixo ? '<span class="cxa-meta">não editável aqui</span>' : btn("editarPapel", "Editar", "sec", { uid: p.uid })) + "</td></tr>";
       }).join("") + "</tbody></table></div>";
     $("eq-lista").innerHTML = h;
   }
@@ -3008,7 +3008,7 @@
     var novo = !p;
     p = p || { uid: "", rotulo: "", papel: "palestrante", sessoes: ["*"], ativo: true };
     var todas = (p.sessoes || []).indexOf("*") >= 0;
-    $("eq-form").innerHTML = '<form class="ad-form" data-form="papel" onsubmit="return false" novalidate><div class="ad-grade">' +
+    $("eq-form").innerHTML = '<form class="cxa-form" data-form="papel" onsubmit="return false" novalidate><div class="cxa-grade">' +
       campo({ id: "pp-uid", rotulo: "UID", obrig: true, valor: p.uid, desab: !novo, max: 128 }) +
       campo({ id: "pp-rotulo", rotulo: "Rótulo (quem é)", valor: p.rotulo, max: 120, ajuda: "Só para reconhecer a pessoa na lista. Evite e-mail." }) +
       campo({ id: "pp-papel", rotulo: "Papel", tipo: "select", valor: p.papel,
@@ -3016,14 +3016,14 @@
                        ["suporte", "Suporte — envios e atendimento ao titular"],
                        ["admin", "Administrador — tudo"]] }) +
       campo({ id: "pp-ativo", rotulo: "Acesso ativo", tipo: "checkbox", valor: p.ativo !== false }) +
-      '<fieldset class="ad-fs ad-campo--largo"><legend>Sessões</legend>' +
-        '<label class="ad-check"><input type="radio" name="pp-escopo" id="pp-todas" value="todas"' + (todas ? " checked" : "") + "> Todas as sessões (inclusive futuras)</label>" +
-        '<label class="ad-check"><input type="radio" name="pp-escopo" id="pp-algumas" value="algumas"' + (todas ? "" : " checked") + "> Só as sessões marcadas:</label>" +
-        '<div class="ad-escolas-sel">' + (ST.sessoes || []).map(function (s) {
-          return '<label class="ad-check"><input type="checkbox" class="pp-sessao" value="' + esc(s.id) + '"' +
+      '<fieldset class="cxa-fs cxa-campo--largo"><legend>Sessões</legend>' +
+        '<label class="cxa-check"><input type="radio" name="pp-escopo" id="pp-todas" value="todas"' + (todas ? " checked" : "") + "> Todas as sessões (inclusive futuras)</label>" +
+        '<label class="cxa-check"><input type="radio" name="pp-escopo" id="pp-algumas" value="algumas"' + (todas ? "" : " checked") + "> Só as sessões marcadas:</label>" +
+        '<div class="cxa-escolas-sel">' + (ST.sessoes || []).map(function (s) {
+          return '<label class="cxa-check"><input type="checkbox" class="pp-sessao" value="' + esc(s.id) + '"' +
             ((p.sessoes || []).indexOf(s.id) >= 0 ? " checked" : "") + "> " + esc(rotuloSessao(s)) + "</label>";
         }).join("") + "</div></fieldset>" +
-      '</div><div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">' + (novo ? "Conceder acesso" : "Salvar alterações") + "</button>" +
+      '</div><div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">' + (novo ? "Conceder acesso" : "Salvar alterações") + "</button>" +
       (novo ? "" : btn("novoPapel", "Cancelar edição")) + "</div></form>";
   }
   ACOES.editarPapel = function (el) {
@@ -3062,8 +3062,8 @@
      --------------------------------------------------------------------- */
   RENDER.historico = function (vista, id, g) {
     vista.innerHTML = cabecalho("Histórico", "Resumos já protegidos de cada sessão (mesma regra de k). A variação só é calculada quando questionário e pontuação são da mesma versão; diferença de público não é evolução causal.") +
-      '<section class="ad-sec" aria-labelledby="h-hi"><h2 id="h-hi">Sessões</h2><div id="hi-lista">' + htmlCarregando("Carregando histórico…") + "</div></section>" +
-      '<section class="ad-sec" aria-labelledby="h-hi-cmp"><h2 id="h-hi-cmp">Comparar edições</h2><div id="hi-form"></div><div id="hi-res" aria-live="polite"></div></section>';
+      '<section class="cxa-sec" aria-labelledby="h-hi"><h2 id="h-hi">Sessões</h2><div id="hi-lista">' + htmlCarregando("Carregando histórico…") + "</div></section>" +
+      '<section class="cxa-sec" aria-labelledby="h-hi-cmp"><h2 id="h-hi-cmp">Comparar edições</h2><div id="hi-form"></div><div id="hi-res" aria-live="polite"></div></section>';
     Promise.all([admin("historico.listar", {}), admin("escolas.listar", {}).catch(nada)]).then(function (rs) {
       if (!vivo(g)) return;
       ST.historico = lista(rs[0], ["sessoes", "resumos", "itens"]).map(function (x) { if (!x.sessaoId && x.id) x.sessaoId = x.id; return x; });
@@ -3076,7 +3076,7 @@
     if (!l.length) { $("hi-lista").innerHTML = htmlVazio("Nenhuma sessão aberta ainda: rascunhos não entram no histórico."); $("hi-form").innerHTML = ""; return; }
     // Forma de resumirSessao(): respostas e escolas já protegidas; "caixa"
     // vem null quando a cobertura não atinge k.
-    $("hi-lista").innerHTML = '<div class="ad-tabela"><table class="ad-tab ad-tab--num"><caption class="vh">Resumo protegido por sessão</caption><thead><tr>' +
+    $("hi-lista").innerHTML = '<div class="cxa-tabela"><table class="cxa-tab cxa-tab--num"><caption class="vh">Resumo protegido por sessão</caption><thead><tr>' +
       '<th scope="col">Sessão</th><th scope="col">Data</th><th scope="col">Situação</th><th scope="col">Respostas</th><th scope="col">Escolas elegíveis</th>' +
       '<th scope="col">Média Caixa</th><th scope="col">Nível</th><th scope="col">N1</th><th scope="col">N2</th><th scope="col">N3</th><th scope="col">N4</th>' +
       '<th scope="col">Questionário · pontuação</th></tr></thead><tbody>' +
@@ -3090,24 +3090,24 @@
           [0, 1, 2, 3].map(function (i) { return "<td>" + (pc ? esc(fmtPct(pc[i])) : "—") + "</td>"; }).join("") +
           "<td><code>" + esc(vs.questionario || "—") + "</code> · <code>" + esc(vs.pontuacao || "—") + "</code></td></tr>";
       }).join("") + "</tbody></table></div>" +
-      '<p class="ad-nota">“—” é dado protegido (grupo abaixo de k) ou ausente, nunca zero.</p>';
+      '<p class="cxa-nota">“—” é dado protegido (grupo abaixo de k) ou ausente, nunca zero.</p>';
     var ops = l.map(function (x) { return [x.sessaoId, (x.titulo || x.sessaoId) + " — " + fmtDia(x.data)]; });
-    $("hi-form").innerHTML = '<form class="ad-form" data-form="comparar" onsubmit="return false" novalidate><div class="ad-grade">' +
+    $("hi-form").innerHTML = '<form class="cxa-form" data-form="comparar" onsubmit="return false" novalidate><div class="cxa-grade">' +
       campo({ id: "hi-a", rotulo: "Edição A", tipo: "select", opcoes: ops, valor: ops[1] ? ops[1][0] : ops[0][0] }) +
       campo({ id: "hi-b", rotulo: "Edição B", tipo: "select", opcoes: ops, valor: ops[0][0] }) +
       campo({ id: "hi-escola", rotulo: "Escola (mesmo ID nas duas edições)", tipo: "select", valor: "",
               opcoes: [["", "Caixa (cobertura protegida)"]].concat((ST.escolasLista || []).map(function (e) { return [e.id, e.nome || e.id]; })) }) +
-      '</div><div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">Comparar</button></div></form>';
+      '</div><div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Comparar</button></div></form>';
   }
   var STATUS_PONTO = { elegivel: "elegível", aguardando: "protegido (abaixo de k)", sem_respostas: "sem respostas", ausente: "escola fora desta edição" };
   /* Forma de compararSessoes(): compatível → pontos + variações; senão "lado" sem variação. */
   function htmlComparacao(r) {
     r = r || {};
-    var h = '<p class="ad-alerta ' + (r.compativel ? "ad-alerta--ok" : "ad-alerta--aviso") + '">' +
+    var h = '<p class="cxa-alerta ' + (r.compativel ? "cxa-alerta--ok" : "cxa-alerta--aviso") + '">' +
       esc(r.aviso || (r.compativel ? "Mesma metodologia." : "Comparação indisponível.")) + "</p>";
     var pontos = r.compativel ? (r.pontos || []) : (r.lado || []);
     if (!pontos.length) return h + htmlVazio("Nada para comparar.");
-    h += '<div class="ad-tabela"><table class="ad-tab ad-tab--num"><caption class="vh">Edições comparadas</caption><thead><tr>' +
+    h += '<div class="cxa-tabela"><table class="cxa-tab cxa-tab--num"><caption class="vh">Edições comparadas</caption><thead><tr>' +
       '<th scope="col">Edição</th><th scope="col">Data</th><th scope="col">Situação do grupo</th><th scope="col">n</th><th scope="col">Média</th><th scope="col">Nível</th>' +
       '<th scope="col">N1</th><th scope="col">N2</th><th scope="col">N3</th><th scope="col">N4</th><th scope="col">Questionário · pontuação</th></tr></thead><tbody>' +
       pontos.map(function (p) {
@@ -3124,7 +3124,7 @@
         var t = Math.abs(x).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
         return (x > 0 ? "+" : x < 0 ? "−" : "") + t;
       };
-      h += '<h3 class="ad-h3">Variações</h3><div class="ad-tabela"><table class="ad-tab ad-tab--num"><caption class="vh">Variação entre edições consecutivas</caption><thead><tr>' +
+      h += '<h3 class="cxa-h3">Variações</h3><div class="cxa-tabela"><table class="cxa-tab cxa-tab--num"><caption class="vh">Variação entre edições consecutivas</caption><thead><tr>' +
         '<th scope="col">De → para</th><th scope="col">n (de → para)</th><th scope="col">Δ média</th>' +
         '<th scope="col">Δ N1 (p.p.)</th><th scope="col">Δ N2 (p.p.)</th><th scope="col">Δ N3 (p.p.)</th><th scope="col">Δ N4 (p.p.)</th></tr></thead><tbody>' +
         r.variacoes.map(function (v) {
@@ -3163,11 +3163,11 @@
     if (Array.isArray(v)) {
       if (!v.length) return "—";
       if (v.every(function (x) { return x == null || typeof x !== "object"; })) return esc(v.map(function (x) { return x == null ? "—" : x; }).join(" · "));
-      return '<ol class="ad-kv-lista">' + v.map(function (x) { return "<li>" + htmlValor(x, prof + 1) + "</li>"; }).join("") + "</ol>";
+      return '<ol class="cxa-kv-lista">' + v.map(function (x) { return "<li>" + htmlValor(x, prof + 1) + "</li>"; }).join("") + "</ol>";
     }
     var ks = Object.keys(v);
     if (!ks.length) return "—";
-    return '<dl class="ad-kv">' + ks.map(function (k) { return "<dt>" + esc(k) + "</dt><dd>" + htmlValor(v[k], prof + 1) + "</dd>"; }).join("") + "</dl>";
+    return '<dl class="cxa-kv">' + ks.map(function (k) { return "<dt>" + esc(k) + "</dt><dd>" + htmlValor(v[k], prof + 1) + "</dd>"; }).join("") + "</dl>";
   }
 
   /* ---------------------------------------------------------------------
@@ -3176,7 +3176,7 @@
   RENDER.auditoria = function (vista, id, g) {
     var a = ST.auditoria;
     vista.innerHTML = cabecalho("Auditoria", "Últimas ações registradas pelo servidor, inclusive tentativas negadas. Sem dados pessoais em claro.") +
-      '<div class="ad-barra">' +
+      '<div class="cxa-barra">' +
         campo({ id: "au-limite", rotulo: "Mostrar", tipo: "select", muda: "limiteAud", valor: a.limite, opcoes: [[50, "50 últimas"], [100, "100 últimas"], [200, "200 últimas"], [500, "500 últimas"]] }) +
         campo({ id: "au-filtro", rotulo: "Filtrar (ação, ator, entidade, resultado)", entrada: "filtroAud", valor: a.filtro }) +
         btn("recarregar", "Atualizar") +
@@ -3200,7 +3200,7 @@
     if (!a.itens.length) { $("au-lista").innerHTML = htmlVazio("Nenhum registro de auditoria."); return; }
     if (!l.length) { $("au-lista").innerHTML = htmlVazio("Nenhum registro com esse filtro."); return; }
     var res = { ok: ["ok", "ok"], negado: ["negado", "aviso"], erro: ["erro", "erro"] };
-    $("au-lista").innerHTML = '<p class="ad-meta">' + l.length + " de " + a.itens.length + ' registro(s).</p><div class="ad-tabela ad-tabela--alta"><table class="ad-tab"><caption class="vh">Registros de auditoria</caption><thead><tr>' +
+    $("au-lista").innerHTML = '<p class="cxa-meta">' + l.length + " de " + a.itens.length + ' registro(s).</p><div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab"><caption class="vh">Registros de auditoria</caption><thead><tr>' +
       '<th scope="col">Quando</th><th scope="col">Ator</th><th scope="col">Papel</th><th scope="col">Ação</th><th scope="col">Entidade</th>' +
       '<th scope="col">Resultado</th><th scope="col">Motivo</th><th scope="col">Detalhes</th></tr></thead><tbody>' +
       l.map(function (x) {
@@ -3209,7 +3209,7 @@
           '<th scope="row"><code>' + esc(x.acao || "—") + "</code></th><td>" + esc([ent.tipo, ent.id].filter(Boolean).join(" ") || "—") + "</td>" +
           "<td>" + chip(rr[0], rr[1]) + "</td><td>" + esc(x.motivo || "—") + "</td>" +
           "<td>" + (x.detalhes && typeof x.detalhes === "object"
-            ? (Object.keys(x.detalhes).length ? '<details class="ad-det ad-det--min"><summary>ver</summary>' + htmlValor(x.detalhes) + "</details>" : "—")
+            ? (Object.keys(x.detalhes).length ? '<details class="cxa-det cxa-det--min"><summary>ver</summary>' + htmlValor(x.detalhes) + "</details>" : "—")
             : esc(x.detalhes || "—")) + "</td></tr>";
       }).join("") + "</tbody></table></div>";
   }
@@ -3220,8 +3220,8 @@
   var VISTAS = ["v-carregando", "v-indisponivel", "v-login", "v-sem-papel", "v-app"];
   function mostrar(id) {
     VISTAS.forEach(function (v) { var el = $(v); if (el) el.hidden = v !== id; });
-    $("ad-abas").hidden = id !== "v-app";
-    $("ad-quem").hidden = !(id === "v-app" || id === "v-sem-papel");
+    $("cxa-abas").hidden = id !== "v-app";
+    $("cxa-quem").hidden = !(id === "v-app" || id === "v-sem-papel");
   }
   function mostrarIndisponivel(motivo) {
     var txt = {
@@ -3241,12 +3241,12 @@
   }
   function mostrarQuem() {
     var u = ST.usuario;
-    $("ad-quem-txt").textContent = (u && u.email ? u.email : "Conectado") + (papel() ? " · " + (PAPEIS[papel()] || papel()) : "");
+    $("cxa-quem-txt").textContent = (u && u.email ? u.email : "Conectado") + (papel() ? " · " + (PAPEIS[papel()] || papel()) : "");
   }
   function carregarEu() {
     $("car-texto").textContent = "Verificando seu acesso…";
     mostrar("v-carregando");
-    $("ad-quem").hidden = false; mostrarQuem();
+    $("cxa-quem").hidden = false; mostrarQuem();
     admin("eu", {}).then(function (r) {
       if (ST.saindo) return;
       ST.eu = r || {};
@@ -3270,7 +3270,7 @@
   function limparTudo() {
     pararPolling();
     ST.saindo = true;
-    if ($("ad-vista")) $("ad-vista").innerHTML = "";
+    if ($("cxa-vista")) $("cxa-vista").innerHTML = "";
     Array.prototype.forEach.call(document.querySelectorAll("input,textarea"), function (i) { if (i.type !== "checkbox" && i.type !== "radio") i.value = ""; });
   }
   function sair() {
@@ -3285,7 +3285,7 @@
 
   function iniciar() {
     ligarDialogo();
-    $("ad-sair").addEventListener("click", sair);
+    $("cxa-sair").addEventListener("click", sair);
     $("np-sair").addEventListener("click", sair);
     $("car-repetir").addEventListener("click", function () { this.hidden = true; carregarEu(); });
     $("np-copiar").addEventListener("click", function () { copiar($("np-uid").value, this, $("np-uid")); });

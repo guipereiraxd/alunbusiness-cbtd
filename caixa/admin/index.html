@@ -19,96 +19,96 @@ layout: none
   <link rel="stylesheet" href="{{ '/caixa/assets/admin.css' | relative_url }}">
 </head>
 <body class="ad" data-base="{{ '/caixa/' | relative_url }}">
-  <a class="ad-pular" href="#conteudo">Pular para o conteúdo</a>
+  <a class="cxa-pular" href="#conteudo">Pular para o conteúdo</a>
 
-  <header class="ad-topo">
-    <div class="ad-topo-in">
-      <div class="ad-marcas">
+  <header class="cxa-topo">
+    <div class="cxa-topo-in">
+      <div class="cxa-marcas">
         <!-- Logo oficial da Caixa (arquivo intacto da Central da Marca); mesma
              marcação .cab-* das outras páginas para trocar tudo num lugar só. -->
         <img class="cab-caixa" src="{{ '/caixa/assets/marca/caixa-logotipo.svg' | relative_url }}" alt="Caixa" width="105" height="25">
         <span class="cab-sep" aria-hidden="true"></span>
         <img class="cab-alun" src="{{ '/caixa/assets/marca/alun-business-preto.png' | relative_url }}" alt="Alun Business" width="448" height="52">
       </div>
-      <div class="ad-produto">
+      <div class="cxa-produto">
         <b>Diagnóstico de Maturidade em Educação Corporativa</b>
         <span>Administração</span>
       </div>
-      <div class="ad-quem" id="ad-quem" hidden>
-        <span id="ad-quem-txt"></span>
-        <button type="button" class="ad-bt ad-bt--sec" id="ad-sair">Sair</button>
+      <div class="cxa-quem" id="cxa-quem" hidden>
+        <span id="cxa-quem-txt"></span>
+        <button type="button" class="cxa-bt cxa-bt--sec" id="cxa-sair">Sair</button>
       </div>
     </div>
-    <nav class="ad-abas" id="ad-abas" aria-label="Áreas da administração" hidden></nav>
+    <nav class="cxa-abas" id="cxa-abas" aria-label="Áreas da administração" hidden></nav>
   </header>
 
-  <main id="conteudo" class="ad-main" tabindex="-1">
-    <section id="v-carregando" class="ad-entrada" aria-labelledby="car-titulo">
+  <main id="conteudo" class="cxa-main" tabindex="-1">
+    <section id="v-carregando" class="cxa-entrada" aria-labelledby="car-titulo">
       <h1 id="car-titulo" class="vh">Carregando</h1>
-      <p class="ad-estado ad-estado--carregando" role="status"><span class="ad-giro" aria-hidden="true"></span><span id="car-texto">Carregando a administração…</span></p>
-      <button type="button" class="ad-bt ad-bt--sec" id="car-repetir" hidden>Tentar de novo</button>
+      <p class="cxa-estado cxa-estado--carregando" role="status"><span class="cxa-giro" aria-hidden="true"></span><span id="car-texto">Carregando a administração…</span></p>
+      <button type="button" class="cxa-bt cxa-bt--sec" id="car-repetir" hidden>Tentar de novo</button>
     </section>
 
-    <section id="v-indisponivel" class="ad-entrada" aria-labelledby="ind-titulo" hidden>
+    <section id="v-indisponivel" class="cxa-entrada" aria-labelledby="ind-titulo" hidden>
       <h1 id="ind-titulo">Administração indisponível</h1>
-      <p class="ad-alerta ad-alerta--erro" id="ind-texto" role="alert"></p>
+      <p class="cxa-alerta cxa-alerta--erro" id="ind-texto" role="alert"></p>
     </section>
 
-    <section id="v-login" class="ad-entrada" aria-labelledby="l-titulo" hidden>
+    <section id="v-login" class="cxa-entrada" aria-labelledby="l-titulo" hidden>
       <h1 id="l-titulo">Entrar</h1>
-      <p class="ad-sub">Acesso restrito à equipe do diagnóstico. O login vale só enquanto esta aba estiver aberta.</p>
+      <p class="cxa-sub">Acesso restrito à equipe do diagnóstico. O login vale só enquanto esta aba estiver aberta.</p>
       <!-- Sem atributo name nos campos e sem action: se o JS falhar, nada vai para a URL. -->
-      <form id="f-login" class="ad-form ad-cartao ad-login" onsubmit="return false" novalidate>
-        <div class="ad-campo">
+      <form id="f-login" class="cxa-form cxa-cartao cxa-login" onsubmit="return false" novalidate>
+        <div class="cxa-campo">
           <label for="l-email">E-mail</label>
           <input id="l-email" type="email" autocomplete="username" inputmode="email" spellcheck="false" required aria-required="true">
         </div>
-        <div class="ad-campo">
+        <div class="cxa-campo">
           <label for="l-senha">Senha</label>
           <input id="l-senha" type="password" autocomplete="current-password" required aria-required="true">
         </div>
-        <p id="l-erro" class="ad-form-erro" role="alert"></p>
-        <div class="ad-acoes-form">
-          <button type="submit" class="ad-bt ad-bt--pri" id="l-bt">Entrar</button>
+        <p id="l-erro" class="cxa-form-erro" role="alert"></p>
+        <div class="cxa-acoes-form">
+          <button type="submit" class="cxa-bt cxa-bt--pri" id="l-bt">Entrar</button>
         </div>
       </form>
     </section>
 
-    <section id="v-sem-papel" class="ad-entrada" aria-labelledby="np-titulo" hidden>
+    <section id="v-sem-papel" class="cxa-entrada" aria-labelledby="np-titulo" hidden>
       <h1 id="np-titulo" tabindex="-1">Acesso ainda não liberado</h1>
       <p>Seu login funcionou, mas este usuário ainda não tem papel na administração do diagnóstico.</p>
       <p><b>Peça ao administrador para liberar este acesso</b> e envie a ele o identificador abaixo.</p>
-      <div class="ad-campo ad-campo--largo">
+      <div class="cxa-campo cxa-campo--largo">
         <label for="np-uid">Seu UID</label>
-        <div class="ad-copiar">
+        <div class="cxa-copiar">
           <input id="np-uid" type="text" readonly spellcheck="false">
-          <button type="button" class="ad-bt ad-bt--sec" id="np-copiar">Copiar</button>
+          <button type="button" class="cxa-bt cxa-bt--sec" id="np-copiar">Copiar</button>
         </div>
       </div>
-      <p><button type="button" class="ad-bt ad-bt--sec" id="np-sair">Sair</button></p>
+      <p><button type="button" class="cxa-bt cxa-bt--sec" id="np-sair">Sair</button></p>
     </section>
 
     <section id="v-app" hidden>
-      <div id="ad-vista" class="ad-vista"></div>
+      <div id="cxa-vista" class="cxa-vista"></div>
     </section>
   </main>
 
-  <footer class="ad-rodape">
+  <footer class="cxa-rodape">
     <p>Realização Alun Business (Alura, FIAP, PM3 e StartSe) · área restrita · resultados sempre agregados</p>
   </footer>
 
-  <div id="ad-anuncio" class="ad-toast" role="status" aria-live="polite" aria-atomic="true"></div>
-  <div id="ad-alerta" class="ad-toast ad-toast--erro" role="alert" aria-atomic="true"></div>
+  <div id="cxa-anuncio" class="cxa-toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="cxa-alerta" class="cxa-toast cxa-toast--erro" role="alert" aria-atomic="true"></div>
 
-  <dialog id="ad-dialogo" class="ad-dialogo" aria-labelledby="dlg-titulo" aria-describedby="dlg-texto">
+  <dialog id="cxa-dialogo" class="cxa-dialogo" aria-labelledby="dlg-titulo" aria-describedby="dlg-texto">
     <form id="dlg-form" onsubmit="return false" novalidate>
       <h2 id="dlg-titulo">Confirmar</h2>
-      <div id="dlg-texto" class="ad-dlg-texto"></div>
+      <div id="dlg-texto" class="cxa-dlg-texto"></div>
       <div id="dlg-campos"></div>
-      <p id="dlg-erro" class="ad-form-erro" role="alert"></p>
-      <div class="ad-dlg-acoes">
-        <button type="button" class="ad-bt ad-bt--sec" id="dlg-cancelar">Cancelar</button>
-        <button type="submit" class="ad-bt ad-bt--pri" id="dlg-ok">Confirmar</button>
+      <p id="dlg-erro" class="cxa-form-erro" role="alert"></p>
+      <div class="cxa-dlg-acoes">
+        <button type="button" class="cxa-bt cxa-bt--sec" id="dlg-cancelar">Cancelar</button>
+        <button type="submit" class="cxa-bt cxa-bt--pri" id="dlg-ok">Confirmar</button>
       </div>
     </form>
   </dialog>
