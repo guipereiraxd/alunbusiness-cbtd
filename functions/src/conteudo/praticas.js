@@ -56,7 +56,7 @@ function conjuntoFixo(valores) {
 const COM_SALVAGUARDA = conjuntoFixo(["P02", "P06", "P09", "P38", "C19", "C20", "C21", "C22", "C23", "C24"]);
 
 const SALVAGUARDA_IA =
-  "Não insira dados de clientes, dados pessoais ou informações sigilosas em ferramentas de IA não homologadas pela CAIXA.";
+  "Não insira dados de clientes, dados pessoais ou informações sigilosas em ferramentas de IA não homologadas pela Caixa.";
 
 // [id, categoria, dimensão, nível-alvo, texto]
 const TABELA_V2 = [
@@ -210,7 +210,7 @@ const ACOES_POR_ALVO = congelar({
 const HORIZONTE = congelar({ 2: 30, 3: 60, 4: 90 });
 
 const SALVAGUARDA =
-  "Respeite a governança, as políticas de segurança, a confidencialidade, as atribuições e os limites regulatórios da CAIXA.";
+  "Respeite a governança, as políticas de segurança, a confidencialidade, as atribuições e os limites regulatórios da Caixa.";
 
 function obterPraticas(versaoId) {
   return Object.prototype.hasOwnProperty.call(PRATICAS, versaoId) ? PRATICAS[versaoId] : null;

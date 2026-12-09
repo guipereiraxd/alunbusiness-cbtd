@@ -32,7 +32,7 @@ const ARQUIVOS = {
   semibold: path.join(DIR_ASSETS, 'fontes', 'Inter_18pt-SemiBold.ttf'),
   bold: path.join(DIR_ASSETS, 'fontes', 'Inter_28pt-Bold.ttf'),
   alun: path.join(DIR_ASSETS, 'marca', 'alun-business-preto.png'),
-  // Só existe quando os arquivos oficiais da nova marca CAIXA chegarem e o uso
+  // Só existe quando os arquivos oficiais da nova marca Caixa chegarem e o uso
   // for aprovado (copiar o arquivo e refazer o deploy das funções). Até lá o
   // certificado mostra um marcador textual explícito. O caminho mora em
   // src/config.js para o checklist do admin conferir sem carregar pdf-lib.
@@ -45,19 +45,21 @@ const ALTURA = 595.28;
 const MARGEM = 72;
 const LARGURA_UTIL = LARGURA - 2 * MARGEM;
 
-// Cores PROVISÓRIAS — substituir pelos códigos do manual da nova marca CAIXA.
-// O PRD proíbe inventar hex oficial; por isso a página é quase toda neutra e o
-// azul/laranja aparecem só num filete de destaque, fácil de trocar depois.
+// Cores da nova marca Caixa, dos tokens publicados pela Central da Marca
+// (marca.caixa.gov.br; os mesmos de caixa/assets/caixa.css). A página fica
+// clara para imprimir bem; o azul e o laranja entram no filete de destaque e
+// nos planos diagonais do canto (grafismo genérico, sem desenhar o X do
+// símbolo nem o logo). O logo continua pelo fluxo marcaAprovada.
 const CORES = {
-  fundo: rgb(0.984, 0.988, 0.992), //   #FBFCFD
-  moldura: rgb(0.835, 0.859, 0.886), // #D5DBE2
-  linha: rgb(0.871, 0.890, 0.910), //   #DEE3E8
-  tinta: rgb(0.059, 0.098, 0.165), //   #0F192A  (nome, título)
-  texto: rgb(0.204, 0.251, 0.318), //   #344051  (corpo)
-  apoio: rgb(0.392, 0.431, 0.490), //   #646E7D  (legendas; 5,1:1 sobre o fundo)
-  marcador: rgb(0.478, 0.518, 0.573), // #7A8492 (marcador da marca pendente)
-  azul: rgb(0.106, 0.329, 0.627), //    #1B54A0  provisório
-  laranja: rgb(0.925, 0.471, 0.0), //   #EC7800  provisório
+  fundo: rgb(1, 1, 1), //                #FFFFFF  background default
+  moldura: rgb(0.784, 0.808, 0.847), // #C8CED8  gray-300
+  linha: rgb(0.886, 0.898, 0.922), //   #E2E5EB  gray-200
+  tinta: rgb(0, 0.075, 0.392), //       #001364  blue-900 (nome, título)
+  texto: rgb(0, 0.075, 0.392), //       #001364  blue-900 (corpo)
+  apoio: rgb(0.322, 0.345, 0.4), //     #525866  gray-600 (legendas; 7,1:1 sobre o fundo)
+  marcador: rgb(0.478, 0.51, 0.569), // #7A8291  (marcador da marca pendente)
+  azul: rgb(0, 0.2, 1), //              #0033FF  blue-500
+  laranja: rgb(1, 0.541, 0.086), //     #FF8A16  orange-500
 };
 
 // Limites combinados com o restante do sistema: nome 2–150 caracteres
@@ -493,7 +495,7 @@ const DESC = 0.242;
  * @param {string} dados.dataTexto   data já por extenso ("1º de dezembro de 2026")
  * @param {string} [dados.codigo]    código único "CX-XXXX-XXXX" (não é público)
  * @param {string|null} [dados.signatario] nome aprovado; 2ª linha opcional após "\n" ou " | "
- * @param {boolean} [dados.marcaAprovada] uso da marca CAIXA aprovado para este certificado
+ * @param {boolean} [dados.marcaAprovada] uso da marca Caixa aprovado para este certificado
  * @param {object} [opcoes] só para testes: { marcaCaixaPng: Uint8Array, agora: Date }
  * @returns {Promise<Uint8Array>}
  */
@@ -523,14 +525,20 @@ async function gerarCertificado(dados = {}, opcoes = {}) {
 
   const pagina = doc.addPage([LARGURA, ALTURA]);
 
-  // Fundo claro e moldura fina: sóbrio, imprime bem e não depende da marca.
+  // Fundo branco e moldura fina: sóbrio e imprime bem.
   pagina.drawRectangle({ x: 0, y: 0, width: LARGURA, height: ALTURA, color: CORES.fundo });
   pagina.drawRectangle({
     x: 24, y: 24, width: LARGURA - 48, height: ALTURA - 48,
     borderColor: CORES.moldura, borderWidth: 0.75,
   });
+  // Planos diagonais no canto superior direito (azul e, no vértice, laranja),
+  // por cima do canto da moldura. Catetos de 104 pt: a hipotenusa passa a
+  // ~27 pt do rótulo "CÓDIGO", que nunca fica coberto.
+  const PLANO = 104;
+  pagina.drawSvgPath(`M 0 0 L ${PLANO} 0 L ${PLANO} ${PLANO} Z`, { x: LARGURA - PLANO, y: ALTURA, color: CORES.azul });
+  pagina.drawSvgPath(`M 0 0 L ${PLANO / 2} 0 L ${PLANO / 2} ${PLANO / 2} Z`, { x: LARGURA - PLANO / 2, y: ALTURA, color: CORES.laranja });
 
-  // --- Cabeçalho: CAIXA à esquerda (lidera a identidade), código à direita.
+  // --- Cabeçalho: Caixa à esquerda (lidera a identidade), código à direita.
   const topoCab = ALTURA - 64;
   const marcaPng = opcoes.marcaCaixaPng || bytes.caixa;
   if (dados.marcaAprovada === true && marcaPng) {
@@ -560,7 +568,7 @@ async function gerarCertificado(dados = {}, opcoes = {}) {
       x: MARGEM, y: topoCab - h, width: w, height: h,
       borderColor: CORES.marcador, borderWidth: 0.8, borderDashArray: [3, 2.5],
     });
-    const rotulo = 'CAIXA';
+    const rotulo = 'Caixa';
     const tr = 18;
     desenhar(pagina, f.bold, rotulo, MARGEM + (w - medir(f.bold, rotulo, tr)) / 2, topoCab - 25, tr, CORES.marcador);
     const legenda = 'marca oficial pendente';
@@ -611,7 +619,7 @@ async function gerarCertificado(dados = {}, opcoes = {}) {
     { t: ', realizada em ', f: f.regular },
     { t: d.dataTexto, f: f.regular, inteiro: true },
     {
-      t: ', em conjunto com a CAIXA, contribuindo para a reflexão sobre o futuro '
+      t: ', em conjunto com a Caixa, contribuindo para a reflexão sobre o futuro '
         + 'da educação corporativa e dos ecossistemas de aprendizagem.',
       f: f.regular,
     },

@@ -77,7 +77,7 @@ const SEMENTE_ROI = congelar({
 const UNIDADE_CALCULADORA = "R$ por R$ 1 investido (benefício ÷ custo)";
 
 const PREMISSAS_CALCULADORA = [
-  "Faixa de referência do nível, não ROI obtido pela CAIXA; não é causal e não se soma entre escolas.",
+  "Faixa de referência do nível, não ROI obtido pela Caixa; não é causal e não se soma entre escolas.",
   "Correspondência por número do nível: a calculadora usa 13 critérios ponderados (score 0–100 em quartis) e o diagnóstico usa a média 1–4 de 10 perguntas — réguas diferentes.",
   "Retorno bruto por R$ 1 (benefício ÷ custo); ROI% = (razão − 1) × 100.",
 ];

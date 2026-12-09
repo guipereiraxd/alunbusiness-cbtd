@@ -1,7 +1,7 @@
-# Diagnóstico de Maturidade em Educação Corporativa · CAIXA
+# Diagnóstico de Maturidade em Educação Corporativa · Caixa
 
 Área `/caixa/` do site, feita para uma palestra/dinâmica da Alun Business com
-as escolas temáticas da CAIXA. Representantes das escolas respondem dez
+as escolas temáticas da Caixa. Representantes das escolas respondem dez
 perguntas sobre a realidade da própria escola; o palestrante acompanha o
 consolidado ao vivo no telão, compara com referências externas e conduz a
 conversa sobre práticas e potencial de geração de valor. Cada edição é uma
@@ -147,7 +147,7 @@ Faixas do `roi-calculadora-v1` (benefício ÷ custo; ROI% = (razão − 1) × 10
 | 3 | R$ 2,00 a R$ 4,00 por R$ 1 investido | +100% a +300% |
 | 4 | R$ 4,00 a R$ 8,00 por R$ 1 investido | +300% a +700% |
 
-São faixas de referência do nível, não ROI obtido pela CAIXA: não são
+São faixas de referência do nível, não ROI obtido pela Caixa: não são
 causais e não se somam entre escolas. A calculadora mede com outra régua
 (score próprio, níveis com a nomenclatura anterior); a correspondência é só
 pelo número do nível, e o índice do diagnóstico nunca aparece ao lado das
@@ -236,7 +236,7 @@ fica no repositório (o `.firebaserc` é ignorado pelo git).
    ela, e cada deploy a compararia com o código de `functions/`, onde ela não
    existe.
 4. **Marca oficial antes de sessão real com marca aprovada**: quando chegar o
-   arquivo oficial da marca CAIXA, junto com a autorização de uso, salve-o
+   arquivo oficial da marca Caixa, junto com a autorização de uso, salve-o
    como `functions/assets/marca/caixa-oficial.png` e repita o passo 3. O PDF
    do envio pós-conclusão só usa o arquivo que estiver no deploy. Decida
    antes se esse arquivo entra no git: o repositório é público.
@@ -319,7 +319,7 @@ esperado.
   conclui com o envio desligado não recebe depois (o painel não agenda
   envios retroativos), então feche esses campos antes de abrir.
 - **Privacidade**: escola com menos de k respostas (mínimo 5) não mostra
-  nada, e o total da CAIXA exclui o resíduo pequeno para nenhuma diferença
+  nada, e o total da Caixa exclui o resíduo pequeno para nenhuma diferença
   entre totais revelar uma escola. Modo anônimo (Escola A, B…) por padrão;
   nominal só se a sessão permitir, com confirmação.
 - **Telão**: login com papel ou link de projeção com validade de até 12 h,
@@ -435,10 +435,17 @@ esperado.
 
 ## Limites e pendências antes de publicar
 
-- **Marca oficial CAIXA**: os arquivos da nova marca ainda não chegaram. As
-  páginas do participante mostram um wordmark textual neutro ("CAIXA"); o
-  admin e o telão, o marcador "CAIXA · logo oficial pendente". As cores
-  provisórias ficam num lugar só (`caixa/assets/caixa.css`). Sem
+- **Marca oficial Caixa**: cores, tipografia e forma seguem os tokens
+  publicados pela Central da Marca (marca.caixa.gov.br), num lugar só
+  (`caixa/assets/caixa.css`, com a origem de cada cor e a tabela de
+  contraste). As fontes Caixa Display/Text são proprietárias e não vêm no
+  repositório: a pilha usa as originais se estiverem instaladas e cai na
+  Fira Sans (OFL). O PDF do certificado ainda usa a Inter incorporada. O
+  grafismo é genérico (planos diagonais), sem o X do símbolo; os arquivos
+  oficiais de grafismo exigem login na Central da Marca. O logo oficial
+  (`caixa/assets/marca/caixa-logotipo.svg`, arquivo intacto da Central da
+  Marca, uso autorizado em 09/12/2026) está no cabeçalho de todas as
+  páginas, inclusive admin e telão. O certificado segue o fluxo próprio. Sem
   `functions/assets/marca/caixa-oficial.png` no deploy, o PDF sai com o
   marcador "marca oficial pendente", aceito só em sessão de demonstração. O
   checklist cobra a marca só quando o envio está ligado: aí, sessão real não
@@ -448,7 +455,7 @@ esperado.
   Operação. Em sessão real com as marcas aprovadas e sem o arquivo, o envio
   de teste é recusado e o worker não gera o PDF.
 - **Lista oficial de escolas**: "Escola 1" a "Escola 10" são fictícias e só
-  servem para demonstração; sessão real exige a lista recebida da CAIXA.
+  servem para demonstração; sessão real exige a lista recebida da Caixa.
 - **Remetente institucional**: domínio com SPF, DKIM e DMARC configurados,
   remetente autorizado, cota diária compatível com o público (ver Operação)
   e envio de teste aprovado antes do go-live.
@@ -456,7 +463,7 @@ esperado.
   suboperadores e canal do titular estão marcados como "a confirmar" no
   aviso de privacidade e dependem de aprovação institucional. O prazo
   proposto para dados pessoais (até 90 dias após a sessão) já é aplicado
-  pela manutenção diária (ver Operação); se a CAIXA aprovar outro prazo,
+  pela manutenção diária (ver Operação); se a Caixa aprovar outro prazo,
   mude `retencaoPiiDias` e o aviso juntos. Backups e cópias em
   fornecedores (SMTP) ficam fora da rotina e precisam de política própria.
 - **CSP do admin e do telão**: `/caixa/admin/` e `/caixa/apresentacao/`

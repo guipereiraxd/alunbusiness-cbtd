@@ -15,9 +15,9 @@ layout: none
        ("Refused to execute inline script ... 'sha256-...'"). connect-src:
        funções (*.cloudfunctions.net; o id do projeto fica fora do repositório)
        e o emulador local (127.0.0.1:5001, só com ?emu=1 em localhost). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-w1uLWcBy4k2g9D5EY+BO9wawXwKcG8hgjxl2suzfEno='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-Lg8fw8yI3j5YmqpLriUqUhHKcMzo99+mtaNlSipyYcU='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Diagnóstico · CAIXA × Alun Business</title>
+  <title>Diagnóstico · Caixa × Alun Business</title>
   <meta name="description" content="Dez perguntas sobre a realidade atual da sua escola temática.">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#FFFFFF">
@@ -27,7 +27,7 @@ layout: none
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
   <link rel="stylesheet" href="{{ '/caixa/assets/caixa.css' | relative_url }}">
 
   <style>
@@ -37,7 +37,7 @@ layout: none
     @media (min-width:720px){ .dg{padding-top:48px;padding-bottom:84px} }
     .dg-col{max-width:var(--cx-max);margin-left:auto;margin-right:auto}
 
-    .etapa h1{margin-top:10px;font-size:clamp(28px,6.2vw,42px);letter-spacing:-.032em}
+    .etapa h1{margin-top:10px;font-size:clamp(28px,6.2vw,42px);letter-spacing:-.012em}
     .etapa h1:first-child{margin-top:0}
     [tabindex="-1"]:focus{outline:none}
     .lead{margin-top:12px;max-width:40em;font-size:16.5px;line-height:1.6;color:var(--cx-tx)}
@@ -100,7 +100,7 @@ layout: none
     .instr{margin-top:20px;padding:10px 14px;border-left:3px solid var(--cx-azul);border-radius:0 6px 6px 0;
       background:var(--cx-azul-claro);font-size:14.5px;line-height:1.5;color:var(--cx-tx)}
     .q-tema{margin-top:24px}
-    .q-enun{margin-top:8px;font-size:clamp(22px,4.8vw,30px);font-weight:750;letter-spacing:-.022em;line-height:1.22}
+    .q-enun{margin-top:8px;font-size:clamp(22px,4.8vw,30px);font-weight:700;letter-spacing:-.008em;line-height:1.22}
     .ops{display:grid;gap:10px;margin-top:20px}
     .op{position:relative;display:grid;grid-template-columns:22px 1fr;gap:14px;align-items:start;padding:16px;
       border:1.5px solid var(--cx-linha);border-radius:var(--cx-raio);background:var(--cx-superficie);cursor:pointer;
@@ -182,7 +182,7 @@ layout: none
   <header class="cab">
     <div class="cab-in">
       <div class="cab-marcas">
-        <span class="cab-caixa">CAIXA</span>
+        <img class="cab-caixa" src="{{ '/caixa/assets/marca/caixa-logotipo.svg' | relative_url }}" alt="Caixa" width="105" height="25">
         <span class="cab-sep" aria-hidden="true"></span>
         <img class="cab-alun" src="{{ '/caixa/assets/marca/alun-business-preto.png' | relative_url }}" alt="Alun Business" width="448" height="52">
       </div>
@@ -330,7 +330,7 @@ layout: none
 
   <footer class="rodape">
     <div class="rodape-in">
-      <p>Realização <strong>Alun Business × CAIXA</strong></p>
+      <p>Realização <strong>Alun Business × Caixa</strong></p>
       <p><a href="{{ '/caixa/privacidade/' | relative_url }}" target="_blank" rel="noopener">Aviso de privacidade<span class="vh"> (abre em nova aba)</span></a></p>
     </div>
   </footer>
@@ -374,7 +374,7 @@ layout: none
     // resposta vier sem eles (versão antiga do servidor).
     var INSTRUCAO_PADRAO = "Considere as práticas que efetivamente acontecem hoje na sua escola temática, e não apenas as que estão previstas. Escolha a alternativa que melhor representa a realidade predominante.";
     var TEXTO_CADASTRO_PADRAO = "Responda considerando a realidade atual da escola temática à qual você pertence. Não há respostas certas ou erradas. Os resultados serão apresentados de forma consolidada.";
-    var AVISO_PADRAO = { versao: "aviso-v2", curto: "Seus dados serão utilizados para registrar sua participação, consolidar percepções sobre educação corporativa e viabilizar comunicações e materiais relacionados à atividade. Os resultados apresentados serão agregados. Consulte o aviso de privacidade." };
+    var AVISO_PADRAO = { versao: "aviso-v3", curto: "Seus dados serão utilizados para registrar sua participação, consolidar percepções sobre educação corporativa e viabilizar comunicações e materiais relacionados à atividade. Os resultados apresentados serão agregados. Consulte o aviso de privacidade." };
 
     var corpo = document.body;
     var URL_INICIO = corpo.getAttribute("data-url-inicio");

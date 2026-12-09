@@ -100,7 +100,7 @@ function compararData(a, b) {
 /**
  * compararSessoes(resumos, escolaId)
  *  - resumos: saídas de resumirSessao (qualquer ordem; ordena por data)
- *  - escolaId: escola a comparar; null/undefined → visão CAIXA
+ *  - escolaId: escola a comparar; null/undefined → visão Caixa
  */
 function compararSessoes(resumos, escolaId) {
   const lista = (Array.isArray(resumos) ? resumos : []).filter(Boolean).slice().sort(compararData);

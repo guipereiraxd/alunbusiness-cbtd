@@ -1276,7 +1276,7 @@ test("A01: 150 pessoas pelo mesmo IP no mesmo minuto (landing, diagnóstico, cad
           await publico.sessaoPublica({ data: { slug: "sessao-aberta" }, rawRequest });
           await publico.sessaoPublica({ data: { slug: "sessao-aberta" }, rawRequest });
           await publico.rascunhoCriar({
-            data: { sessaoId: "ses_abertaaaaa", nome: `Pessoa ${i}`, email: `p${i}@exemplo.com`, escolaId: "esc_aaaa1111", avisoVersao: "aviso-v2", ciencia: true },
+            data: { sessaoId: "ses_abertaaaaa", nome: `Pessoa ${i}`, email: `p${i}@exemplo.com`, escolaId: "esc_aaaa1111", avisoVersao: "aviso-v3", ciencia: true },
             rawRequest,
           });
         } catch (e) {
@@ -1547,7 +1547,7 @@ test("A04: marca aprovada sem o arquivo oficial não abre sessão real nem gera 
     const item = async (sid) => (await chamarAdmin("sessoes.checklist", { sessaoId: sid })).find((i) => i.item === "Certificado configurado e testado");
     const r = await item("ses_reaaaaaaaa");
     assert.equal(r.ok, false);
-    assert.match(r.detalhe, /arquivo oficial da marca CAIXA/);
+    assert.match(r.detalhe, /arquivo oficial da marca Caixa/);
     const d = await item("ses_demoaaaaaa");
     assert.equal(d.ok, true, d.detalhe);
     await assert.rejects(chamarAdmin("envios.teste", { sessaoId: "ses_reaaaaaaaa", nome: "Pessoa Teste", email: "t@exemplo.com" }), recusa("marca_ausente"));
@@ -1668,7 +1668,7 @@ test("A27/A28: telão do admin sem 'em andamento'; troca de modo aparece mesmo c
 });
 
 /**
- * Simula o arquivo oficial da marca CAIXA no deploy: marcaCaixaDisponivel()
+ * Simula o arquivo oficial da marca Caixa no deploy: marcaCaixaDisponivel()
  * dispensa o arquivo no emulador, e o arquivo real não está no repositório.
  */
 async function comMarcaNoDeploy(fn) {
@@ -1778,7 +1778,7 @@ test("A15 (servidor): ligar o envio em sessão aberta sem marca aprovada ou sem 
       assert.rejects(salvarA15({ certificado: { ativo: true } }), (e) => {
         assert.ok(recusa("certificado")(e));
         assert.equal(e.details.faltam.length, 1);
-        assert.match(e.details.faltam[0], /arquivo oficial da marca CAIXA/);
+        assert.match(e.details.faltam[0], /arquivo oficial da marca Caixa/);
         assert.equal(banco.ler(SES_A15).certificado.ativo, false);
         return true;
       })

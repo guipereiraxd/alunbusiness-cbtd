@@ -155,7 +155,7 @@ const POLITICA = {
 // Versão do template do certificado gravada no job (rastreabilidade).
 const TEMPLATE_CERTIFICADO = "cert-v1";
 
-// Arquivo oficial da nova marca CAIXA para o certificado. Não está no
+// Arquivo oficial da nova marca Caixa para o certificado. Não está no
 // repositório: chega com a aprovação de uso e exige novo deploy das funções.
 // Fica aqui (e não em src/pdf/certificado.js) para o checklist do admin
 // conferir a presença sem carregar pdf-lib.

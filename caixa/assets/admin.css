@@ -1,5 +1,5 @@
 /* ==========================================================================
-   CAIXA · Diagnóstico — administração (/caixa/admin/)
+   Caixa · Diagnóstico — administração (/caixa/admin/)
 
    Por que é assim:
    - Consome os tokens de caixa/assets/caixa.css (--cx-*, DESIGN §9.1) por
@@ -37,7 +37,7 @@
   --ad-erro: var(--cx-erro, #a3261e);
   --ad-erro-fundo: var(--cx-erro-fundo, #fbeceb);
   --ad-aviso: var(--cx-aviso, #8a5a00);
-  --ad-fonte: var(--cx-fonte, Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif);
+  --ad-fonte: var(--cx-fonte, "Fira Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif);
   --ad-raio: var(--cx-raio, 6px);
   --ad-sombra: var(--cx-sombra, 0 1px 2px rgba(17, 20, 24, .06), 0 4px 14px rgba(17, 20, 24, .06));
   --ad-n1: var(--cx-rampa-1, #d9dee6);
@@ -79,9 +79,9 @@
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
 }
 .ad-marcas { display: flex; align-items: center; gap: 10px; flex: none; }
-/* As marcas usam .cab-caixa.pendente/.cab-sep/.cab-alun de caixa.css; aqui
-   só a densidade do cabeçalho do admin. */
-.ad-marcas .cab-caixa.pendente { font-size: 14px; padding: 5px 9px; }
+/* As marcas usam .cab-caixa/.cab-sep/.cab-alun de caixa.css; aqui só a
+   densidade do cabeçalho do admin. */
+.ad-marcas .cab-caixa { height: 20px; }
 .ad-produto { display: flex; flex-direction: column; min-width: 0; flex: 1 1 260px; line-height: 1.25; }
 .ad-produto b { color: var(--ad-tinta); font-size: 14px; }
 .ad-produto span { color: var(--ad-tx-2); font-size: 13px; }
@@ -374,12 +374,10 @@
   .ad-kv { grid-template-columns: 1fr; }
   .ad-kv dt { margin-top: 6px; }
 }
-/* Celular estreito: o aviso "logo oficial pendente" fica (é a regra da
-   marca provisória), então o bloco encolhe e pode quebrar linha. */
+/* Celular estreito: o bloco das marcas encolhe e pode quebrar linha. */
 @media (max-width: 420px) {
   .ad-marcas { flex-wrap: wrap; gap: 8px; max-width: 100%; }
-  .ad-marcas .cab-caixa.pendente { font-size: 13px; padding: 4px 7px; gap: 4px; }
-  .ad-marcas .cab-caixa.pendente small { font-size: 10px; letter-spacing: .02em; }
+  .ad-marcas .cab-caixa { height: 17px; }
   .ad-marcas .cab-alun { height: 12px; }
   .ad-marcas .cab-sep { height: 22px; }
 }

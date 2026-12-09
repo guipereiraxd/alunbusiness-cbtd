@@ -1,4 +1,4 @@
-/* CAIXA · ponte com o servidor → window.CAIXA_API
+/* Caixa · ponte com o servidor → window.CAIXA_API
 
    Todas as páginas /caixa/ (participante, admin e telão) falam com o servidor
    só por funções chamáveis (Cloud Functions 2ª geração, região

@@ -17,7 +17,7 @@ layout: none
        e o emulador local (127.0.0.1:5001, só com ?emu=1 em localhost). -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-nHLbucFxGNzk5myYrgreRngtYN8aH1CM1iTrPekgxuA='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>Diagnóstico de educação corporativa · CAIXA × Alun Business</title>
+  <title>Diagnóstico de educação corporativa · Caixa × Alun Business</title>
   <meta name="description" content="Dez perguntas sobre como a sua escola temática desenvolve competências, integra aprendizagem ao trabalho e contribui para os resultados do negócio.">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#FFFFFF">
@@ -27,7 +27,7 @@ layout: none
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
   <link rel="stylesheet" href="{{ '/caixa/assets/caixa.css' | relative_url }}">
 
   <style>
@@ -37,7 +37,10 @@ layout: none
     body{display:flex;flex-direction:column;min-height:100vh;min-height:100svh}
     main{flex:1 0 auto}
 
-    .lp{padding-top:26px;padding-bottom:44px}
+    /* a abertura inteira é a faixa no azul da marca (caixa.css .faixa-azul),
+       com os planos diagonais por trás e o conteúdo por cima */
+    .lp{position:relative;overflow:hidden;padding-top:26px;padding-bottom:44px}
+    .lp > .wrap{position:relative;z-index:1}
     .lp-grade{display:grid;gap:36px;align-items:start}
     @media (min-width:960px){
       .lp{display:flex;align-items:center;padding-top:72px;padding-bottom:88px}
@@ -49,14 +52,15 @@ layout: none
 
     /* linha da edição: reserva a altura para o título da sessão entrar sem empurrar a página */
     .lp-edicao{display:flex;align-items:baseline;gap:9px;min-height:1.45em;font-size:14px;font-weight:600;
-      line-height:1.45;color:var(--cx-tx-2)}
+      line-height:1.45;color:var(--cx-azul-claro)}
     .lp-edicao::before{content:"";flex:none;width:8px;height:8px;border-radius:1px;background:var(--cx-laranja);
       transform:translateY(-1px)}
 
-    .lp-hero h1{margin-top:12px;font-size:clamp(30px,7.9vw,62px);font-weight:800;letter-spacing:-.036em;
-      line-height:1.05;max-width:14.5em}
-    .lp-hero h1 .lp-caixa{color:var(--cx-azul)}
-    .lp-lead{margin-top:16px;max-width:34em;font-size:clamp(16.5px,2.1vw,20px);line-height:1.55;color:var(--cx-tx)}
+    .lp-hero h1{margin-top:12px;font-size:clamp(31px,8.2vw,64px);font-weight:700;letter-spacing:-.012em;
+      line-height:1.06;max-width:14.5em}
+    /* texto grande: laranja claro sobre o azul passa 3,72:1 (mín. 3 para ≥ 24px) */
+    .lp-hero h1 .lp-caixa{color:var(--cx-laranja-sobre-azul)}
+    .lp-lead{margin-top:16px;max-width:34em;font-size:clamp(16.5px,2.1vw,20px);line-height:1.55;color:#fff}
     @media (min-width:960px){ .lp-lead{margin-top:24px} }
 
     .lp-acao{margin-top:24px}
@@ -67,12 +71,14 @@ layout: none
     @media (min-width:520px){ .lp-cta{width:auto;min-width:300px} }
 
     .lp-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:14px;font-size:15px;
-      font-weight:600;color:var(--cx-tx-2)}
-    .lp-meta span[aria-hidden]{color:var(--cx-linha-2)}
-    .lp-continua{margin-top:12px;font-size:14.5px;color:var(--cx-tx-2)}
+      font-weight:600;color:var(--cx-azul-claro)}
+    .lp-meta span[aria-hidden]{color:rgba(255,255,255,.55)}
+    .lp-continua{margin-top:12px;font-size:14.5px;color:var(--cx-azul-claro)}
 
-    .lp-estado{padding:18px 20px;border:1px solid var(--cx-linha);border-left:4px solid var(--cx-azul);
-      border-radius:0 var(--cx-raio) var(--cx-raio) 0;background:var(--cx-superficie)}
+    /* aviso de estado: cartão branco sobre o azul (texto e foco voltam ao marinho) */
+    .lp-estado{padding:18px 20px;border-left:4px solid var(--cx-laranja);
+      border-radius:0 var(--cx-raio) var(--cx-raio) 0;background:var(--cx-superficie);color:var(--cx-tx)}
+    .lp-estado :focus-visible{outline-color:var(--cx-foco)}
     .lp-estado.encerrada{border-left-color:var(--cx-laranja-txt)}
     .lp-estado-t{font-size:18px;font-weight:700;line-height:1.35;color:var(--cx-tinta)}
     .lp-estado-tx{margin-top:6px;font-size:15.5px;line-height:1.55;color:var(--cx-tx)}
@@ -80,18 +86,19 @@ layout: none
     .lp-estado .bt-sec{margin-top:14px}
 
     /* "Como funciona": ficha lateral, sem nada que antecipe respostas */
-    .lp-como{position:relative;padding:24px 22px 8px;border:1px solid var(--cx-linha);border-radius:var(--cx-raio);
-      background:var(--cx-superficie);box-shadow:var(--cx-sombra)}
-    .lp-como::before{content:"";position:absolute;left:-1px;right:-1px;top:-1px;height:4px;
-      border-radius:var(--cx-raio) var(--cx-raio) 0 0;background:var(--cx-azul)}
+    .lp-como{position:relative;padding:24px 22px 8px;border-radius:var(--cx-raio);color:var(--cx-tx);
+      background:var(--cx-superficie);box-shadow:0 18px 40px -22px rgba(0,19,100,.55)}
+    .lp-como::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;
+      border-radius:var(--cx-raio) var(--cx-raio) 0 0;background:var(--cx-laranja)}
     @media (min-width:960px){ .lp-como{padding:32px 32px 14px} }
     .lp-como-t{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--cx-tx-2)}
     .lp-passos{list-style:none;padding:0;margin:14px 0 0}
     .lp-passos li{display:grid;grid-template-columns:44px 1fr;gap:4px 12px;padding:16px 0;
       border-top:1px solid var(--cx-linha)}
     .lp-passos li:first-child{border-top:0;padding-top:6px}
-    .lp-n{font-size:26px;font-weight:800;line-height:1;letter-spacing:-.04em;color:var(--cx-laranja-txt);
+    .lp-n{font-size:26px;font-weight:700;line-height:1;letter-spacing:-.01em;color:var(--cx-laranja-txt);
       font-variant-numeric:tabular-nums}
+    .lp-como .lp-como-t{color:var(--cx-tx-2)}
     .lp-passos b{display:block;font-size:17px;line-height:1.3;color:var(--cx-tinta)}
     .lp-passos p{margin-top:4px;font-size:15px;line-height:1.5;color:var(--cx-tx-2)}
   </style>
@@ -102,7 +109,7 @@ layout: none
   <header class="cab">
     <div class="cab-in">
       <div class="cab-marcas">
-        <span class="cab-caixa">CAIXA</span>
+        <img class="cab-caixa" src="{{ '/caixa/assets/marca/caixa-logotipo.svg' | relative_url }}" alt="Caixa" width="105" height="25">
         <span class="cab-sep" aria-hidden="true"></span>
         <img class="cab-alun" src="{{ '/caixa/assets/marca/alun-business-preto.png' | relative_url }}" alt="Alun Business" width="448" height="52">
       </div>
@@ -110,16 +117,17 @@ layout: none
     </div>
   </header>
 
-  <main id="conteudo" class="lp">
+  <main id="conteudo" class="lp faixa-azul">
+    <div class="cx-planos" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="wrap lp-grade">
       <section class="lp-hero" aria-labelledby="lp-titulo">
         <div class="regua lp-regua" aria-hidden="true"><i class="f"></i><i class="f"></i><i class="atual"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <p class="lp-edicao" id="lp-edicao">Diagnóstico de educação corporativa</p>
-        <h1 id="lp-titulo">Qual é o próximo nível da educação corporativa da <span class="lp-caixa">CAIXA</span>?</h1>
+        <h1 id="lp-titulo">Qual é o próximo nível da educação corporativa da <span class="lp-caixa">Caixa</span>?</h1>
         <p class="lp-lead">Ajude a identificar como a sua escola temática desenvolve competências, integra aprendizagem ao trabalho e contribui para os resultados do negócio.</p>
 
         <div class="lp-acao" id="lp-acao" aria-live="polite" aria-busy="true">
-          <a class="bt lp-cta" id="lp-cta" role="link" aria-disabled="true">
+          <a class="bt bt-inv lp-cta" id="lp-cta" role="link" aria-disabled="true">
             <span id="lp-cta-tx">Carregando…</span>
             <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10h11M11 5.5 15.5 10 11 14.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </a>
@@ -147,7 +155,7 @@ layout: none
 
   <footer class="rodape">
     <div class="rodape-in">
-      <p>Realização <strong>Alun Business × CAIXA</strong></p>
+      <p>Realização <strong>Alun Business × Caixa</strong></p>
       <p><a href="{{ '/caixa/privacidade/' | relative_url }}">Aviso de privacidade</a></p>
     </div>
   </footer>

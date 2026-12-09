@@ -164,7 +164,7 @@ const unico = () => crypto.randomBytes(4).toString("hex");
 
 /** Jornada completa de um participante; devolve { token, ref }. */
 async function participar(sessaoId, escolaId, { nome, email, pontos, enviarAgora = true }) {
-  const r = await ok("caixaRascunhoCriar", { sessaoId, nome, email, escolaId, avisoVersao: "aviso-v2", ciencia: true });
+  const r = await ok("caixaRascunhoCriar", { sessaoId, nome, email, escolaId, avisoVersao: "aviso-v3", ciencia: true });
   const sel = selecoesPorPontos(pontos);
   const codigos = Object.keys(sel);
   // Salva em duas partes para exercitar a mescla e o controle de versão.
@@ -324,7 +324,7 @@ await passo("público: landing da sessão padrão e por slug, sem pontos nem pó
 
 await passo("cadastro: validações (A03) e rascunho com ordem embaralhada (A04)", async () => {
   const esc = T.escolas[0].id;
-  const base = { sessaoId: T.sid, nome: "Ana", email: "ana@x.com", escolaId: esc, avisoVersao: "aviso-v2", ciencia: true };
+  const base = { sessaoId: T.sid, nome: "Ana", email: "ana@x.com", escolaId: esc, avisoVersao: "aviso-v3", ciencia: true };
   let r = await falha("caixaRascunhoCriar", { ...base, email: "ana@x" }, null, "INVALID_ARGUMENT");
   assert.equal(r.details.campo, "email");
   r = await falha("caixaRascunhoCriar", { ...base, escolaId: "esc_inexistente" }, null, "INVALID_ARGUMENT");
@@ -484,7 +484,7 @@ await passo("painel (admin): supressão k=5, residual fora, modo anônimo sem no
   assert.equal(a.n, 6);
   // Médias da escola A: (22+30+20+15+40+25)/60 = 152/60
   assert.ok(Math.abs(a.media - 152 / 60) < 1e-9, `média ${a.media}`);
-  // Residual (4+1=5) ≥ k=5 continua FORA: a CAIXA cobre só as elegíveis,
+  // Residual (4+1=5) ≥ k=5 continua FORA: a Caixa cobre só as elegíveis,
   // senão a diferença entre dois retratos seguidos isolaria um grupo < k.
   assert.equal(v.pulso.respostas, 6);
   assert.equal(v.pulso.rotuloRespostas, "respostas em escolas elegíveis");
@@ -727,7 +727,7 @@ await passo("invalidação e exclusão de titular atualizam o painel (A10, LGPD)
   await dormir(1700);
   v = await ok("caixaPainel", { sessaoId: T.sid }, T.admin);
   assert.equal(v.escolas.filter((e) => e.status === "elegivel").length, 0, "A agora tem 4 → aguardando");
-  // Sem elegíveis, nada da CAIXA aparece, mesmo com o residual protegido
+  // Sem elegíveis, nada da Caixa aparece, mesmo com o residual protegido
   // (A 4 + B 4 + C 1 = 9 ≥ k): ele nunca entra nos números ao vivo.
   assert.equal(v.pulso.respostas, null);
   assert.equal(v.pulso.media, null);
@@ -753,7 +753,7 @@ await passo("encerrar: landing avisa, novas conclusões bloqueadas, jobs seguem 
   assert.equal(p.motivo, "encerrada");
   const e = await falha("caixaEnviar", { token: pendente.token, chave: "x" }, null, "FAILED_PRECONDITION");
   assert.equal(e.details.motivo, "encerrada");
-  await falha("caixaRascunhoCriar", { sessaoId: T.sid, nome: "Nova", email: "nova@x.com", escolaId: T.escolas[0].id, avisoVersao: "aviso-v2", ciencia: true }, null, "FAILED_PRECONDITION");
+  await falha("caixaRascunhoCriar", { sessaoId: T.sid, nome: "Nova", email: "nova@x.com", escolaId: T.escolas[0].id, avisoVersao: "aviso-v3", ciencia: true }, null, "FAILED_PRECONDITION");
   const depois = (await fsdb.collection("caixa_envios").where("sessaoId", "==", T.sid).get()).docs.map((d) => [d.id, d.get("status")]);
   assert.deepEqual(depois, antes, "fechar a coleta não cancela jobs");
   await falha("caixaAdmin", { acao: "sessoes.transicionar", dados: { sessaoId: T.sid, transicao: "reabrir" } }, T.admin, "INVALID_ARGUMENT");
@@ -890,7 +890,7 @@ await passo("auditoria registra ações sem PII em claro", async () => {
 });
 
 await passo("manutenção: apaga rascunho expirado e mail de aceito após 7 dias", async () => {
-  const c = await ok("caixaRascunhoCriar", { sessaoId: T.sid, nome: "Abandonou", email: "abandono@x.com", escolaId: T.escolas[0].id, avisoVersao: "aviso-v2", ciencia: true });
+  const c = await ok("caixaRascunhoCriar", { sessaoId: T.sid, nome: "Abandonou", email: "abandono@x.com", escolaId: T.escolas[0].id, avisoVersao: "aviso-v3", ciencia: true });
   const ref = fsdb.collection("caixa_rascunhos").doc(cripto.hashToken(c.token));
   await ref.update({ expiraEm: Timestamp.fromMillis(AGORA - MIN) });
   const st = await envios.manutencao({ agora: new Date(AGORA) });

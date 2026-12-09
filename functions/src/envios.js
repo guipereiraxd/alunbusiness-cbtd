@@ -274,7 +274,7 @@ function marcaPendenteEmSessaoReal(sessao) {
 }
 
 const MSG_MARCA_PENDENTE =
-  "Arquivo oficial da marca CAIXA ausente no deploy (functions/assets/marca/caixa-oficial.png): o certificado de sessão real não sai com o marcador.";
+  "Arquivo oficial da marca Caixa ausente no deploy (functions/assets/marca/caixa-oficial.png): o certificado de sessão real não sai com o marcador.";
 
 /** Gera PDF + mensagem para uma pessoa. Reutilizado pelo envio de teste. */
 async function prepararMensagem({ sessao, nome, email, codigo, deps }) {

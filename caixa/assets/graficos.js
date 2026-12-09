@@ -1,4 +1,4 @@
-/* CAIXA · Telão — gráficos em SVG inline, sem biblioteca externa.
+/* Caixa · Telão — gráficos em SVG inline, sem biblioteca externa.
 
    Por que tudo aqui é desenhado à mão: o telão roda num site estático sem
    bundler e não pode carregar script de terceiros não aprovado. Cada gráfico
@@ -265,7 +265,7 @@ window.CAIXA_GRAFICOS = (function () {
     return ul;
   }
 
-  /* ══ B · colunas agrupadas (Brasil × EUA × CAIXA [× escola]) ═══════
+  /* ══ B · colunas agrupadas (Brasil × EUA × Caixa [× escola]) ═══════
      cfg = { titulo, categorias:[{rotulo, sub, subLang}], agrupar:bool,
              series:[{ id, rotulo, curto, corVar, valores:[4]|null,
                        contagens:[4]|null, extra }] }

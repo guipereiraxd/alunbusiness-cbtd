@@ -1,4 +1,4 @@
-/* CAIXA × Alun Business · base visual compartilhada.
+/* Caixa × Alun Business · base visual compartilhada.
 
    Um arquivo só para tokens e utilitários, porque três frentes dependem dele:
    as páginas do participante, o admin (/caixa/admin/) e o telão
@@ -6,109 +6,132 @@
    (DESIGN §9.1): admin.css e telao.css leem essas variáveis. Trocar um valor
    aqui muda as três frentes de uma vez; trocar um nome quebra as outras duas.
 
-   ── Paleta PROVISÓRIA ──────────────────────────────────────────────────
-   Os arquivos oficiais da nova marca CAIXA (lançada em 09/11/2026) ainda não
-   chegaram. Os valores de azul e laranja abaixo NÃO são os códigos oficiais:
-   são aproximações sóbrias para a experiência funcionar e passar contraste.
-   Cada um está marcado "provisório — substituir pelos códigos do manual da
-   nova marca". Ao receber o manual, troque só os valores e rode de novo o
-   cálculo de contraste (a tabela abaixo precisa continuar passando).
-
-   O logo CAIXA não é desenhado nem imitado em lugar nenhum: nas páginas
-   públicas aparece um wordmark textual neutro (.cab-caixa, fonte do sistema,
-   cor de texto); no admin e no telão, o placeholder explícito
-   (.cab-caixa.pendente, com borda tracejada e a legenda escrita no HTML).
+   ── Identidade: nova marca Caixa (Central da Marca, marca.caixa.gov.br) ──
+   Os valores vêm dos tokens publicados pela própria Central da Marca
+   (--base-color--*, conferidos em 09/12/2026). O nome do token de origem
+   está ao lado de cada cor. Ficam marcados "derivado" só os tons que a
+   paleta oficial não tem (fundos de estado e a borda de 3:1); eles são
+   misturas dos oficiais, não cores novas.
+     azul da marca     blue-500  #0033FF  fundos de destaque, botão, links
+     marinho           blue-900  #001364  títulos e texto padrão da marca
+     laranja           orange-500 #FF8A16 acento; NUNCA texto sobre claro
+     neutros           gray-100 #F4F5F7 · gray-200 #E2E5EB · gray-600 #525866
+   Tipografia: Caixa Display (títulos) e Caixa Text (texto) são fontes
+   proprietárias da Caixa e NÃO são distribuídas aqui. A pilha pede as duas
+   pelo nome (máquinas da Caixa com a fonte instalada usam a original) e cai
+   na Fira Sans (Google Fonts, licença OFL), a substituta livre mais próxima:
+   humanista, de proporções estreitas e terminais abertos. Títulos em 700,
+   como a Central da Marca; espaçamento entre letras quase neutro.
+   Forma: raios de 12px em cartões e campos, botões em pílula (999px), como
+   os componentes da Central da Marca.
+   Logo: arquivo oficial da Central da Marca (marca/caixa-logotipo.svg),
+   intacto, no cabeçalho de todas as páginas; uso autorizado pelo
+   responsável do projeto em 09/12/2026. O PDF do certificado segue o
+   fluxo próprio (functions/assets/marca/caixa-oficial.png + marcaAprovada).
+   Grafismo: a marca usa planos diagonais derivados do X do símbolo. Aqui
+   só há planos diagonais genéricos (.cx-planos), sem redesenhar o X. Os
+   arquivos oficiais de grafismo exigem login na Central da Marca.
 
    ── Contraste WCAG 2.2 (razões calculadas por script, fórmula WCAG 2.x) ──
    Texto normal exige 4,5:1; texto grande e limites de componente, 3:1.
-     --cx-tinta      sobre --cx-fundo 16,33 · --cx-fundo-2 15,17 · --cx-superficie 17,23
-     --cx-tx         sobre --cx-fundo 12,00 · --cx-fundo-2 11,14 · --cx-superficie 12,67 · --cx-azul-claro 10,83
-     --cx-tx-2       sobre --cx-fundo  6,39 · --cx-fundo-2  5,93 · --cx-superficie  6,74 · --cx-azul-claro  5,76
-     --cx-azul       sobre --cx-fundo  7,67 · --cx-superficie 8,10 · --cx-azul-claro 6,92
-     --cx-azul-escuro sobre --cx-fundo 11,72
-     branco          sobre --cx-azul   8,10 · --cx-azul-escuro 12,37
-     --cx-laranja-txt sobre --cx-fundo 5,23 · --cx-superficie 5,52 · --cx-fundo-2 4,86
-     --cx-cta-tx     sobre --cx-cta-fundo 5,05 · --cx-cta-fundo-hover 6,98
-     --cx-cta-fundo  contra --cx-fundo 4,78 (limite do botão, mín. 3)
-     --cx-erro       sobre --cx-erro-fundo 5,75 · --cx-fundo 6,23
-     --cx-ok         sobre --cx-ok-fundo   5,71 · --cx-fundo 6,17
-     --cx-aviso      sobre --cx-aviso-fundo 5,81 · --cx-fundo 6,00
-     --cx-linha-2    contra --cx-fundo 3,14 · --cx-superficie 3,32 (borda de campo, mín. 3)
-     --cx-foco       contra --cx-fundo 11,72 · --cx-superficie 12,37 (anel de foco, mín. 3)
-     --cx-laranja    contra --cx-fundo 2,38 → REPROVA como texto e como sinal
-                     único: só decorativo, ou sobre escuro (--cx-azul-escuro 4,93;
-                     --cx-tinta sobre ele 6,87). Texto laranja = --cx-laranja-txt.
-   Rampa ordinal --cx-rampa-1…4 (um matiz só, ardósia, do claro ao escuro):
-     texto --cx-tinta sobre -1 11,35 · sobre -2 6,73
-     texto branco     sobre -3  5,11 · sobre -4 12,48
-     degraus vizinhos: 1→fundo 1,44 · 2→1 1,69 · 3→2 2,00 · 4→3 2,44
-     -1 e -2 ficam abaixo de 3:1 contra o fundo: como preenchimento, ponha
-     borda --cx-linha-2 ou rótulo de texto. A rampa não usa verde, azul
-     saturado nem laranja para não se confundir com as séries abaixo.
-   Séries de comparação (gráficos do telão):
-     --cx-serie-br    contra --cx-fundo 4,78 · branco sobre ela 5,05
-     --cx-serie-eua   contra --cx-fundo 4,53 · branco sobre ela 4,78
-     --cx-serie-caixa contra --cx-fundo 3,48 · --cx-tinta sobre ela 4,70
-                      (branco sobre ela 3,67 → REPROVA para texto)
+     --cx-tinta      sobre --cx-fundo 15,07 · --cx-fundo-2 13,03 · --cx-superficie 16,44 · --cx-azul-claro 12,55
+     --cx-tx         = --cx-tinta (mesmas razões); a hierarquia vem do peso e do tamanho
+     --cx-tx-2       sobre --cx-fundo  6,53 · --cx-fundo-2  5,65 · --cx-superficie  7,13 · --cx-azul-claro  5,44
+     --cx-azul       sobre --cx-fundo  6,60 · --cx-superficie 7,20 · --cx-azul-claro 5,49
+     branco          sobre --cx-azul   7,20 · --cx-cta-fundo-hover 9,24 · --cx-azul-escuro 16,44
+     sobre o AZUL (faixa de destaque): branco 7,20 · --cx-azul-claro 5,49 ·
+       --cx-laranja-sobre-azul 3,72 (só texto grande ≥ 24px, ou negrito ≥ 18,7px) ·
+       --cx-laranja 3,05 (só preenchimento e limite de componente, nunca texto).
+       Anel de foco sobre o azul = branco (o marinho dá 2,28 e reprova).
+     --cx-laranja-txt sobre --cx-fundo 5,38 · --cx-superficie 5,87 · --cx-fundo-2 4,65
+     --cx-cta-tx     sobre --cx-cta-fundo 7,20 · --cx-cta-fundo-hover 9,24
+     --cx-cta-fundo  contra --cx-fundo 6,60 (limite do botão, mín. 3)
+     --cx-erro       sobre --cx-erro-fundo 4,67 · --cx-fundo 4,97 · --cx-superficie 5,42
+     --cx-ok         sobre --cx-ok-fundo   5,83 · --cx-fundo 6,07
+       (o verde de sistema #00862E dá 4,33 no fundo e reprova como texto;
+        por isso o texto de sucesso usa o verde escuro da paleta estendida)
+     --cx-aviso      sobre --cx-aviso-fundo 5,37 · --cx-fundo 5,38
+     --cx-linha-2    contra --cx-fundo 3,55 · --cx-superficie 3,87 · --cx-fundo-2 3,06 (borda de campo, mín. 3)
+     --cx-foco       contra --cx-fundo 15,07 · --cx-superficie 16,44 · --cx-azul-claro 12,55
+     --cx-laranja    contra --cx-superficie 2,36 → REPROVA como texto e como sinal
+                     único no claro: só decorativo, ou sobre o marinho (6,97)
+                     e o azul (3,05). Texto laranja no claro = --cx-laranja-txt.
+   Rampa ordinal --cx-rampa-1…4 (um matiz só, os azuis da marca, do claro
+   ao escuro; validada com scripts/validate_palette.js da skill dataviz:
+   monotônica, ΔL ≥ 0,06, matiz único, ponta clara 2,65:1 sobre branco):
+     -1 blue-300 #8099FF · -2 blue-400 #4166FF · -3 blue-700 #012AD3 · -4 blue-900 #001364
+     texto --cx-tinta sobre -1 6,20 · branco sobre -2 4,60 · sobre -3 9,24 · sobre -4 16,44
+   Séries de comparação (gráficos do telão, superfície branca), ordem fixa
+   br → eua → caixa → escola, todas da paleta oficial; validadas em todos os
+   pares: pior ΔE daltonismo 12,3 (protan, eua↔caixa), tritan 15,5, visão
+   normal ≥ 15, contraste ≥ 3:1 sobre #FFFFFF:
+     --cx-serie-br     orange-950 #AE4201 · 5,87
+     --cx-serie-eua    purple-light #AD74EF · 3,22
+     --cx-serie-caixa  blue-500 #0033FF · 7,20 (a Caixa no azul dela)
+     --cx-serie-escola pink-light #F25A94 · 3,15 (4ª série, só no telão)
+     --cx-serie-media  orange-900 #D95C04 · 3,83 (média por escola; aparece
+                       junto da rampa azul, por isso é laranja)
    Cor nunca é o único sinal: séries e degraus levam rótulo ou padrão. */
 
 :root{
   color-scheme:light;
 
   /* superfícies */
-  --cx-fundo:#F7F9FB;          /* claro, quase branco */
-  --cx-fundo-2:#ECF1F6;        /* cinza-azulado muito claro */
+  --cx-fundo:#F4F5F7;          /* gray-100 (background subtle) */
+  --cx-fundo-2:#E2E5EB;        /* gray-200 (background container) */
   --cx-superficie:#FFFFFF;     /* cartões e campos */
 
   /* texto */
-  --cx-tinta:#0A1C2E;          /* títulos e texto forte */
-  --cx-tx:#22344A;             /* corpo */
-  --cx-tx-2:#4E5D6E;           /* secundário, legendas */
+  --cx-tinta:#001364;          /* blue-900 (content default): títulos e texto forte */
+  --cx-tx:#001364;             /* blue-900: corpo (o blue-800 ficou elétrico demais em texto corrido) */
+  --cx-tx-2:#525866;           /* gray-600: secundário, legendas */
 
   /* linhas */
-  --cx-linha:#D6DEE7;          /* divisória decorativa (não é limite de componente) */
-  --cx-linha-2:#7D8FA3;        /* borda de campo e controle: passa 3:1 */
+  --cx-linha:#E2E5EB;          /* gray-200: divisória decorativa (não é limite de componente) */
+  --cx-linha-2:#7A8291;        /* derivado (entre gray-300 e gray-600): borda de campo, passa 3:1 */
 
-  /* marca — provisório — substituir pelos códigos do manual da nova marca */
-  --cx-azul:#164F96;           /* provisório — estrutural */
-  --cx-azul-escuro:#0B3466;    /* provisório */
-  --cx-azul-claro:#E6EEF8;     /* provisório — fundo suave */
-  --cx-laranja:#F08A24;        /* provisório — destaque decorativo, nunca texto no claro */
-  --cx-laranja-txt:#A94F00;    /* provisório — laranja que passa 4,5:1 no claro */
-  --cx-cta-fundo:#B84F08;      /* provisório — botão primário */
+  /* marca */
+  --cx-azul:#0033FF;           /* blue-500 (brand primary) */
+  --cx-azul-escuro:#001364;    /* blue-900 (background deep) */
+  --cx-azul-claro:#D8E0FF;     /* blue-100 a 60% sobre branco (brand primary subtle alpha 60) */
+  --cx-laranja:#FF8A16;        /* orange-500 (brand secondary): acento, nunca texto no claro */
+  --cx-laranja-txt:#AE4201;    /* orange-950: laranja que passa 4,5:1 no claro */
+  --cx-laranja-sobre-azul:#FFA743; /* orange-450: destaque de texto GRANDE sobre o azul */
+  --cx-cta-fundo:#0033FF;      /* blue-500: botão primário */
   --cx-cta-tx:#FFFFFF;
-  --cx-cta-fundo-hover:#963F04;/* provisório */
+  --cx-cta-fundo-hover:#012AD3;/* blue-700 (brand primary dark) */
 
   /* estados */
-  --cx-ok:#1D6B3F;      --cx-ok-fundo:#E7F3EC;
-  --cx-erro:#B42318;    --cx-erro-fundo:#FDECEA;
-  --cx-aviso:#8A5300;   --cx-aviso-fundo:#FFF4E0;
-  --cx-foco:#0B3466;
+  --cx-ok:#206946;      --cx-ok-fundo:#E6F4EA;    /* green-dark (estendida); fundo derivado */
+  --cx-erro:#D01D1C;    --cx-erro-fundo:#FCEAEA;  /* system-error; fundo derivado */
+  --cx-aviso:#AE4201;   --cx-aviso-fundo:#FFF3E6; /* orange-950; fundo derivado de orange-100 */
+  --cx-foco:#001364;    /* marinho: o foco não se confunde com a seleção, que é azul */
 
-  /* tipografia: Inter vem do Google Fonts em cada página; sem ela, cai na
-     fonte do sistema sem mudar a métrica de forma perceptível */
-  --cx-fonte:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
-  --cx-fonte-disp:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
-  /* o wordmark textual CAIXA usa a fonte do sistema de propósito: não é,
-     e não deve parecer, a tipografia da marca */
+  /* tipografia (ver nota no topo: Caixa Display/Text só se instaladas) */
+  --cx-fonte:'Caixa Text','Caixa Text Office','Fira Sans',system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;
+  --cx-fonte-disp:'Caixa Display','Fira Sans',system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;
   --cx-fonte-sistema:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
 
   /* forma */
-  --cx-raio:8px;
-  --cx-sombra:0 1px 2px rgba(10,28,46,.06),0 10px 28px -14px rgba(10,28,46,.22);
+  --cx-raio:12px;              /* radius-12 da Central da Marca */
+  --cx-raio-g:24px;            /* radius-24: blocos grandes */
+  --cx-raio-pilula:999px;      /* radius-pill: botões */
+  --cx-sombra:0 1px 2px rgba(0,19,100,.06),0 10px 28px -14px rgba(0,19,100,.22);
   --cx-max:44rem;              /* largura de leitura (~704px) */
   --cx-max-larga:72rem;        /* largura de página (~1152px) */
 
-  /* rampa SEQUENCIAL de um matiz (ardósia), do claro ao escuro, escalas 1–4 */
-  --cx-rampa-1:#C7D3E1;
-  --cx-rampa-2:#8FA4BC;
-  --cx-rampa-3:#557090;
-  --cx-rampa-4:#1F3550;
+  /* rampa SEQUENCIAL de um matiz (azuis da marca), do claro ao escuro, níveis 1–4 */
+  --cx-rampa-1:#8099FF;        /* blue-300 */
+  --cx-rampa-2:#4166FF;        /* blue-400 */
+  --cx-rampa-3:#012AD3;        /* blue-700 */
+  --cx-rampa-4:#001364;        /* blue-900 */
 
   /* séries de comparação */
-  --cx-serie-br:#2E7D4F;       /* verde */
-  --cx-serie-eua:#3D6FD1;      /* azul distinto do --cx-azul (mais claro e saturado) */
-  --cx-serie-caixa:#D2680A;    /* laranja (provisório, acompanha a marca) */
+  --cx-serie-br:#AE4201;       /* orange-950 */
+  --cx-serie-eua:#AD74EF;      /* extended purple-light */
+  --cx-serie-caixa:#0033FF;    /* blue-500 */
+  --cx-serie-escola:#F25A94;   /* extended pink-light */
+  --cx-serie-media:#D95C04;    /* orange-900 */
 }
 
 /* ── base ─────────────────────────────────────────────────────────── */
@@ -118,7 +141,7 @@ body{margin:0;min-height:100vh;background:var(--cx-fundo);color:var(--cx-tx);
   font:400 17px/1.6 var(--cx-fonte);-webkit-font-smoothing:antialiased;
   text-rendering:optimizeLegibility}
 h1,h2,h3,h4{margin:0;color:var(--cx-tinta);font-family:var(--cx-fonte-disp);
-  font-weight:800;letter-spacing:-.026em;line-height:1.12;text-wrap:balance}
+  font-weight:700;letter-spacing:-.008em;line-height:1.15;text-wrap:balance}
 p,ul,ol,dl,dd,figure{margin:0}
 a{color:var(--cx-azul);text-underline-offset:.18em;text-decoration-thickness:1px}
 a:hover{text-decoration-thickness:2px}
@@ -153,11 +176,11 @@ strong,b{font-weight:700;color:var(--cx-tinta)}
 .rot{display:block;font-size:12.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
   color:var(--cx-laranja-txt);line-height:1.4}
 
-/* botão primário: laranja escuro com texto branco (5,05:1); alvo ≥ 48px */
+/* botão primário: pílula no azul da marca, texto branco (7,20:1); alvo ≥ 48px */
 .bt{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;
-  padding:12px 26px;border:0;border-radius:var(--cx-raio);background:var(--cx-cta-fundo);
-  color:var(--cx-cta-tx);font-family:var(--cx-fonte);font-size:16.5px;font-weight:650;
-  letter-spacing:-.005em;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;
+  padding:12px 28px;border:0;border-radius:var(--cx-raio-pilula);background:var(--cx-cta-fundo);
+  color:var(--cx-cta-tx);font-family:var(--cx-fonte);font-size:16.5px;font-weight:600;
+  letter-spacing:0;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;
   transition:background-color .16s ease,transform .08s ease;-webkit-tap-highlight-color:transparent}
 .bt:hover{background:var(--cx-cta-fundo-hover);text-decoration:none}
 .bt:active{transform:translateY(1px)}
@@ -166,15 +189,51 @@ strong,b{font-weight:700;color:var(--cx-tinta)}
   color:var(--cx-tx-2);box-shadow:inset 0 0 0 1px var(--cx-linha)}
 .bt[aria-busy="true"]{cursor:progress}
 
-/* botão secundário: contorno com limite de 3:1 */
+/* botão secundário: pílula de contorno no azul da marca (7,20:1 no branco) */
 .bt-sec{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;
-  padding:12px 22px;border:1.5px solid var(--cx-linha-2);border-radius:var(--cx-raio);
-  background:var(--cx-superficie);color:var(--cx-tinta);font-family:var(--cx-fonte);font-size:16px;
+  padding:12px 24px;border:1.5px solid var(--cx-azul);border-radius:var(--cx-raio-pilula);
+  background:var(--cx-superficie);color:var(--cx-azul);font-family:var(--cx-fonte);font-size:16px;
   font-weight:600;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;
   transition:border-color .16s ease,background-color .16s ease;-webkit-tap-highlight-color:transparent}
-.bt-sec:hover{border-color:var(--cx-tinta);background:var(--cx-fundo-2)}
+.bt-sec:hover{border-color:var(--cx-cta-fundo-hover);background:var(--cx-azul-claro);color:var(--cx-cta-fundo-hover)}
 .bt-sec:focus-visible{outline:3px solid var(--cx-foco);outline-offset:3px}
-.bt-sec[disabled]{cursor:not-allowed;color:var(--cx-tx-2);border-color:var(--cx-linha)}
+.bt-sec[disabled]{cursor:not-allowed;color:var(--cx-tx-2);border-color:var(--cx-linha);background:var(--cx-superficie)}
+
+/* ── faixa no azul da marca ───────────────────────────────────────
+   Superfície de destaque da nova marca (o azul chapado da Central da Marca).
+   Dentro dela: texto branco (7,20:1), apoio em --cx-azul-claro (5,49:1),
+   foco em branco (o marinho reprova sobre o azul) e botão invertido. */
+.faixa-azul{background:var(--cx-azul);color:#fff}
+.faixa-azul h1,.faixa-azul h2,.faixa-azul h3,.faixa-azul strong{color:#fff}
+.faixa-azul a:not(.bt):not(.bt-inv){color:#fff}
+.faixa-azul :focus-visible{outline-color:#fff}
+.faixa-azul .regua i{background:rgba(255,255,255,.28)}
+.faixa-azul .regua i.f{background:#fff}
+.faixa-azul .regua i.atual,.faixa-azul .regua i.f.atual{background:var(--cx-laranja);box-shadow:none}
+
+/* botão invertido (para a faixa azul): pílula branca, texto no azul (7,20:1) */
+.bt-inv{background:#fff;color:var(--cx-azul)}
+.bt-inv:hover{background:var(--cx-azul-claro);color:var(--cx-cta-fundo-hover)}
+.bt-inv:focus-visible{outline-color:#fff}
+.bt-inv[aria-disabled="true"]{background:transparent;color:#fff;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.55)}
+
+/* ── grafismo provisório: planos diagonais ────────────────────────
+   Dois planos em 45°, ecoando a linguagem de planos da nova marca sem
+   desenhar o X do símbolo nem o logo. Puramente decorativo (aria-hidden)
+   e estático: não anima nem pisca.
+   <div class="cx-planos" aria-hidden="true"><i></i><i></i><i></i></div>
+   O pai precisa de position:relative e overflow:hidden. */
+.cx-planos{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.cx-planos i{position:absolute;display:block}
+/* plano 1: laranja, cunha que sobe do canto inferior direito */
+.cx-planos i:nth-child(1){right:0;bottom:0;width:min(46vw,620px);height:min(46vw,620px);
+  background:var(--cx-laranja);clip-path:polygon(100% 18%,100% 100%,18% 100%)}
+/* plano 2: azul mais escuro, faixa diagonal por trás do laranja */
+.cx-planos i:nth-child(2){right:0;bottom:0;width:min(64vw,860px);height:min(64vw,860px);
+  background:var(--cx-cta-fundo-hover);clip-path:polygon(100% 0,100% 30%,30% 100%,0 100%)}
+/* plano 3: claro translúcido, o "brilho" do plano no alto */
+.cx-planos i:nth-child(3){right:0;top:0;width:min(30vw,400px);height:min(30vw,400px);
+  background:rgba(255,255,255,.10);clip-path:polygon(0 0,100% 0,100% 100%)}
 
 /* link com cara de link, em <a> ou <button> */
 .lk{display:inline;padding:0;border:0;background:none;color:var(--cx-azul);font:inherit;
@@ -208,33 +267,31 @@ strong,b{font-weight:700;color:var(--cx-tinta)}
 .regua i.f.atual{background:var(--cx-azul);box-shadow:0 3px 0 0 var(--cx-laranja)}
 
 /* ── cabeçalho de co-branding ─────────────────────────────────────────
-   CAIXA lidera, Alun Business assina a realização.
+   Caixa lidera, Alun Business assina a realização.
    <header class="cab"><div class="cab-in">
      <div class="cab-marcas">
-       <span class="cab-caixa">CAIXA</span>                     ← público
-       <span class="cab-caixa pendente">CAIXA <small>· logo oficial pendente</small></span>  ← admin/telão
+       <img class="cab-caixa" src="/caixa/assets/marca/caixa-logotipo.svg"
+            alt="Caixa" width="105" height="25">            ← todas as páginas
        <span class="cab-sep" aria-hidden="true"></span>
        <img class="cab-alun" src="/caixa/assets/marca/alun-business-preto.png"
             alt="Alun Business" width="448" height="52">
      </div>
      <p class="cab-ctx">…</p>                                     ← opcional
    </div></header>
-   O PNG da Alun Business não tem margem transparente (alfa ocupa 448×52),
-   então a altura do CSS é a altura visível da marca. */
+   O logo da Caixa é o arquivo oficial da Central da Marca, intacto
+   (caixa-logotipo.svg, 105,12×25, sem margem): só se reduz em proporção,
+   nunca se recolore, recorta ou distorce. O PNG da Alun Business também não
+   tem margem transparente (alfa ocupa 448×52); nos dois, a altura do CSS é
+   a altura visível da marca. A Caixa fica maior porque lidera. */
 .cab{background:var(--cx-superficie);border-bottom:1px solid var(--cx-linha)}
 .cab-in{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;
   max-width:var(--cx-max-larga);min-height:60px;margin:0 auto;padding:10px 20px}
 @media (min-width:720px){ .cab-in{min-height:68px;padding-left:32px;padding-right:32px} }
 .cab-marcas{display:flex;align-items:center;gap:14px;min-width:0}
-.cab-caixa{flex:none;font-family:var(--cx-fonte-sistema);font-size:19px;font-weight:700;
-  letter-spacing:.06em;line-height:1;color:var(--cx-tinta)}
-.cab-caixa.pendente{display:inline-flex;align-items:baseline;gap:6px;padding:7px 11px;
-  border:1.5px dashed var(--cx-linha-2);border-radius:4px;font-size:15px}
-.cab-caixa.pendente small{font-size:11px;font-weight:600;letter-spacing:.04em;
-  text-transform:uppercase;color:var(--cx-tx-2)}
+.cab-caixa{flex:none;display:block;width:auto;height:20px}
 .cab-sep{flex:none;width:1px;height:26px;background:var(--cx-linha-2)}
 .cab-alun{flex:none;display:block;width:auto;height:14px}
-@media (min-width:720px){ .cab-caixa{font-size:21px} .cab-alun{height:16px} .cab-sep{height:30px} }
+@media (min-width:720px){ .cab-caixa{height:24px} .cab-alun{height:16px} .cab-sep{height:30px} }
 .cab-ctx{margin:0;font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--cx-tx-2);
   text-align:right;line-height:1.35}
 @media (max-width:639px){ .cab-ctx{display:none} }

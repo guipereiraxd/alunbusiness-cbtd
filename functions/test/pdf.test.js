@@ -28,7 +28,7 @@ const FIM_CABECALHO = 64 + 46;
 const FILETE_RODAPE = ALTURA - 116;
 
 const BASE = {
-  titulo: 'Qual é o próximo nível da educação corporativa da CAIXA?',
+  titulo: 'Qual é o próximo nível da educação corporativa da Caixa?',
   dataTexto: '1º de dezembro de 2026',
   codigo: 'CX-7K3M-Q9TP',
   signatario: 'Guilherme Pereira | Alun Business',
@@ -75,7 +75,7 @@ function conferirLimites(bytes, dados) {
   const ws = palavras(bytes);
   assert.ok(ws.length > 20, 'deveria haver texto extraível');
   const rodape = new Set(['REALIZAÇÃO', ...String(dados.signatario || '').split(/\s+|\|/)].filter(Boolean));
-  const cabecalho = new Set(['CAIXA', 'marca', 'oficial', 'pendente', 'CÓDIGO', dados.codigo]);
+  const cabecalho = new Set(['Caixa', 'marca', 'oficial', 'pendente', 'CÓDIGO', dados.codigo]);
   for (const w of ws) {
     assert.ok(w.xMin >= MARGEM - 1 && w.xMax <= LARGURA - MARGEM + 1, `fora da margem: ${JSON.stringify(w)}`);
     assert.ok(w.yMin >= 0 && w.yMax <= ALTURA, `fora da página: ${JSON.stringify(w)}`);
@@ -123,7 +123,7 @@ test('nome curto: PDF A4 paisagem, metadados, texto do PRD e tamanho', async () 
   for (const trecho of [
     'Certificado de participação',
     'A Alun Business agradece a participação de Ana Lúcia na palestra',
-    `${BASE.titulo}, realizada em ${BASE.dataTexto}, em conjunto com a CAIXA, contribuindo para a reflexão`
+    `${BASE.titulo}, realizada em ${BASE.dataTexto}, em conjunto com a Caixa, contribuindo para a reflexão`
       + ' sobre o futuro da educação corporativa e dos ecossistemas de aprendizagem.',
     'CX-7K3M-Q9TP',
     'Guilherme Pereira',
@@ -241,7 +241,7 @@ test('não imprime dados que não pertencem ao certificado', async () => {
   }
 });
 
-test('marca CAIXA: marcador pendente sem aprovação; arquivo oficial só com aprovação', async () => {
+test('marca Caixa: marcador pendente sem aprovação; arquivo oficial só com aprovação', async () => {
   // Qualquer PNG serve de "arquivo oficial" para exercitar o caminho.
   const png = fs.readFileSync(path.join(__dirname, '..', 'assets', 'marca', 'alun-business-preto.png'));
   const semAprovar = await gerarCertificado({ ...BASE, nome: 'Ana' }, { marcaCaixaPng: png });
@@ -288,7 +288,7 @@ test('e-mail: texto do PRD RF-10 em texto simples e HTML', () => {
   assert.equal(text, [
     'Olá, Ana!',
     '',
-    'Obrigado por participar da nossa reflexão sobre a evolução da educação corporativa na CAIXA. '
+    'Obrigado por participar da nossa reflexão sobre a evolução da educação corporativa na Caixa. '
       + 'A sua contribuição ajuda a transformar o diagnóstico em oportunidades concretas de '
       + 'desenvolvimento e geração de valor.',
     '',

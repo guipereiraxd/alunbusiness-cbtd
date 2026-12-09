@@ -9,13 +9,13 @@
 // - k = max(5, sessao.privacidade.k) — o limiar só pode subir.
 // - n = 0 → "sem_respostas"; 0 < n < k → "aguardando" (nada da escola é
 //   revelado, nem o n); n ≥ k → "elegivel".
-// - As escolas "aguardando" ficam FORA de toda estatística CAIXA (total,
+// - As escolas "aguardando" ficam FORA de toda estatística Caixa (total,
 //   distribuição, médias, ROI, recomendações), mesmo quando somam ≥ k: a
-//   cobertura CAIXA é só a das elegíveis, com o rótulo de cobertura. Assim
-//   nem "total CAIXA − soma das elegíveis" nem a DIFERENÇA ENTRE DOIS
+//   cobertura Caixa é só a das elegíveis, com o rótulo de cobertura. Assim
+//   nem "total Caixa − soma das elegíveis" nem a DIFERENÇA ENTRE DOIS
 //   RETRATOS SEGUIDOS (o telão atualiza a cada poucos segundos) isola um
 //   grupo < k: uma resposta numa escola protegida só muda o status dela e a
-//   contagem de escolas com respostas; os números da CAIXA só andam quando
+//   contagem de escolas com respostas; os números da Caixa só andam quando
 //   uma escola elegível recebe resposta ou quando uma escola cruza k (salto
 //   de ≥ k de uma vez). PRD §7.2 (supressão complementar) e A13.
 //   Incluir o residual "quando somasse ≥ k" vazava as respostas e o nível do

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   CAIXA · Diagnóstico de Maturidade em Educação Corporativa
+   Caixa · Diagnóstico de Maturidade em Educação Corporativa
    Administração — /caixa/admin/
 
    Por que esta página é assim:
@@ -1121,7 +1121,7 @@
       campo({ id: "cf-cert-titulo", rotulo: "Título da palestra no certificado", valor: cert.titulo, desab: !op, max: 180, largo: true, entrada: "a15" }) +
       campo({ id: "cf-cert-data", rotulo: "Data por extenso", valor: cert.dataTexto, desab: !op, max: 60, ajuda: "Ex.: 8 de dezembro de 2026", entrada: "a15" }) +
       campo({ id: "cf-cert-sig", rotulo: "Signatário (só se aprovado)", valor: cert.signatario, desab: !op, max: 120, entrada: "a15" }) +
-      campo({ id: "cf-cert-marca", rotulo: "Uso das marcas CAIXA e Alun Business aprovado para o certificado", tipo: "checkbox",
+      campo({ id: "cf-cert-marca", rotulo: "Uso das marcas Caixa e Alun Business aprovado para o certificado", tipo: "checkbox",
               valor: !!cert.marcaAprovada, desab: !op, muda: "a15" }) +
       campo({ id: "cf-cert-susp", rotulo: "Motivo da suspensão (se o envio ficar desligado)", tipo: "textarea", valor: cert.suspensoMotivo, desab: !op, max: 300, largo: true,
               ajuda: "Com o envio desligado, o checklist exige este motivo." }) +
@@ -1879,7 +1879,7 @@
     if (ritmo && ritmo.anomalo) h += htmlAlertaRitmo(ritmo, ses);
     if (p.cobertura) {
       var esc_ = Array.isArray(p.cobertura.escolas) ? p.cobertura.escolas.length : p.cobertura.escolas;
-      h += '<p class="ad-nota">Cobertura das estatísticas CAIXA: ' + esc(fmtInt(p.cobertura.n)) + " respostas em " + esc(fmtInt(esc_)) +
+      h += '<p class="ad-nota">Cobertura das estatísticas Caixa: ' + esc(fmtInt(p.cobertura.n)) + " respostas em " + esc(fmtInt(esc_)) +
         " escola(s). Grupos abaixo de k ficam fora quando o resíduo também é pequeno, para nenhuma diferença entre totais revelar uma escola.</p>";
     }
     h += '<p class="ad-meta">Sessão ' + esc(ses.titulo || "") + " · " + esc(fmtDia(ses.data)) + " · " + esc(rotuloStatus(ses.status)) +
@@ -1919,7 +1919,7 @@
     var chaves = Object.keys(por);
     var sel = ST.painel.benchEscola && por[ST.painel.benchEscola] ? ST.painel.benchEscola : "";
     if (sel) series.push({ id: "escola", rotulo: (rot[sel] || sel) + " — percepções", percentuais: por[sel].percentuais, contagens: por[sel].contagens, n: por[sel].n });
-    var h = '<section class="ad-sec" aria-labelledby="pn-h-bench"><h2 id="pn-h-bench">Benchmark Brasil × EUA × CAIXA</h2>' +
+    var h = '<section class="ad-sec" aria-labelledby="pn-h-bench"><h2 id="pn-h-bench">Benchmark Brasil × EUA × Caixa</h2>' +
       '<div class="ad-barra">' + campo({ id: "pn-bench-escola", rotulo: "Comparar também com a escola", tipo: "select", muda: "benchEscola", valor: sel,
         opcoes: [["", "— nenhuma —"]].concat(chaves.map(function (k) { return [k, rot[k] || k]; })),
         ajuda: chaves.length ? "Só escolas elegíveis; cada série usa o próprio denominador." : "Nenhuma escola elegível ainda." }) + "</div>";
@@ -2016,7 +2016,7 @@
         return celulaDim(medias ? medias[c.codigo] : null, f.indexOf(c.codigo) >= 0, fr.indexOf(c.codigo) >= 0);
       }).join("") + "</tr>";
     }
-    h += linha("CAIXA (ponderada)", d.caixa, d.destaquesCaixa);
+    h += linha("Caixa (ponderada)", d.caixa, d.destaquesCaixa);
     (v.escolas || []).forEach(function (e) { h += linha(e.rotulo || e.chave, e.status === "elegivel" ? e.dimensoes : null, e.destaques); });
     var nomes = {}; (v.niveis || []).forEach(function (n) { nomes[n.nivel] = n.nome; });
     h += "</tbody></table></div>" + legendaNiveis(nomes, originaisNiveis(v)) +
@@ -2057,13 +2057,13 @@
             "<td>" + esc((e.escolas || []).map(function (k) { return rot[k] || k; }).join(", ") || "—") + "</td></tr>";
         }).join("") + "</tbody></table></div>";
     }
-    // CAIXA e escolas na mesma tabela, uma linha por grupo: faixas lado a
+    // Caixa e escolas na mesma tabela, uma linha por grupo: faixas lado a
     // lado, nunca somadas nem ponderadas entre grupos.
     var por = r.porEscola || {}, ks = Object.keys(por), linhas = [];
-    if (r.caixa) linhas.push(["CAIXA (geral, grupos protegidos)", r.caixa]);
+    if (r.caixa) linhas.push(["Caixa (geral, grupos protegidos)", r.caixa]);
     ks.forEach(function (k) { linhas.push([rot[k] || k, por[k]]); });
     if (linhas.length) {
-      h += '<h3 class="ad-h3">CAIXA e escolas elegíveis</h3><div class="ad-tabela"><table class="ad-tab"><caption class="vh">Potencial de valor da CAIXA e de cada escola elegível</caption><thead><tr>' +
+      h += '<h3 class="ad-h3">Caixa e escolas elegíveis</h3><div class="ad-tabela"><table class="ad-tab"><caption class="vh">Potencial de valor da Caixa e de cada escola elegível</caption><thead><tr>' +
         '<th scope="col">Grupo</th><th scope="col">Nível</th><th scope="col">Valor atual</th><th scope="col">Próximo passo</th>' +
         '<th scope="col">Dimensões a evoluir</th><th scope="col">Práticas</th>' +
         (numr ? '<th scope="col">Faixa atual</th><th scope="col">Faixa do próximo nível</th>' : "") + "</tr></thead><tbody>" +
@@ -2081,7 +2081,7 @@
     }
     if (numr && refs.length) {
       h += '<details class="ad-det" id="pn-det-refs"' + (ST.painel.abertos["pn-det-refs"] ? " open" : "") + "><summary>Referências de valor (" + refs.length +
-        "; contexto, não são resultado da CAIXA)</summary>" + htmlReferencias(refs, "Referências de valor do modelo de ROI") + "</details>";
+        "; contexto, não são resultado da Caixa)</summary>" + htmlReferencias(refs, "Referências de valor do modelo de ROI") + "</details>";
     }
     return h + '<p class="ad-nota">Hipótese de evolução da capacidade de capturar e demonstrar valor: maturidade não é causa matemática de ROI. Não some nem pondere ROI entre escolas.</p></section>';
   }
@@ -2119,7 +2119,7 @@
     var r = v.recomendacoes || {}, por = r.porEscola || {};
     var h = '<section class="ad-sec" aria-labelledby="pn-h-rec"><h2 id="pn-h-rec">Próximos passos</h2>' +
       '<p class="ad-nota">Algoritmo determinístico (sem IA): até três dimensões prioritárias abaixo de 3,5, com práticas do nível seguinte. São hipóteses a validar com a escola.</p>' +
-      htmlRec(r.caixa, "pn-det-rec-caixa", "CAIXA (médias gerais protegidas)", ST.painel.abertos["pn-det-rec-caixa"] !== false);
+      htmlRec(r.caixa, "pn-det-rec-caixa", "Caixa (médias gerais protegidas)", ST.painel.abertos["pn-det-rec-caixa"] !== false);
     (v.escolas || []).forEach(function (e) {
       if (e.status !== "elegivel") return;
       h += htmlRec(por[e.chave] || null, "pn-det-rec-" + String(e.chave).replace(/[^A-Za-z0-9_-]/g, "_"), e.rotulo || e.chave, false);
@@ -2653,7 +2653,7 @@
       '<section class="ad-sec" aria-labelledby="h-bm"><h2 id="h-bm">Benchmarks</h2><div id="rf-bm">' + htmlCarregando("Carregando benchmarks…") + "</div>" +
         '<details class="ad-det" id="rf-det-bm"><summary>Nova versão de benchmark</summary>' + formBenchmark() + "</details></section>" +
       '<section class="ad-sec" aria-labelledby="h-roi"><h2 id="h-roi">Modelos de ROI</h2>' +
-        '<p class="ad-nota">Por padrão o potencial é só qualitativo. Números só aparecem no painel e no telão com um modelo publicado que tenha unidade e valores nos quatro níveis. Só um modelo fica publicado por vez. As faixas são referência do nível, não ROI obtido pela CAIXA.</p>' +
+        '<p class="ad-nota">Por padrão o potencial é só qualitativo. Números só aparecem no painel e no telão com um modelo publicado que tenha unidade e valores nos quatro níveis. Só um modelo fica publicado por vez. As faixas são referência do nível, não ROI obtido pela Caixa.</p>' +
         '<div id="rf-roi">' + htmlCarregando("Carregando modelos…") + "</div>" +
         '<details class="ad-det" id="rf-det-roi"><summary>Nova versão de modelo de ROI</summary>' + formRoi() + "</details></section>";
     carregarReferencias(g);
@@ -2863,7 +2863,7 @@
         premissas.map(function (p) { return "<li>" + esc(p) + "</li>"; }).join("") + "</ul>";
     }
     if (refs.length) {
-      h += '<h3 class="ad-h3">Referências de valor (contexto; não são resultado da CAIXA)</h3>' +
+      h += '<h3 class="ad-h3">Referências de valor (contexto; não são resultado da Caixa)</h3>' +
         htmlReferencias(refs, "Referências de valor do modelo " + (m.rotulo || m.id));
     }
     var opcoes = (pub ? [["validado", "Validado (despublica)"], ["rascunho", "Rascunho (despublica)"]]
@@ -3078,7 +3078,7 @@
     // vem null quando a cobertura não atinge k.
     $("hi-lista").innerHTML = '<div class="ad-tabela"><table class="ad-tab ad-tab--num"><caption class="vh">Resumo protegido por sessão</caption><thead><tr>' +
       '<th scope="col">Sessão</th><th scope="col">Data</th><th scope="col">Situação</th><th scope="col">Respostas</th><th scope="col">Escolas elegíveis</th>' +
-      '<th scope="col">Média CAIXA</th><th scope="col">Nível</th><th scope="col">N1</th><th scope="col">N2</th><th scope="col">N3</th><th scope="col">N4</th>' +
+      '<th scope="col">Média Caixa</th><th scope="col">Nível</th><th scope="col">N1</th><th scope="col">N2</th><th scope="col">N3</th><th scope="col">N4</th>' +
       '<th scope="col">Questionário · pontuação</th></tr></thead><tbody>' +
       l.map(function (x) {
         var vs = x.versoes || {}, c = x.caixa || null, pc = c && c.distribuicao && c.distribuicao.percentuais;
@@ -3096,7 +3096,7 @@
       campo({ id: "hi-a", rotulo: "Edição A", tipo: "select", opcoes: ops, valor: ops[1] ? ops[1][0] : ops[0][0] }) +
       campo({ id: "hi-b", rotulo: "Edição B", tipo: "select", opcoes: ops, valor: ops[0][0] }) +
       campo({ id: "hi-escola", rotulo: "Escola (mesmo ID nas duas edições)", tipo: "select", valor: "",
-              opcoes: [["", "CAIXA (cobertura protegida)"]].concat((ST.escolasLista || []).map(function (e) { return [e.id, e.nome || e.id]; })) }) +
+              opcoes: [["", "Caixa (cobertura protegida)"]].concat((ST.escolasLista || []).map(function (e) { return [e.id, e.nome || e.id]; })) }) +
       '</div><div class="ad-acoes-form"><button type="submit" class="ad-bt ad-bt--pri">Comparar</button></div></form>';
   }
   var STATUS_PONTO = { elegivel: "elegível", aguardando: "protegido (abaixo de k)", sem_respostas: "sem respostas", ausente: "escola fora desta edição" };

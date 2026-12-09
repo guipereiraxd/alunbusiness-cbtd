@@ -1,4 +1,4 @@
-/* CAIXA · Telão (/caixa/apresentacao/?sessao=<id>[#t=<token>]).
+/* Caixa · Telão (/caixa/apresentacao/?sessao=<id>[#t=<token>]).
 
    O que esta página faz e por quê:
    - Acesso por login (Firebase Auth e-mail/senha, persistência SESSION: o
@@ -53,7 +53,7 @@
   ];
   var NIVEL_VAR = ["--tl-nivel-1", "--tl-nivel-2", "--tl-nivel-3", "--tl-nivel-4"];
   var SERIE_VAR = { br: "--tl-serie-br", eua: "--tl-serie-eua", caixa: "--tl-serie-caixa", escola: "--tl-serie-escola" };
-  var SERIE_CURTO = { br: "Brasil", eua: "EUA*", caixa: "CAIXA" };
+  var SERIE_CURTO = { br: "Brasil", eua: "EUA*", caixa: "Caixa" };
   var STATUS_TXT = { sem_respostas: "Sem respostas", aguardando: "Aguardando respostas suficientes" };
   var NOTA_ABA = {
     pulso: "Percepções de participantes presentes — não é auditoria de maturidade nem amostra representativa. Escola com menos de k respostas não aparece individualmente.",
@@ -63,7 +63,7 @@
     valor: "Hipótese qualitativa de correspondência entre maturidade e capacidade de gerar e demonstrar valor. Não somar ROI entre escolas; maturidade não é causa matemática de ROI.",
     passos: "Recomendações determinísticas a partir das médias protegidas: hipóteses a validar com a escola, não comprovação de ausência de práticas."
   };
-  var NOTA_VALOR_NUMERICO = "Faixas de referência por nível, com correspondência pelo número do nível — não são ROI obtido pela CAIXA. Não somar ROI entre escolas; maturidade não é causa matemática de ROI.";
+  var NOTA_VALOR_NUMERICO = "Faixas de referência por nível, com correspondência pelo número do nível — não são ROI obtido pela Caixa. Não somar ROI entre escolas; maturidade não é causa matemática de ROI.";
   // Vistas da aba E, na ordem em que a palestra as percorre. A lista real
   // depende dos dados (vistasE): referências só com modelo publicado,
   // comparação só com duas escolas elegíveis, paradigma só se vier da VISAO.
@@ -271,7 +271,7 @@
       "de-titulo", "de-corpo", "dn-corpo", "dc-lista", "dc-total"].forEach(function (id) { if ($(id)) vazio($(id)); });
     txt("t-titulo", "Telão do diagnóstico");
     $("t-titulo").title = "";
-    document.title = "Telão · Maturidade em Educação Corporativa · CAIXA × Alun Business";
+    document.title = "Telão · Maturidade em Educação Corporativa · Caixa × Alun Business";
     fecharDialogos();
   }
 
@@ -537,7 +537,7 @@
     $("t-titulo").title = G.limpo(s.titulo || "");
     txt("t-info", [dataBR(s.data), s.status === "encerrada" ? "coleta encerrada" : s.status === "aberta" ? "coleta aberta" :
       s.status === "rascunho" ? "sessão em rascunho" : s.status].filter(Boolean).join(" · "));
-    document.title = G.limpo(s.titulo || "Telão") + " · Telão · CAIXA × Alun Business";
+    document.title = G.limpo(s.titulo || "Telão") + " · Telão · Caixa × Alun Business";
     $("t-demo").hidden = !s.demo;
     $("t-local").hidden = !DEMO;
     var rot = modoAtual() === "nominal" ? "Modo nominal" : "Modo anônimo";
@@ -569,7 +569,7 @@
     var aba = ABAS[est.aba].id, nota = NOTA_ABA[aba];
     var cobP = V().pulso && V().pulso.cobertura;
     if (aba === "pulso" && cobP && cobP.residual) {
-      nota += " Quando essas escolas, juntas, somam ao menos k respostas, entram somadas no total e na média da CAIXA.";
+      nota += " Quando essas escolas, juntas, somam ao menos k respostas, entram somadas no total e na média da Caixa.";
     }
     if (aba === "valor") {
       var m = (V().roi && V().roi.modelo) || {};
@@ -746,7 +746,7 @@
     tiles.appendChild(tile("Escolas elegíveis",
       h("b", { cls: "tl-tile-val", text: G.num(p.escolasElegiveis || 0) }),
       "com ao menos k = " + (v.sessao.k || 5) + " respostas — as demais " +
-      (p.cobertura && p.cobertura.residual ? "só entram somadas no total da CAIXA" : "não aparecem individualmente")));
+      (p.cobertura && p.cobertura.residual ? "só entram somadas no total da Caixa" : "não aparecem individualmente")));
 
     if (p.meta && p.meta.valor) {
       // progresso = respostas / meta (fração; passa de 1 quando a meta é batida).
@@ -770,7 +770,7 @@
     wrap.appendChild(tiles);
 
     var f = h("figure", { cls: "tl-fig" });
-    var titulo = h("div", { cls: "tl-ctl" }, [h("strong", { text: "Maturidade média da CAIXA (escala 1–4)" }),
+    var titulo = h("div", { cls: "tl-ctl" }, [h("strong", { text: "Maturidade média da Caixa (escala 1–4)" }),
       p.cobertura ? h("span", { text: "base: " + qtd(p.cobertura.n, "resposta", "respostas") + " em " + qtd(p.cobertura.escolas, "escola", "escolas") +
         (p.cobertura.residual ? " (inclui, somadas, as escolas que ainda não chegaram a k)" : "") }) : null]);
     var g = h("div", { cls: "tl-grafico" });
@@ -780,7 +780,7 @@
         G.media(p.mediaIgualitaria.valor) + " em " + G.num(p.mediaIgualitaria.escolas) + " escolas — referência à parte" +
         (p.desvioPadrao != null ? " · desvio padrão das médias individuais: " + G.num(p.desvioPadrao, 2) : "") }));
     }
-    var resumo = p.media == null ? msgCaixaNula() + ": a média da CAIXA aparece quando houver respostas suficientes em escolas elegíveis." :
+    var resumo = p.media == null ? msgCaixaNula() + ": a média da Caixa aparece quando houver respostas suficientes em escolas elegíveis." :
       "Média " + G.media(p.media) + " — nível " + p.nivel + " (" + nomeNivel(p.nivel) + ")" +
       (p.cobertura ? ", com base em " + G.num(p.cobertura.n) + " respostas de " + G.num(p.cobertura.escolas) + " escolas." : ".") +
       " Média ponderada pelo número de respostas.";
@@ -793,7 +793,7 @@
       aria: "Régua de maturidade de 1 a 4. " + resumo });
   }
 
-  /* ══ B · Benchmark Brasil × EUA × CAIXA ═══════════════════════════ */
+  /* ══ B · Benchmark Brasil × EUA × Caixa ═══════════════════════════ */
   function serieDoBench(se) {
     var extra;
     if (se.id === "caixa") extra = Array.isArray(se.percentuais) ? "n = " + G.num(se.n) : msgCaixaNula().toLowerCase() + " — sem coluna";
@@ -835,9 +835,9 @@
     var eua = series.filter(function (s) { return s.id === "eua"; })[0];
     var ag = b.agrupado || {};
     var resumo = cx && cx.valores && ag.alto && ag.alto.caixa != null ?
-      "Níveis 3 + 4: CAIXA " + G.pct(ag.alto.caixa) + ", Brasil " + G.pct(ag.alto.br) + " e referência EUA* " + G.pct(ag.alto.eua) +
+      "Níveis 3 + 4: Caixa " + G.pct(ag.alto.caixa) + ", Brasil " + G.pct(ag.alto.br) + " e referência EUA* " + G.pct(ag.alto.eua) +
       " (" + G.pp(ag.alto.caixa - ag.alto.br) + " em relação ao Brasil; " + G.pp(ag.alto.caixa - ag.alto.eua) + " em relação à referência EUA*)." :
-      "CAIXA: " + msgCaixaNula().toLowerCase() + ". Brasil e referência EUA* aparecem como contexto.";
+      "Caixa: " + msgCaixaNula().toLowerCase() + ". Brasil e referência EUA* aparecem como contexto.";
 
     var col = h("div", { attrs: { style: "min-height:0;display:flex;flex-direction:column" } });
     bench.appendChild(col);
@@ -888,7 +888,7 @@
           h("span", { cls: "tl-ag-v" + (val == null ? " tl-ag-vazio" : ""), text: val == null ? "aguard." : G.pct(val) })]));
       });
       if (vals.caixa != null && br && eua) {
-        sec.appendChild(h("p", { cls: "tl-ag-dif", text: "CAIXA − Brasil: " + G.pp(vals.caixa - vals.br) + " · CAIXA − EUA*: " + G.pp(vals.caixa - vals.eua) }));
+        sec.appendChild(h("p", { cls: "tl-ag-dif", text: "Caixa − Brasil: " + G.pp(vals.caixa - vals.br) + " · Caixa − EUA*: " + G.pp(vals.caixa - vals.eua) }));
       }
       agBox.appendChild(sec);
     });
@@ -1078,7 +1078,7 @@
 
     var dc = d.destaquesCaixa || {};
     var p = v.pulso || {};
-    var linhaCaixa = { chave: "__caixa", rotulo: "CAIXA", caixa: true, valores: d.caixa || null,
+    var linhaCaixa = { chave: "__caixa", rotulo: "Caixa", caixa: true, valores: d.caixa || null,
       sub: p.cobertura ? qtd(p.cobertura.n, "resposta", "respostas") + " · " + qtd(p.cobertura.escolas, "escola", "escolas") : "",
       status: msgCaixaNula(), fortes: dc.fortes, frageis: dc.frageis, clicavel: false };
     var linhas = [linhaCaixa].concat(pagina.map(function (e) {
@@ -1093,13 +1093,13 @@
       leg.appendChild(h("span", null, [h("b", { text: "◆", attrs: { "aria-hidden": "true" } }), "amostra limitada (poucas respostas: leia com cautela)"]));
     }
     var fr = d.caixa && dc.frageis && dc.frageis.length ? dc.frageis.map(function (c) { return c + " " + tituloQ(c) + " (" + G.media(d.caixa[c]) + ")"; }).join("; ") : null;
-    f.cap.textContent = fr ? "Na média CAIXA, as dimensões mais frágeis são " + fr + "." : "Média CAIXA por dimensão: " + msgCaixaNula().toLowerCase() + ".";
+    f.cap.textContent = fr ? "Na média Caixa, as dimensões mais frágeis são " + fr + "." : "Média Caixa por dimensão: " + msgCaixaNula().toLowerCase() + ".";
 
     if (est.tabela.dimensoes) {
       vazio(f.g);
       f.g.classList.add("tl-modo-tabela");
       f.g.appendChild(G.tabela({
-        legenda: "Média por dimensão (1–4) — CAIXA e escolas da página " + (est.pag.dimensoes + 1),
+        legenda: "Média por dimensão (1–4) — Caixa e escolas da página " + (est.pag.dimensoes + 1),
         colunas: [{ rotulo: "Escola" }].concat(d.colunas.map(function (c) { return { rotulo: c.codigo, num: true }; })).concat([{ rotulo: "Destaques" }]),
         linhas: linhas.map(function (l) {
           if (!l.valores) return [l.rotulo].concat(d.colunas.map(function () { return null; })).concat([l.status]);
@@ -1432,7 +1432,7 @@
     var estagios = (roi.estagios || []).slice().sort(function (a, b) { return a.nivel - b.nivel; });
     var mm = modeloMat(), ev = mm && mm.evidenciasNivel4 && typeof mm.evidenciasNivel4 === "object" ? mm.evidenciasNivel4 : null;
     var resumo = "Cada escola elegível aparece no estágio do seu nível atual." + (m.numerico ?
-      " Faixas" + (m.unidade ? " em " + m.unidade : "") + ": referência do nível, não ROI obtido pela CAIXA; premissas em “Atual e próximo”." : "");
+      " Faixas" + (m.unidade ? " em " + m.unidade : "") + ": referência do nível, não ROI obtido pela Caixa; premissas em “Atual e próximo”." : "");
 
     if (est.tabela.valor) {
       tabelaEscada(painel, ctl, m, estagios, ev);
@@ -1452,7 +1452,7 @@
       topo.style.background = G.cor(cv);
       topo.style.color = G.tintaSobre(cv);
       var chips = h("div", { cls: "tl-chips" });
-      if (nivelCaixa === n) chips.appendChild(h("span", { cls: "tl-chip tl-chip-caixa", text: "CAIXA (média)" }));
+      if (nivelCaixa === n) chips.appendChild(h("span", { cls: "tl-chip tl-chip-caixa", text: "Caixa (média)" }));
       // data-curto: o código, só no modo anônimo (é o que ajustarEscada usa
       // para resumir um degrau lotado; no nominal não existe — código ao lado
       // do nome revelaria o mapa código → escola)
@@ -1480,7 +1480,7 @@
     ajustarEscada(aj, escada);
   }
 
-  // Nível atual e próximo de um alvo (CAIXA ou escola elegível).
+  // Nível atual e próximo de um alvo (Caixa ou escola elegível).
   function caixaDerivada() {
     // VISAO sem roi.caixa (servidor anterior): monta pelo nível e pela escada
     var v = V(), n = v.pulso && v.pulso.nivel;
@@ -1499,7 +1499,7 @@
       var prs = [];
       prios.forEach(function (p) { (p.praticas || []).forEach(function (pr) { if (pr && pr.id) prs.push(pr.id); }); });
       var cob = v.pulso && v.pulso.cobertura;
-      return { nome: "CAIXA", r: r, meta: cob ? qtd(cob.n, "resposta", "respostas") + " em " + qtd(cob.escolas, "escola", "escolas") : "",
+      return { nome: "Caixa", r: r, meta: cob ? qtd(cob.n, "resposta", "respostas") + " em " + qtd(cob.escolas, "escola", "escolas") : "",
         dims: prios.map(function (p) { return p.dimensao; }), praticas: prs };
     }
     var r2 = (roi.porEscola || {})[chave], e = escolaPorChave(chave);
@@ -1540,7 +1540,7 @@
     ]);
   }
   function vistaAtual(painel, ctl, m) {
-    var opcoes = [{ k: "caixa", t: "CAIXA (média geral)" }].concat(elegComRoi().map(function (e) { return { k: e.chave, t: e.rotulo }; }));
+    var opcoes = [{ k: "caixa", t: "Caixa (média geral)" }].concat(elegComRoi().map(function (e) { return { k: e.chave, t: e.rotulo }; }));
     if (!opcoes.some(function (o) { return o.k === est.roiAlvo; })) est.roiAlvo = "caixa";
     var sel = h("select", { attrs: { id: "e-alvo" }, on: { change: function () { est.roiAlvo = this.value; escolheu(); } } });
     opcoes.forEach(function (o) {
@@ -1557,7 +1557,7 @@
     var a = alvoRoi(est.roiAlvo);
     if (!a) {
       aj.appendChild(h("div", { cls: "tl-vazio tl-vazio-curto", text: est.roiAlvo === "caixa" ?
-        "CAIXA: " + msgCaixaNula().toLowerCase() + ". O nível atual e o próximo aparecem quando houver respostas suficientes em escolas elegíveis." :
+        "Caixa: " + msgCaixaNula().toLowerCase() + ". O nível atual e o próximo aparecem quando houver respostas suficientes em escolas elegíveis." :
         "Sem dados para esta escola." }));
       if (m.numerico) aj.appendChild(comoLer(m));
       ajustar(aj, 1.3);
@@ -1627,7 +1627,7 @@
     var aj = h("div", { cls: "tl-ajusta" });
     aj.appendChild(h("div", { cls: "tl-comp" }, [cartaoComparacao(est.roiA), cartaoComparacao(est.roiB)]));
     aj.appendChild(h("p", { cls: "tl-notas", attrs: { style: "margin-top:.6em" },
-      text: "Visões lado a lado, sem somar nem fazer média de ROI entre escolas. Referências e cenários não são ROI obtido pela CAIXA." }));
+      text: "Visões lado a lado, sem somar nem fazer média de ROI entre escolas. Referências e cenários não são ROI obtido pela Caixa." }));
     painel.appendChild(aj);
     ajustar(aj, 1.3);
   }
@@ -1671,7 +1671,7 @@
       colunas: [{ rotulo: "Programa" }, { rotulo: "Contexto" }, { rotulo: "Retorno por R$ 1" }, { rotulo: "Fonte" }],
       linhas: refs.map(function (x) { return [x.programa || null, x.contexto || null, x.retorno || null, x.fonte || null]; })
     }));
-    aj.appendChild(h("p", { cls: "tl-notas", text: "Casos de outras organizações, com métodos, períodos e bases diferentes: contexto para a discussão, não ROI obtido pela CAIXA, meta nem garantia." }));
+    aj.appendChild(h("p", { cls: "tl-notas", text: "Casos de outras organizações, com métodos, períodos e bases diferentes: contexto para a discussão, não ROI obtido pela Caixa, meta nem garantia." }));
     painel.appendChild(aj);
     ajustar(aj, 1.5);
   }
@@ -1743,7 +1743,7 @@
     var chaves = v.escolas.filter(function (e) { return e.status === "elegivel" && por[e.chave]; }).map(function (e) { return e.chave; });
     if (est.passos !== "caixa" && chaves.indexOf(est.passos) < 0) est.passos = "caixa";
     var sel = h("select", { attrs: { id: "f-alvo" }, on: { change: function () { est.passos = this.value; escolheu(); } } });
-    var oc = h("option", { text: "Visão CAIXA (médias gerais protegidas)", attrs: { value: "caixa" } });
+    var oc = h("option", { text: "Visão Caixa (médias gerais protegidas)", attrs: { value: "caixa" } });
     if (est.passos === "caixa") oc.selected = true;
     sel.appendChild(oc);
     chaves.forEach(function (k) {
@@ -1760,10 +1760,10 @@
     var aj = h("div", { cls: "tl-ajusta" });
     painel.appendChild(aj);
     if (!r) {
-      aj.appendChild(h("div", { cls: "tl-vazio", text: est.passos === "caixa" ? "Visão CAIXA: " + msgCaixaNula().toLowerCase() + "." : "Sem recomendações para esta escola." }));
+      aj.appendChild(h("div", { cls: "tl-vazio", text: est.passos === "caixa" ? "Visão Caixa: " + msgCaixaNula().toLowerCase() + "." : "Sem recomendações para esta escola." }));
       return;
     }
-    var nome = est.passos === "caixa" ? "CAIXA" : rotuloEscola(est.passos);
+    var nome = est.passos === "caixa" ? "Caixa" : rotuloEscola(est.passos);
     var e = est.passos === "caixa" ? null : escolaPorChave(est.passos);
     aj.appendChild(h("div", { cls: "tl-passos-cab" }, [
       h("h3", null, [nome + " · Nível " + r.nivel + " — ", nomeComOriginal(r.nivel)]),

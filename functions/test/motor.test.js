@@ -198,7 +198,7 @@ describe("conteúdo versionado", () => {
       "Capacitação Dinâmica",
     ]);
     assert.equal(FUNDAMENTOS.length, 5);
-    assert.equal(AVISO_PRIVACIDADE.versao, "aviso-v2");
+    assert.equal(AVISO_PRIVACIDADE.versao, "aviso-v3");
     assert.ok(Object.isFrozen(V2.perguntas[0].opcoes[0]));
   });
 
@@ -225,7 +225,7 @@ describe("conteúdo versionado", () => {
     );
     assert.deepEqual(Object.keys(PR.ACOES), Q.CODIGOS);
     assert.deepEqual(PR.HORIZONTE, { 2: 30, 3: 60, 4: 90 });
-    assert.ok(PR.SALVAGUARDA.includes("limites regulatórios da CAIXA"));
+    assert.ok(PR.SALVAGUARDA.includes("limites regulatórios da Caixa"));
   });
 
   test("benchmarks semente e validarPercentuais", () => {
@@ -468,7 +468,7 @@ describe("visão — proteção de grupos (k)", () => {
     assert.deepEqual(com4Baixas, com4Altas);
     assert.deepEqual(com4Baixas, com1);
 
-    // Total exibido = só elegíveis; CAIXA = exatamente a escola elegível.
+    // Total exibido = só elegíveis; Caixa = exatamente a escola elegível.
     const v = com4Baixas;
     const b = escolaPorChave(v, "B");
     assert.equal(b.status, "elegivel");
@@ -484,7 +484,7 @@ describe("visão — proteção de grupos (k)", () => {
     assert.equal(v.pulso.cobertura.n - somaElegiveis, 0);
   });
 
-  test("residual ≥ k NÃO entra na cobertura CAIXA (só elegíveis, com rótulo)", () => {
+  test("residual ≥ k NÃO entra na cobertura Caixa (só elegíveis, com rótulo)", () => {
     const subs = [
       ...repetir(10, GOVERNANCA, uniforme(3)),
       ...repetir(4, HABITACAO, uniforme(1)),
@@ -495,7 +495,7 @@ describe("visão — proteção de grupos (k)", () => {
     assert.equal(escolaPorChave(v, "C").status, "aguardando");
     assert.equal(escolaPorChave(v, "A").n, null);
     assert.equal(escolaPorChave(v, "C").n, null);
-    // 7 respostas protegidas somam ≥ k, mas ficam fora: CAIXA = só a elegível.
+    // 7 respostas protegidas somam ≥ k, mas ficam fora: Caixa = só a elegível.
     assert.equal(v.pulso.respostas, 10);
     assert.equal(v.pulso.rotuloRespostas, "respostas em escolas elegíveis");
     assert.deepEqual(v.pulso.cobertura, { n: 10, escolas: 1, residual: false });
@@ -505,8 +505,8 @@ describe("visão — proteção de grupos (k)", () => {
     assert.deepEqual(v.dimensoes.caixa, escolaPorChave(v, "B").dimensoes);
   });
 
-  test("retratos sucessivos: resposta em escola protegida não muda número nenhum da CAIXA (A13)", () => {
-    // Recorte do que o telão mostra e a API entrega como número da CAIXA.
+  test("retratos sucessivos: resposta em escola protegida não muda número nenhum da Caixa (A13)", () => {
+    // Recorte do que o telão mostra e a API entrega como número da Caixa.
     const numeros = (v) => {
       const serie = v.benchmark.series.find((s) => s.id === "caixa");
       return {
@@ -546,13 +546,13 @@ describe("visão — proteção de grupos (k)", () => {
       anterior = atual;
     }
     assert.equal(escolaPorChave(anterior, "D").status, "aguardando");
-    // Quando uma escola cruza k, a CAIXA salta de uma vez por ≥ k.
+    // Quando uma escola cruza k, a Caixa salta de uma vez por ≥ k.
     const cruzou = visaoDe([...subs, submissao(HABITACAO, uniforme(2))]);
     assert.equal(escolaPorChave(cruzou, "A").status, "elegivel");
     assert.ok(cruzou.pulso.cobertura.n - anterior.pulso.cobertura.n >= cruzou.sessao.k);
   });
 
-  test("dois grupos pequenos somando < k: nada da CAIXA é exibido", () => {
+  test("dois grupos pequenos somando < k: nada da Caixa é exibido", () => {
     const v = visaoDe([...repetir(2, HABITACAO, uniforme(1)), ...repetir(2, VAREJO, uniforme(4))]);
     assert.equal(v.pulso.respostas, null);
     assert.equal(v.pulso.media, null);
@@ -710,7 +710,7 @@ describe("visão — modo anônimo e nominal", () => {
     assert.deepEqual(v.benchmark.series.map((s) => s.id), ["br", "eua", "caixa"]);
     assert.equal(v.benchmark.series[0].rotulo, "Brasil — amostra EduCorp (modelo anterior)");
     assert.equal(v.benchmark.series[1].rotulo, "Referência EUA* (modelo anterior)");
-    assert.equal(v.benchmark.series[2].rotulo, "CAIXA — percepções de participantes");
+    assert.equal(v.benchmark.series[2].rotulo, "Caixa — percepções de participantes");
     assert.deepEqual(v.benchmark.agrupado.baixo, { br: 78, eua: 53, caixa: v.benchmark.agrupado.baixo.caixa });
     assert.deepEqual(v.benchmark.agrupado.alto.br, 22);
     assert.equal(v.benchmark.agrupado.baixo.caixa + v.benchmark.agrupado.alto.caixa, 100);
@@ -841,7 +841,7 @@ describe("recomendações", () => {
     assert.equal(recomendar({ ...entrada, n: 1 }).prioridades[0].porQueAgora.includes("1 resposta:"), true);
   });
 
-  test("visão aplica as recomendações por escola elegível e à CAIXA protegida", () => {
+  test("visão aplica as recomendações por escola elegível e à Caixa protegida", () => {
     const v = visaoDe([
       ...repetir(10, GOVERNANCA, [3, 3, 1, 3, 3, 3, 3, 3, 3, 2]),
       ...repetir(4, HABITACAO, uniforme(1)),
@@ -1215,7 +1215,7 @@ describe("práticas prat-v2", () => {
     assert.equal(PR.COM_SALVAGUARDA.size, 10);
     assert.equal(
       PR.SALVAGUARDA_IA,
-      "Não insira dados de clientes, dados pessoais ou informações sigilosas em ferramentas de IA não homologadas pela CAIXA."
+      "Não insira dados de clientes, dados pessoais ou informações sigilosas em ferramentas de IA não homologadas pela Caixa."
     );
   });
 
@@ -1358,7 +1358,7 @@ describe("ROI — calculadora (roi-calculadora-v1)", () => {
     assert.equal(v.roi.porEscola.B.faixaProxima.max, 4.0);
     assert.equal(v.roi.porEscola.D.faixaAtual.roiPctMax, 700);
     assert.equal(v.roi.porEscola.D.faixaProxima, null);
-    // CAIXA = 10×N2 + 8×N4 → média 2,89 → N3
+    // Caixa = 10×N2 + 8×N4 → média 2,89 → N3
     assert.deepEqual(Object.keys(v.roi.caixa), ["nivel", "valorAtual", "proximo", "faixaAtual", "faixaProxima"]);
     assert.equal(v.roi.caixa.nivel, v.pulso.nivel);
     assert.equal(v.roi.caixa.nivel, 3);
@@ -1385,7 +1385,7 @@ describe("ROI — calculadora (roi-calculadora-v1)", () => {
     assert.deepEqual(a, c);
   });
 
-  test("roi.caixa é null quando a CAIXA está suprimida", () => {
+  test("roi.caixa é null quando a Caixa está suprimida", () => {
     for (const roiModelo of [publicada, ROI.SEMENTE_ROI]) {
       const v = visaoDe([...repetir(2, HABITACAO, uniforme(1)), ...repetir(2, VAREJO, uniforme(4))], {}, { roiModelo });
       assert.equal(v.pulso.media, null);

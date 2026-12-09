@@ -593,7 +593,7 @@ function assuntoDefinido(sessao) {
 /**
  * O que falta no item "Certificado configurado e testado" (função pura).
  * `marcaDisponivel` é o resultado de marcaCaixaDisponivel() (arquivo oficial
- * da marca CAIXA no deploy). A sessão de demonstração dispensa o arquivo e
+ * da marca Caixa no deploy). A sessão de demonstração dispensa o arquivo e
  * pode sair com o marcador, como no envio de teste; o resto vale para todas.
  */
 function pendenciasCertificado(sessao, marcaDisponivel) {
@@ -605,7 +605,7 @@ function pendenciasCertificado(sessao, marcaDisponivel) {
   // Aprovação sem o arquivo oficial no deploy faria o PDF sair com o
   // marcador "marca oficial pendente" (só admitido em demonstração).
   if ((sessao || {}).demo !== true && marcaDisponivel !== true) {
-    faltam.push("arquivo oficial da marca CAIXA no deploy (functions/assets/marca/caixa-oficial.png e novo deploy das funções)");
+    faltam.push("arquivo oficial da marca Caixa no deploy (functions/assets/marca/caixa-oficial.png e novo deploy das funções)");
   }
   if (!testeValido(c.testeEnviadoEm)) faltam.push("envio de teste");
   return faltam;
@@ -1705,7 +1705,7 @@ async function enviosTeste(ctx, d) {
   if (s.demo !== true && (s.certificado || {}).marcaAprovada === true && !marcaCaixaDisponivel()) {
     throw erro(
       "failed-precondition",
-      "O uso das marcas está aprovado, mas o arquivo oficial da marca CAIXA não está no deploy (functions/assets/marca/caixa-oficial.png). Instale o arquivo, refaça o deploy das funções e repita o teste.",
+      "O uso das marcas está aprovado, mas o arquivo oficial da marca Caixa não está no deploy (functions/assets/marca/caixa-oficial.png). Instale o arquivo, refaça o deploy das funções e repita o teste.",
       { motivo: "marca_ausente" }
     );
   }

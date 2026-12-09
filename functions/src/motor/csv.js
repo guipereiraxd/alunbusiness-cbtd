@@ -102,7 +102,7 @@ function exportarAgregado(visao, sessao) {
   if (visao.benchmark && visao.benchmark.notaModelo) L.push(["Nota de modelo dos benchmarks", visao.benchmark.notaModelo]);
   L.push([]);
 
-  L.push(["CAIXA (cobertura protegida)"]);
+  L.push(["Caixa (cobertura protegida)"]);
   L.push([p.rotuloRespostas || "respostas válidas", p.respostas]);
   if (p.mensagem) L.push(["Situação", p.mensagem]);
   L.push(["Escolas configuradas", p.escolasConfiguradas]);
@@ -119,7 +119,7 @@ function exportarAgregado(visao, sessao) {
   L.push(["Percentuais (maiores restos)"].concat(serieCaixa.percentuais || [null, null, null, null]));
   L.push(["Médias por dimensão"].concat(codigos));
   const dimCaixa = visao.dimensoes && visao.dimensoes.caixa;
-  L.push(["CAIXA"].concat(codigos.map((c) => (dimCaixa ? decMedia(dimCaixa[c]) : null))));
+  L.push(["Caixa"].concat(codigos.map((c) => (dimCaixa ? decMedia(dimCaixa[c]) : null))));
   L.push([]);
 
   L.push(["Benchmark (percentuais por nível)"]);
@@ -191,7 +191,7 @@ function exportarAgregado(visao, sessao) {
   L.push(["Recomendações (hipóteses a validar)"]);
   L.push(["Escopo", "Dimensão", "Média", "n", "Nível da dimensão", "Alvo", "Consolidação", "Práticas", "Ação inicial", "Indicador", "Horizonte (dias)"]);
   const escopos = [];
-  if (visao.recomendacoes && visao.recomendacoes.caixa) escopos.push(["CAIXA", visao.recomendacoes.caixa]);
+  if (visao.recomendacoes && visao.recomendacoes.caixa) escopos.push(["Caixa", visao.recomendacoes.caixa]);
   for (const e of visao.escolas || []) {
     if (Object.prototype.hasOwnProperty.call(recPorEscola, e.chave)) escopos.push([e.rotulo, recPorEscola[e.chave]]);
   }

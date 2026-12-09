@@ -24,15 +24,15 @@ const { protegerAgregado } = require("./protecao");
 // A série EUA sempre leva o asterisco: os números foram fornecidos e a fonte
 // não foi verificada (PRD §3.2).
 const PREFIXO_EUA = "Referência EUA*";
-const ROTULO_CAIXA = "CAIXA — percepções de participantes";
+const ROTULO_CAIXA = "Caixa — percepções de participantes";
 const AVISO_ROI_NUMERICO =
-  "Faixas de referência do modelo publicado, com as premissas indicadas; não são ROI efetivamente obtido pela CAIXA nem resultado garantido.";
+  "Faixas de referência do modelo publicado, com as premissas indicadas; não são ROI efetivamente obtido pela Caixa nem resultado garantido.";
 
 const NOTAS_BENCHMARK = Object.freeze([
   "Brasil: distribuição de participantes do curso EduCorp Alura + FIAP; não é amostra nacional representativa de empresas.",
   "Referência EUA*: números fornecidos, fonte não verificada (atribuídos no material a Josh Bersin Company, 2025).",
   NOTA_MODELO,
-  "CAIXA: percepções de participantes desta sessão; cada pessoa é uma observação.",
+  "Caixa: percepções de participantes desta sessão; cada pessoa é uma observação.",
   "Comparação contextual e exploratória entre instrumentos potencialmente distintos; diferenças em pontos percentuais, sem significância estatística nem relação causal.",
 ]);
 
@@ -59,12 +59,12 @@ function salvaguardaDoCatalogo(p) {
 function notasMetodologia(k) {
   return [
     "Os resultados expressam percepções de participantes presentes, sujeitas a seleção e autoavaliação; não são auditoria de maturidade institucional nem medida de desempenho individual.",
-    "Não há amostragem representativa: os resultados não devem ser extrapolados para todas as escolas nem para toda a CAIXA.",
+    "Não há amostragem representativa: os resultados não devem ser extrapolados para todas as escolas nem para toda a Caixa.",
     "Os benchmarks vêm de outras unidades, amostras e instrumentos; a comparação é contextual e exploratória.",
     "Referência EUA*: números fornecidos, fonte não verificada.",
     "Brasil: participantes do curso EduCorp Alura + FIAP, não amostra nacional representativa.",
-    `Escolas com menos de ${k} respostas completas aparecem como "Aguardando respostas suficientes" e ficam fora de todas as estatísticas e totais da CAIXA, que cobrem só as escolas elegíveis.`,
-    "Média CAIXA ponderada pelo número de respondentes (equivale à média de todas as respostas da cobertura); a média das escolas com peso igual, quando exibida, é rotulada à parte.",
+    `Escolas com menos de ${k} respostas completas aparecem como "Aguardando respostas suficientes" e ficam fora de todas as estatísticas e totais da Caixa, que cobrem só as escolas elegíveis.`,
+    "Média Caixa ponderada pelo número de respondentes (equivale à média de todas as respostas da cobertura); a média das escolas com peso igual, quando exibida, é rotulada à parte.",
     "Percentuais inteiros calculados pelo método dos maiores restos para somarem 100.",
   ];
 }
@@ -377,7 +377,7 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
       escolas: elegiveis.filter((x) => x.est.nivel === m.nivel).map((x) => x.chave),
     };
   });
-  // Mesmas regras para escola e CAIXA: só grupos liberados pela proteção
+  // Mesmas regras para escola e Caixa: só grupos liberados pela proteção
   // chegam aqui, e faixa numérica só com modelo publicado.
   const valorDoNivel = (nivel) => ({
     nivel,

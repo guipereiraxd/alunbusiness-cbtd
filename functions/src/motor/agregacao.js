@@ -1,6 +1,6 @@
 "use strict";
 
-// Agregação por escola e CAIXA (PRD §7.2).
+// Agregação por escola e Caixa (PRD §7.2).
 //
 // O "bloco" é a menor unidade somável: guarda só somas e contagens (nunca
 // respostas individuais), então pode ser gravado no snapshot
@@ -159,7 +159,7 @@ function estatisticas(blocoBruto, codigos = CODIGOS) {
 }
 
 // Média das escolas com peso igual. Existe só para ser exibida SEPARADA e
-// rotulada; a média CAIXA oficial é a ponderada (combinar + estatisticas).
+// rotulada; a média Caixa oficial é a ponderada (combinar + estatisticas).
 function mediaIgualitaria(listaDeMedias) {
   const vals = (listaDeMedias || []).filter((v) => typeof v === "number" && Number.isFinite(v));
   if (vals.length === 0) return null;

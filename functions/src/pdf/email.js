@@ -18,7 +18,7 @@ const ASSINATURA_PADRAO = 'Guilherme\nAlun Business';
 const FECHO = 'Um abraço,';
 
 const PARAGRAFOS = [
-  'Obrigado por participar da nossa reflexão sobre a evolução da educação corporativa na CAIXA. '
+  'Obrigado por participar da nossa reflexão sobre a evolução da educação corporativa na Caixa. '
     + 'A sua contribuição ajuda a transformar o diagnóstico em oportunidades concretas de '
     + 'desenvolvimento e geração de valor.',
   'Como forma de agradecimento, preparamos um certificado de participação personalizado, '
@@ -90,7 +90,7 @@ function montarEmail({ primeiroNome: nome, assunto, assinatura } = {}) {
 
   const text = [saudacao, ...PARAGRAFOS, fecho.join('\n')].join('\n\n') + '\n';
 
-  const fonte = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+  const fonte = "'Caixa Text', 'Caixa Text Office', 'Fira Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
   const p = (conteudo, margem = '0 0 16px') => `<p style="margin:${margem};">${conteudo}</p>`;
   const corpo = [
     p(escaparHtml(saudacao)),
@@ -111,14 +111,14 @@ function montarEmail({ primeiroNome: nome, assunto, assinatura } = {}) {
 <meta name="supported-color-schemes" content="light">
 <title>${escaparHtml(subject)}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#F3F5F8;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F3F5F8;">
+<body style="margin:0;padding:0;background-color:#F4F5F7;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F4F5F7;">
 <tr>
 <td align="center" style="padding:24px 12px;">
 <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;background-color:#FFFFFF;border:1px solid #DEE3E8;border-radius:8px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;background-color:#FFFFFF;border:1px solid #E2E5EB;border-top:4px solid #0033FF;border-radius:12px;">
 <tr>
-<td style="padding:32px 28px;font-family:${fonte};font-size:16px;line-height:1.6;color:#1F2A37;text-align:left;">
+<td style="padding:32px 28px;font-family:${fonte};font-size:16px;line-height:1.6;color:#001364;text-align:left;">
 ${corpo}
 </td>
 </tr>
