@@ -137,6 +137,12 @@ const POLITICA = {
   // Invalidação em lote por janela de tempo (submissoes.invalidarJanela).
   invalidarJanelaMax: 500,
   invalidarJanelaMaxHoras: 24,
+  // Exclusão definitiva de sessão (sessoes.excluir): apaga em lotes e para
+  // no teto por chamada, porque o caixaAdmin tem 120 s e uma sessão de 300
+  // pessoas passa de 1.500 documentos. A sessão fica "excluindo" e a chamada
+  // seguinte, com as mesmas confirmações, retoma de onde parou.
+  exclusaoSessaoLote: 400,
+  exclusaoSessaoMaxDocs: 4000,
   // Alerta de ritmo anômalo no Pulso do admin: conclusões no último minuto
   // acima de max(30, meta de público × 0,5). Nunca vai para a projeção.
   ritmoJanelaMs: 60 * 1000,

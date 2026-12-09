@@ -87,9 +87,19 @@ function exigirConfirmacao(dados) {
   }
 }
 
-async function exigirSessao(sessaoId, tx) {
+/**
+ * Lê a sessão ou recusa. Sessão "excluindo" (sessoes.excluir começou e ainda
+ * não terminou) é recusada por padrão: nenhuma ação pode criar filhos novos
+ * (e-mail de teste, link de projeção, participante, slug) que a cascata já
+ * passou e deixaria órfãos. Só quem lê a sessão para retomar a exclusão
+ * (sessoes.obter e a própria sessoes.excluir) passa `permitirExcluindo`.
+ */
+async function exigirSessao(sessaoId, tx, { permitirExcluindo = false } = {}) {
   const s = await lerSessao(sessaoId, tx);
   if (!s) throw erro("not-found", "Sessão não encontrada.", { campo: "sessaoId" });
+  if (s.status === "excluindo" && !permitirExcluindo) {
+    throw erro("failed-precondition", "Esta sessão está sendo excluída.", { motivo: "excluindo" });
+  }
   return s;
 }
 
@@ -411,7 +421,8 @@ async function sessoesListar(ctx) {
 
 async function sessoesObter(ctx, d) {
   await exigirEscopo(ctx, d.sessaoId);
-  const s = await exigirSessao(d.sessaoId);
+  // Sessão "excluindo" abre normalmente: é daqui que o admin retoma a exclusão.
+  const s = await exigirSessao(d.sessaoId, null, { permitirExcluindo: true });
   const cont = await col("sessoes").doc(s.id).collection("submissoes").where("valida", "==", true).count().get();
   const out = { ...sessaoParaSaida(s, await lerConfig()), contagens: { submissoesValidas: cont.data().count } };
   if (ctx.papel !== "admin") {
@@ -986,6 +997,437 @@ async function sessoesAtualizarRoi(ctx, d) {
 }
 
 // ---------------------------------------------------------------------------
+// Exclusão definitiva de sessão (sessoes.excluir)
+// ---------------------------------------------------------------------------
+
+// Envios em que o worker já está gerando o PDF (processing, generated) ou já
+// entregou o doc de `mail` à extensão (sending): apagar agora não impede o
+// e-mail de sair, então a exclusão espera alguns minutos. Agendados e à
+// espera de retentativa não bloqueiam: são apagados, e o worker relê o envio
+// e a sessão antes de criar qualquer e-mail (src/envios.js).
+const ENVIOS_EM_CURSO = ["processing", "generated", "sending"];
+const ENVIOS_NA_FILA = ["scheduled", "retry_wait"];
+// Estados da extensão Trigger Email ainda sem resultado: apagar o doc não
+// garante que o e-mail deixe de sair. Doc sem `delivery` ainda não foi pego
+// pela extensão e sai sem risco; tentativa abandonada (envios.mailAbandonado)
+// também, porque ninguém vai concluí-la.
+const MAILS_EM_CURSO = ["PENDING", "PROCESSING", "RETRY"];
+// Campos que a exclusão lê de cada doc de `mail` (o anexo com o PDF não vem).
+// Sem eles no select, o Firestore devolve os campos como undefined e todo
+// doc em curso pareceria recente.
+const MAIL_CAMPOS_ENTREGA = ["delivery.state", "delivery.startTime", "delivery.leaseExpireTime", "criadoEm"];
+// Ids dos docs de `mail` do /caixa/: "caixa_..." (o /bbts/ grava na mesma
+// coleção sem o prefixo). O intervalo [MAIL_ID_DE, MAIL_ID_ATE) pega
+// exatamente esses ids: "`" é o caractere seguinte a "_".
+const MAIL_ID_DE = "caixa_";
+const MAIL_ID_ATE = "caixa`";
+const FAILED_PRECONDITION = 9; // código gRPC: a consulta pede um índice que não existe
+
+/**
+ * E-mail ainda em entrega no provedor (bloqueia a exclusão): estado sem
+ * resultado numa tentativa que não foi abandonada. O doc abandonado não
+ * bloqueia: a cascata o apaga, e apagá-lo não faz a extensão enviar nada.
+ * `m` é um snapshot com os campos de MAIL_CAMPOS_ENTREGA.
+ */
+function mailEmCurso(m, agoraMs) {
+  const del = m.get("delivery");
+  return !!del && MAILS_EM_CURSO.includes(del.state) && !envios.mailAbandonado(del, agoraMs, m.get("criadoEm"));
+}
+
+/**
+ * Lê os docs de `mail` do /caixa/ ligados à sessão. A consulta fica no
+ * intervalo de ids caixa_*: docs de fora com o mesmo sessaoId (a regra do
+ * Firestore deixa qualquer conta logada criar docs em `mail`) não ocupam a
+ * página nem chegam a ser lidos. `ajustar` acrescenta select e limit; `ler`
+ * executa (q.get() ou tx.get(q)). Se o Firestore recusar o intervalo por
+ * falta de índice, volta à consulta só por sessaoId e avisa no log, para a
+ * exclusão nunca quebrar por causa de índice; quem chama continua filtrando
+ * o prefixo na memória. → snapshot da consulta
+ */
+async function lerMailsDaSessao(sessaoId, ajustar, ler = (q) => q.get()) {
+  const porSessao = col("mail").where("sessaoId", "==", sessaoId);
+  const id = util.fs().FieldPath.documentId();
+  try {
+    return await ler(ajustar(porSessao.where(id, ">=", MAIL_ID_DE).where(id, "<", MAIL_ID_ATE)));
+  } catch (e) {
+    if (!e || e.code !== FAILED_PRECONDITION) throw e;
+    logger.warn("Exclusão de sessão: o Firestore recusou a consulta de `mail` por intervalo de id (índice ausente); usando só sessaoId", {
+      sessaoId,
+      erro: e.message,
+    });
+    return ler(ajustar(porSessao));
+  }
+}
+
+/** O que o admin digita para confirmar: o slug (ou o id, se não houver slug). */
+function textoConfirmacaoSessao(s) {
+  return String(s.slug || s.id);
+}
+
+function normalizarConfirmacao(v) {
+  return String(v == null ? "" : v)
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Conta o que a exclusão apagaria e os sinais dos bloqueios. Só lê; os
+ * e-mails vêm sem o anexo (select) e só os do /caixa/ (a coleção `mail` é
+ * compartilhada com o /bbts/).
+ */
+async function contarExclusao(s) {
+  const ref = col("sessoes").doc(s.id);
+  const agoraMs = Date.now();
+  const [subs, validas, parts, rascunhos, envSnap, mailSnap, apresSnap, ag, papeisSnap] = await Promise.all([
+    ref.collection("submissoes").count().get(),
+    ref.collection("submissoes").where("valida", "==", true).count().get(),
+    ref.collection("participantes").count().get(),
+    col("rascunhos").where("sessaoId", "==", s.id).count().get(),
+    col("envios").where("sessaoId", "==", s.id).select("status").get(),
+    lerMailsDaSessao(s.id, (q) => q.select(...MAIL_CAMPOS_ENTREGA)),
+    col("apresentacoes").where("sessaoId", "==", s.id).select("revogado", "expiraEm").get(),
+    col("agregados").doc(s.id).get(),
+    col("papeis").where("sessoes", "array-contains", s.id).select().get(),
+  ]);
+  const statusEnvios = envSnap.docs.map((x) => x.get("status"));
+  const mails = mailSnap.docs.filter((m) => m.id.startsWith("caixa_"));
+  return {
+    contagens: {
+      submissoes: subs.data().count,
+      submissoesValidas: validas.data().count,
+      participantes: parts.data().count,
+      rascunhos: rascunhos.data().count,
+      envios: statusEnvios.length,
+      // Ainda não entregues e que não sairão mais (a exclusão os apaga).
+      enviosNaFila: statusEnvios.filter((x) => ENVIOS_NA_FILA.includes(x)).length,
+      mails: mails.length,
+      apresentacoes: apresSnap.size,
+      apresentacoesAtivas: apresSnap.docs.filter((a) => a.get("revogado") !== true && ms(a.get("expiraEm")) > agoraMs).length,
+      agregado: ag.exists ? 1 : 0,
+      papeis: papeisSnap.size,
+    },
+    enviosEmCurso: statusEnvios.filter((x) => ENVIOS_EM_CURSO.includes(x)).length,
+    mailsEmCurso: mails.filter((m) => mailEmCurso(m, agoraMs)).length,
+    // Sem resultado do provedor, mas abandonados: não bloqueiam e saem na
+    // cascata; a entrega deles fica incerta (pode ou não ter saído).
+    mailsAbandonados: mails.filter((m) => MAILS_EM_CURSO.includes(m.get("delivery.state")) && !mailEmCurso(m, agoraMs)).length,
+  };
+}
+
+/** Documentos que a exclusão apaga (fora a própria sessão e o slug). */
+function totalExclusao(c) {
+  return c.submissoes + c.participantes + c.rascunhos + c.envios + c.mails + c.apresentacoes + c.agregado;
+}
+
+/** Bloqueios de uma sessão que ainda não está "excluindo". → [{ motivo, mensagem }] */
+function bloqueiosExclusao(s, { enviosEmCurso, mailsEmCurso }) {
+  const b = [];
+  if (s.status === "aberta") b.push({ motivo: "status", mensagem: "Encerre a coleta antes de excluir a sessão." });
+  if (enviosEmCurso > 0) {
+    b.push({
+      motivo: "envios_em_curso",
+      mensagem: `Há ${enviosEmCurso} certificado(s) desta sessão sendo gerado(s) ou entregue(s) agora. Aguarde alguns minutos e tente de novo.`,
+    });
+  }
+  if (mailsEmCurso > 0) {
+    // Só tentativas recentes (ou sem carimbo de tempo) chegam aqui: as
+    // abandonadas não bloqueiam. Por isso nenhuma promessa de prazo.
+    b.push({
+      motivo: "emails_em_curso",
+      mensagem: `Há ${mailsEmCurso} e-mail(s) desta sessão com entrega em andamento no provedor. Aguarde o provedor concluir e tente de novo.`,
+    });
+  }
+  return b;
+}
+
+function erroBloqueio(b) {
+  return erro("failed-precondition", b.mensagem, { motivo: b.motivo });
+}
+
+/** Sessão real com respostas válidas: apagar perde resultado e histórico. */
+function exigeAceitePerda(s, contagens) {
+  return s.demo !== true && contagens.submissoesValidas > 0 && s.status !== "excluindo";
+}
+
+function erroAceitePerda(n) {
+  return erro(
+    "failed-precondition",
+    `Esta sessão não é de demonstração e tem ${n} resposta(s) válida(s). A exclusão apaga respostas, agregado e a sessão do histórico, sem volta. Confirme que entende a perda.`,
+    { motivo: "aceite_perda", submissoesValidas: n }
+  );
+}
+
+/**
+ * Marca a sessão como "excluindo" (tombstone), relendo sessão e bloqueios no
+ * mesmo commit. A partir daqui exigirSessao recusa a sessão em todas as
+ * outras ações e o worker não cria e-mail para ela.
+ */
+async function marcarExclusao(ctx, pre, { motivo, previstos, aceite }) {
+  const ref = col("sessoes").doc(pre.id);
+  const agora = agoraTs();
+  await db().runTransaction(async (tx) => {
+    const s = await exigirSessao(pre.id, tx, { permitirExcluindo: true });
+    // Outra aba marcou primeiro: só segue para a cascata (idempotente).
+    if (s.status === "excluindo") return;
+    const cfg = await lerConfig(tx);
+    const envSnap = await tx.get(col("envios").where("sessaoId", "==", s.id).select("status"));
+    const mailSnap = await lerMailsDaSessao(s.id, (q) => q.select(...MAIL_CAMPOS_ENTREGA), (q) => tx.get(q));
+    // Sem o aceite, confere de novo que não há resposta válida (a sessão
+    // pode ter sido reaberta e recebido respostas depois da contagem).
+    const validas = !aceite && s.demo !== true ? await tx.get(ref.collection("submissoes").where("valida", "==", true).limit(1)) : null;
+    const agoraMs = ms(agora);
+    const bloqueios = bloqueiosExclusao(s, {
+      enviosEmCurso: envSnap.docs.filter((x) => ENVIOS_EM_CURSO.includes(x.get("status"))).length,
+      mailsEmCurso: mailSnap.docs.filter((m) => m.id.startsWith("caixa_") && mailEmCurso(m, agoraMs)).length,
+    });
+    if (bloqueios.length) throw erroBloqueio(bloqueios[0]);
+    if (validas && !validas.empty) throw erroAceitePerda(Math.max(1, previstos.submissoesValidas));
+    tx.update(ref, { status: "excluindo", exclusao: { iniciadaEm: agora, por: ctx.uid, statusAnterior: s.status }, atualizadoEm: agora });
+    await auditar(
+      ctx,
+      {
+        entidade: { tipo: "sessao", id: s.id },
+        motivo,
+        detalhes: {
+          fase: "inicio",
+          statusAnterior: s.status,
+          slug: s.slug || null,
+          titulo: s.titulo || null,
+          demo: s.demo === true,
+          padrao: cfg.sessaoPadrao === s.id,
+          aceitePerdaRespostas: aceite,
+          previstos,
+        },
+      },
+      tx
+    );
+  });
+}
+
+/**
+ * Tira o id da sessão do escopo dos papéis (palestrante e suporte): uma
+ * transação por documento gravando o array filtrado. O papel continua ativo
+ * e com as demais sessões. → { n, completo }
+ */
+async function tirarSessaoDosPapeis(sessaoId, orc) {
+  const snap = await col("papeis").where("sessoes", "array-contains", sessaoId).select().get();
+  let n = 0;
+  for (const d of snap.docs) {
+    if (orc.resta <= 0) return { n, completo: false };
+    const mudou = await db().runTransaction(async (tx) => {
+      const p = await tx.get(d.ref);
+      const sessoes = p.exists ? p.get("sessoes") : null;
+      if (!Array.isArray(sessoes) || !sessoes.includes(sessaoId)) return false;
+      tx.update(d.ref, { sessoes: sessoes.filter((x) => x !== sessaoId) });
+      return true;
+    });
+    if (mudou) {
+      n++;
+      orc.resta--;
+    }
+  }
+  return { n, completo: true };
+}
+
+/**
+ * Cascata da exclusão. Idempotente: cada passo consulta só o que ainda
+ * existe, e o orçamento vale para a chamada inteira. A ordem importa:
+ * - envios ANTES dos e-mails: o worker só cria um doc de `mail` numa
+ *   transação que relê o envio e a sessão, então nenhum e-mail novo nasce
+ *   depois desta passada pelos e-mails;
+ * - participantes e submissões antes da sessão: o Firestore não apaga
+ *   subcoleções junto com o pai, e as órfãs ficariam invisíveis com dados
+ *   cifrados;
+ * - sessão, slug e agregado saem na transação final (concluirExclusao),
+ *   para que uma parada no meio deixe a sessão visível e retomável.
+ * → { contagens, completo }
+ */
+async function cascataExclusao(sessaoId, orc) {
+  const ref = col("sessoes").doc(sessaoId);
+  const apagar = (lote, x) => lote.delete(x.ref);
+  const c = { apresentacoes: 0, envios: 0, mails: 0, rascunhos: 0, participantes: 0, submissoes: 0, papeis: 0 };
+  const passos = [
+    ["apresentacoes", () => retencao.porLotes(col("apresentacoes").where("sessaoId", "==", sessaoId).select("sessaoId"), orc, apagar)],
+    ["envios", () => retencao.porLotes(col("envios").where("sessaoId", "==", sessaoId).select("sessaoId"), orc, apagar)],
+    // Só os campos de controle (o anexo com o PDF não vem) e só os docs do
+    // /caixa/ (intervalo de ids caixa_*): os de fora, como os do /bbts/, não
+    // ocupam a página. O filtro do prefixo fica como defesa para a consulta
+    // de reserva, sem o intervalo (lerMailsDaSessao).
+    [
+      "mails",
+      () => retencao.porLotes((lim) => lerMailsDaSessao(sessaoId, (q) => q.select("sessaoId").limit(lim)), orc, apagar, (m) => m.id.startsWith("caixa_")),
+    ],
+    ["rascunhos", () => retencao.porLotes(col("rascunhos").where("sessaoId", "==", sessaoId).select("sessaoId"), orc, apagar)],
+    ["participantes", () => retencao.porLotes(ref.collection("participantes").select(), orc, apagar)],
+    // As respostas saem de vez (a retenção só desvincula; aqui é exclusão).
+    ["submissoes", () => retencao.porLotes(ref.collection("submissoes").select(), orc, apagar)],
+    ["papeis", () => tirarSessaoDosPapeis(sessaoId, orc)],
+  ];
+  for (const [chave, passo] of passos) {
+    if (orc.resta <= 0) return { contagens: c, completo: false };
+    const r = await passo();
+    c[chave] += r.n;
+    // Incompleto com orçamento sobrando só acontece na consulta de reserva
+    // dos e-mails (sem o intervalo de ids, por falta de índice) com uma
+    // página cheia de docs de fora: esta chamada não avança nesse passo, mas
+    // pode haver doc caixa_ depois deles. Os demais passos seguem, e a
+    // transação final só apaga a sessão se a conferência não achar e-mail
+    // caixa_ dela (na reserva, a conferência também pode tropeçar nos de fora).
+    if (!r.completo && orc.resta <= 0) return { contagens: c, completo: false };
+  }
+  return { contagens: c, completo: true };
+}
+
+/**
+ * Transação final (leituras antes das escritas): confere que participantes,
+ * submissões, envios e e-mails caixa_ acabaram, apaga os slugs desta sessão
+ * (nunca o de outra que reaproveitou o nome), o agregado e a sessão, limpa a
+ * sessão padrão se for ela e audita.
+ * → { jaExcluida } | { sobrou } | { padraoLimpo, contagens }
+ */
+async function concluirExclusao(ctx, sessaoId, { motivo, contagens }) {
+  const ref = col("sessoes").doc(sessaoId);
+  const agRef = col("agregados").doc(sessaoId);
+  const cfgRef = col("config").doc("geral");
+  return db().runTransaction(async (tx) => {
+    const sSnap = await tx.get(ref);
+    if (!sSnap.exists) return { jaExcluida: true };
+    const s = { id: sSnap.id, ...sSnap.data() };
+    if (s.status !== "excluindo") throw erro("aborted", "A sessão mudou de status. Recarregue e tente de novo.");
+    const cfg = await lerConfig(tx);
+    const slugDoc = s.slug ? await tx.get(col("slugs").doc(s.slug)) : null;
+    const slugsDaSessao = await tx.get(col("slugs").where("sessaoId", "==", s.id));
+    const ag = await tx.get(agRef);
+    const restoPart = await tx.get(ref.collection("participantes").limit(1));
+    const restoSub = await tx.get(ref.collection("submissoes").limit(1));
+    const restoEnv = await tx.get(col("envios").where("sessaoId", "==", s.id).limit(1));
+    // Sem a sessão, um e-mail caixa_ que sobrasse (endereço e PDF nominal)
+    // não teria mais o que o ligasse a ela até a rede de segurança.
+    const restoMail = await lerMailsDaSessao(s.id, (q) => q.select("sessaoId").limit(1), (q) => tx.get(q));
+    const sobrouMail = restoMail.docs.some((m) => m.id.startsWith("caixa_"));
+    if (!restoPart.empty || !restoSub.empty || !restoEnv.empty || sobrouMail) return { sobrou: true };
+
+    const slugs = new Map();
+    for (const x of [slugDoc, ...slugsDaSessao.docs]) {
+      if (x && x.exists && x.get("sessaoId") === s.id) slugs.set(x.ref.path, x.ref);
+    }
+    slugs.forEach((r) => tx.delete(r));
+    tx.delete(agRef);
+    const padraoLimpo = cfg.sessaoPadrao === s.id;
+    if (padraoLimpo) tx.set(cfgRef, { sessaoPadrao: null, atualizadoEm: agoraTs(), atualizadoPor: ctx.uid }, { merge: true });
+    tx.delete(ref);
+    const statusAnterior = (s.exclusao && s.exclusao.statusAnterior) || null;
+    const final = { ...contagens, agregado: ag.exists ? 1 : 0, slugs: slugs.size };
+    await auditar(
+      ctx,
+      {
+        entidade: { tipo: "sessao", id: s.id },
+        motivo,
+        detalhes: { fase: "concluida", statusAnterior, slug: s.slug || null, titulo: s.titulo || null, demo: s.demo === true, padraoLimpo, contagens: final },
+      },
+      tx
+    );
+    return { padraoLimpo, contagens: final };
+  });
+}
+
+/**
+ * sessoes.excluir — apaga de vez uma sessão e tudo o que é dela: respostas,
+ * cadastros, rascunhos, envios e e-mails do certificado, links de projeção,
+ * agregado e slug. Serve para limpar sessões de teste ou criadas por
+ * engano; para só tirar da lista, arquivar preserva resultado e histórico.
+ * Só admin. Ficam a trilha de auditoria, os catálogos (escolas, benchmarks,
+ * ROI) e as outras sessões, inclusive as duplicadas desta.
+ *
+ * - `simular: true`: conta e mostra os bloqueios, sem pedir confirmação nem
+ *   motivo e sem gravar nada além da auditoria da leitura.
+ * - Execução: confirmação, motivo e o slug digitado, conferido AQUI (uma
+ *   tela desatualizada ou uma chamada direta não apaga a sessão errada).
+ *   Sessão real com respostas válidas pede ainda `aceitarPerdaRespostas`.
+ *   Sessão aberta, certificado em geração/entrega ou e-mail com entrega
+ *   em andamento no provedor bloqueiam. A tentativa que a extensão
+ *   abandonou não bloqueia: sai na cascata, e a simulação a conta em
+ *   `mailsAbandonados` (a entrega daquele e-mail fica incerta).
+ * - Marca a sessão como "excluindo" e apaga em cascata com teto por
+ *   chamada. Parou no meio: a sessão segue "excluindo" na lista e a chamada
+ *   seguinte, com as mesmas confirmações, retoma. Se ela era a sessão padrão
+ *   da landing, o padrão vira null.
+ */
+async function sessoesExcluir(ctx, d) {
+  await exigirEscopo(ctx, d.sessaoId);
+  const pre = await exigirSessao(d.sessaoId, null, { permitirExcluindo: true });
+  const emExclusao = pre.status === "excluindo";
+  const confirmarSlug = textoConfirmacaoSessao(pre);
+
+  if (d.simular === true) {
+    const [cfg, conta] = await Promise.all([lerConfig(), contarExclusao(pre)]);
+    // Em "excluindo" os bloqueios já passaram na marcação: só falta retomar.
+    const bloqueios = emExclusao ? [] : bloqueiosExclusao(pre, conta);
+    const total = totalExclusao(conta.contagens);
+    await auditar(ctx, {
+      entidade: { tipo: "sessao", id: pre.id },
+      detalhes: { leitura: "sessoes.excluir", simulacao: true, total, bloqueios: bloqueios.map((b) => b.motivo) },
+    });
+    return {
+      simulacao: true,
+      sessao: { id: pre.id, slug: pre.slug || null, titulo: pre.titulo || null, status: pre.status, demo: pre.demo === true, padrao: cfg.sessaoPadrao === pre.id },
+      emExclusao,
+      podeExcluir: bloqueios.length === 0,
+      bloqueios,
+      exigeAceitePerda: exigeAceitePerda(pre, conta.contagens),
+      confirmarSlug,
+      contagens: conta.contagens,
+      total,
+      mailsAbandonados: conta.mailsAbandonados,
+    };
+  }
+
+  exigirConfirmacao(d);
+  const motivo = exigirMotivo(d.motivo);
+  if (normalizarConfirmacao(d.confirmarSlug) !== normalizarConfirmacao(confirmarSlug)) {
+    throw erro("failed-precondition", "Para confirmar, digite o slug da sessão exatamente como aparece.", { motivo: "confirmacao_slug", campo: "confirmarSlug" });
+  }
+
+  if (!emExclusao) {
+    const conta = await contarExclusao(pre);
+    const bloqueios = bloqueiosExclusao(pre, conta);
+    if (bloqueios.length) throw erroBloqueio(bloqueios[0]);
+    const aceite = d.aceitarPerdaRespostas === true;
+    if (exigeAceitePerda(pre, conta.contagens) && !aceite) throw erroAceitePerda(conta.contagens.submissoesValidas);
+    await marcarExclusao(ctx, pre, { motivo, previstos: conta.contagens, aceite });
+  }
+
+  const orc = { lote: POLITICA.exclusaoSessaoLote, resta: POLITICA.exclusaoSessaoMaxDocs };
+  const { contagens, completo } = await cascataExclusao(pre.id, orc);
+  const fim = completo ? await concluirExclusao(ctx, pre.id, { motivo, contagens }) : null;
+  painel.limparCacheVisao(pre.id);
+  if (fim && fim.jaExcluida) {
+    // Outra chamada terminou primeiro.
+    return { simulacao: false, sessaoId: pre.id, concluida: true, excluida: true, jaExcluida: true, contagens, padraoLimpo: false, papeisAjustados: contagens.papeis };
+  }
+  if (!fim || fim.sobrou) {
+    await auditoria.registrarSemFalhar({
+      ator: ctx.uid,
+      papel: ctx.papel,
+      acao: ctx.acao,
+      entidade: { tipo: "sessao", id: pre.id },
+      motivo,
+      detalhes: { fase: "parcial", contagens },
+    });
+    return { simulacao: false, sessaoId: pre.id, concluida: false, haMais: true, contagens };
+  }
+  return {
+    simulacao: false,
+    sessaoId: pre.id,
+    concluida: true,
+    excluida: true,
+    contagens: fim.contagens,
+    padraoLimpo: fim.padraoLimpo,
+    papeisAjustados: fim.contagens.papeis,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Configuração geral
 // ---------------------------------------------------------------------------
 
@@ -1001,6 +1443,9 @@ async function configSalvar(ctx, d) {
   if ("pausaEnvios" in d) upd.pausaEnvios = d.pausaEnvios === true;
   if (!Object.keys(upd).length) throw erro("invalid-argument", "Nada para salvar.");
   await db().runTransaction(async (tx) => {
+    // Relida no mesmo commit: uma exclusão que começou depois da leitura
+    // acima não pode ganhar de volta o posto de sessão padrão.
+    if (upd.sessaoPadrao) await exigirSessao(upd.sessaoPadrao, tx);
     tx.set(col("config").doc("geral"), { ...upd, atualizadoEm: agoraTs(), atualizadoPor: ctx.uid }, { merge: true });
     await auditar(ctx, { entidade: { tipo: "config", id: "geral" }, detalhes: upd }, tx);
   });
@@ -1464,6 +1909,9 @@ async function apresentacaoCriar(ctx, d) {
   const agora = agoraTs();
   const expiraEm = ts(ms(agora) + Math.round(horas * 3600 * 1000));
   await db().runTransaction(async (tx) => {
+    // Relida no mesmo commit: um link criado depois da marcação de exclusão
+    // escaparia da cascata (que apaga os links primeiro).
+    await exigirSessao(s.id, tx);
     tx.create(col("apresentacoes").doc(id), { sessaoId: s.id, expiraEm, revogado: false, criadoEm: agora, criadoPor: ctx.uid });
     await auditar(ctx, { entidade: { tipo: "apresentacao", id: id.slice(0, 12) }, detalhes: { sessaoId: s.id, horas } }, tx);
   });
@@ -1576,6 +2024,8 @@ async function enviosCancelar(ctx, d) {
   const agora = agoraTs();
   await db().runTransaction(async (tx) => {
     const s = await tx.get(ref);
+    // Apagado depois da leitura de carregarEnvioComEscopo (exclusão da sessão).
+    if (!s.exists) throw erro("not-found", "Envio não encontrado.");
     const e = s.data();
     // Só antes de "sending": depois disso o e-mail já pode ter saído.
     if (!envios.PENDENTES.includes(e.status)) {
@@ -1603,6 +2053,8 @@ async function enviosReenviar(ctx, d) {
   const r = await db().runTransaction(async (tx) => {
     let incerto = null;
     const s = await tx.get(ref);
+    // Apagado depois da leitura de carregarEnvioComEscopo (exclusão da sessão).
+    if (!s.exists) throw erro("not-found", "Envio não encontrado.");
     const e = s.data();
     if (!envios.REENVIAVEIS.includes(e.status)) {
       throw erro("failed-precondition", `Reenvio não permitido em "${e.status}".`, { motivo: "status", status: e.status });
@@ -1632,13 +2084,9 @@ async function enviosReenviar(ctx, d) {
         // mais de meia hora) = tentativa abandonada: ninguém vai concluí-la,
         // e o e-mail pode ou não ter saído. Esperar não resolve; reenviar
         // pode duplicar, então exige uma segunda confirmação explícita.
-        const agoraMs = ms(agora);
-        const leaseMs = ms(del.leaseExpireTime);
-        const inicioMs = ms(del.startTime);
-        const abandonado =
-          (estado === "PROCESSING" && leaseMs != null && agoraMs - leaseMs > 5 * 60 * 1000) ||
-          (estado === "PENDING" && inicioMs != null && agoraMs - inicioMs > POLITICA.semRespostaMin * 60 * 1000);
-        if (!abandonado) {
+        // Mesma regra da exclusão de sessão (envios.mailAbandonado); aqui
+        // sem a reserva do criadoEm, como sempre foi.
+        if (!envios.mailAbandonado(del, ms(agora))) {
           throw erro("failed-precondition", "A entrega anterior ainda está em andamento no provedor. Confira mais tarde.", { motivo: "em_andamento", estado });
         }
         if (d.aceitarPossivelDuplicidade !== true) {
@@ -1730,6 +2178,9 @@ async function enviosTeste(ctx, d) {
   doc.origem = "caixa_teste";
   doc.envioId = null;
   await db().runTransaction(async (tx) => {
+    // Relida no mesmo commit: o PDF leva segundos, e um e-mail de teste (com
+    // nome e endereço) criado depois da marcação de exclusão ficaria órfão.
+    await exigirSessao(s.id, tx);
     tx.create(col("mail").doc(id), doc);
     tx.update(col("sessoes").doc(s.id), { "certificado.testeEnviadoEm": agora, atualizadoEm: agora });
     await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, detalhes: { mailDocId: id, destino: cripto.mascararEmail(email), kb: Math.round(prep.tamanho / 1024) } }, tx);
@@ -1791,6 +2242,9 @@ async function suporteCorrigirContato(ctx, d) {
   const hNovo = novoEmail ? cripto.hmacEmail(novoEmail) : hAntigo;
   const agora = agoraTs();
   await db().runTransaction(async (tx) => {
+    // Relida no mesmo commit: a troca de e-mail recria o participante, que
+    // ficaria órfão se a cascata da exclusão já tivesse passado por eles.
+    await exigirSessao(s.id, tx);
     const antigoRef = sessaoRef.collection("participantes").doc(hAntigo);
     const a = await tx.get(antigoRef);
     if (!a.exists) throw erro("not-found", "Participante não encontrado nesta sessão.");
@@ -2113,7 +2567,9 @@ async function resumosHistorico(ids) {
   for (const d of docs) {
     if (!d.exists) continue;
     const s = { id: d.id, ...d.data() };
-    if (s.status === "rascunho") continue;
+    // Em exclusão a sessão já saiu do histórico (e recalcular o agregado
+    // dela no meio da cascata não faria sentido).
+    if (s.status === "rascunho" || s.status === "excluindo") continue;
     const agregado = await painel.obterAgregado(s);
     out.push(resumirSessao({ sessao: s, agregado }));
   }
@@ -2161,6 +2617,7 @@ const ACOES = {
   "sessoes.duplicar": sessoesDuplicar,
   "sessoes.testeDestinatarios": sessoesTesteDestinatarios,
   "sessoes.atualizarRoi": sessoesAtualizarRoi,
+  "sessoes.excluir": sessoesExcluir,
   "escolas.listar": escolasListar,
   "escolas.salvar": escolasSalvar,
   "escolas.importarPrevia": escolasImportarPrevia,

@@ -46,6 +46,9 @@
     filtroSessoes: "ativas",
     ultimaSessao: "",
     sessaoAtual: null,
+    // Resultado da exclusão de uma sessão: a página dela some, então o
+    // resumo vai para a lista, que o mostra uma vez (o aviso passageiro some em 5 s).
+    avisoSessoes: "",
     catalogoEscolas: [],
     benchmarks: [],
     roiModelos: [],
@@ -368,7 +371,7 @@
       });
       if (opts.html) t.insertAdjacentHTML("beforeend", opts.html);
       var campos = (opts.campos || []).slice();
-      if (opts.digitar) campos.push({ nome: "_digitar", rotulo: "Para confirmar, digite " + opts.digitar, tipo: "text", obrig: true });
+      if (opts.digitar) campos.push({ nome: "_digitar", rotulo: "Para confirmar, digite " + opts.digitar, tipo: "text", obrig: true, ajuda: opts.ajudaDigitar });
       $("dlg-campos").innerHTML = campos.map(function (c) {
         return campo({ id: "dlg-c-" + c.nome, rotulo: c.rotulo, tipo: c.tipo, valor: c.valor, obrig: c.obrig,
                        ajuda: c.ajuda, opcoes: c.opcoes, linhas: c.linhas || 3, auto: c.auto, max: c.max });
@@ -377,7 +380,27 @@
       var ok = $("dlg-ok");
       ok.textContent = opts.rotuloOk || "Confirmar";
       ok.className = "cxa-bt " + (opts.perigo ? "cxa-bt--perigo" : "cxa-bt--pri");
-      ok.disabled = false; ok.removeAttribute("aria-busy");
+      // O botão OK é o mesmo em todos os diálogos: tira sempre a trava do
+      // anterior, senão um travarOk vazaria para o próximo diálogo.
+      ok.disabled = false; ok.removeAttribute("aria-busy"); ok.removeAttribute("aria-disabled");
+      // travarOk: em ação que apaga de vez, o OK fica visivelmente travado até
+      // o texto digitado bater. aria-disabled (e não disabled) mantém o botão
+      // focável e anunciado como indisponível; o envio continua conferido por
+      // valoresDialogo, que explica o que falta.
+      var dig = opts.digitar && opts.travarOk ? $("dlg-c-_digitar") : null;
+      if (dig) {
+        var avisoTrava = "Digite exatamente " + opts.digitar + " para confirmar.";
+        var conferir = function () {
+          if (String(dig.value || "").trim() === opts.digitar) {
+            ok.removeAttribute("aria-disabled");
+            // O aviso de "digite exatamente…" de uma tentativa anterior some
+            // quando o texto passa a bater; outros erros (do servidor) ficam.
+            if ($("dlg-erro").textContent === avisoTrava) $("dlg-erro").textContent = "";
+          } else ok.setAttribute("aria-disabled", "true");
+        };
+        conferir();
+        dig.addEventListener("input", conferir);   // o campo é recriado a cada diálogo: o ouvinte some junto
+      }
       $("dlg-cancelar").disabled = false;
       // soAviso: diálogo só informativo (nada a confirmar), um botão só.
       $("dlg-cancelar").hidden = !!opts.soAviso;
@@ -398,7 +421,8 @@
   }
   function valoresDialogo() {
     var out = {}, campos = (DLG.opts.campos || []).slice();
-    if (DLG.opts.digitar) campos.push({ nome: "_digitar", tipo: "text", obrig: true });
+    // Rótulo legível: sem ele, o campo vazio virava "Preencha: _digitar."
+    if (DLG.opts.digitar) campos.push({ nome: "_digitar", rotulo: "o texto de confirmação (" + DLG.opts.digitar + ")", tipo: "text", obrig: true });
     for (var i = 0; i < campos.length; i++) {
       var c = campos[i], el = $("dlg-c-" + c.nome);
       if (!el) continue;
@@ -426,6 +450,13 @@
       if (DLG.ocupado || !DLG.opts) return;
       var vals;
       try { vals = valoresDialogo(); } catch (e) { $("dlg-erro").textContent = e.message; return; }
+      // OK travado (travarOk) nunca executa, nem por Enter num campo: a trava
+      // e a conferência acima usam a mesma regra, isto é só a segunda tranca.
+      if ($("dlg-ok").getAttribute("aria-disabled") === "true") {
+        $("dlg-erro").textContent = "Digite exatamente " + DLG.opts.digitar + " para confirmar.";
+        if ($("dlg-c-_digitar")) $("dlg-c-_digitar").focus();
+        return;
+      }
       if (typeof DLG.opts.executar !== "function") { fecharDialogo(vals); return; }
       DLG.ocupado = true;
       $("dlg-erro").textContent = "";
@@ -548,7 +579,10 @@
      --------------------------------------------------------------------- */
   var STATUS_SESSAO = {
     rascunho: ["Rascunho", "neutro"], aberta: ["Aberta", "ok"],
-    encerrada: ["Encerrada", "aviso"], arquivada: ["Arquivada", "apagado"]
+    encerrada: ["Encerrada", "aviso"], arquivada: ["Arquivada", "apagado"],
+    // Exclusão começada e não terminada (sessoes.excluir apaga em partes).
+    // Continua no filtro padrão da lista para o admin achar e retomar.
+    excluindo: ["Excluindo…", "aviso"]
   };
   function rotuloStatus(s) { return (STATUS_SESSAO[s] || [s || "?"])[0]; }
   function chipStatus(s) { var x = STATUS_SESSAO[s] || [s || "?", "neutro"]; return chip(x[0], x[1]); }
@@ -583,10 +617,13 @@
   MUDA.sessao = function (el) { if (el.value) irPara(el.getAttribute("data-aba"), el.value); };
   function sessaoInicial() {
     var l = ST.sessoes || [];
-    var pref = ST.ultimaSessao && sessaoDaLista(ST.ultimaSessao);
-    var pad = ST.config && ST.config.sessaoPadrao && sessaoDaLista(ST.config.sessaoPadrao);
+    // Sessão em exclusão não serve de escolha automática: o servidor recusa
+    // tudo nela, então Painel e Envios abririam direto num erro.
+    function usavel(s) { return s && s.status !== "excluindo" ? s : null; }
+    var pref = ST.ultimaSessao && usavel(sessaoDaLista(ST.ultimaSessao));
+    var pad = ST.config && ST.config.sessaoPadrao && usavel(sessaoDaLista(ST.config.sessaoPadrao));
     var s = pref || pad || l.filter(function (x) { return x.status === "aberta"; })[0] ||
-            l.filter(function (x) { return x.status !== "arquivada"; })[0] || l[0];
+            l.filter(function (x) { return x.status !== "arquivada" && x.status !== "excluindo"; })[0] || l[0];
     return s ? s.id : "";
   }
   /* Abas presas a uma sessão (Painel, Envios): sem id na rota, escolhe a
@@ -625,7 +662,12 @@
           }).join("") + "</select></div>" +
         btn("recarregar", "Atualizar") +
         (adm ? btn("sementes", "Preparar referências e escolas de teste") : "") +
-      '</div><div id="sementes-res"></div><div id="sessoes-corpo">' + htmlCarregando("Carregando sessões…") + "</div>";
+      '</div><div id="sementes-res"></div>' +
+      // Aviso de uma exclusão recém-concluída: mostrado uma vez e zerado, para
+      // não reaparecer na próxima visita à lista.
+      (ST.avisoSessoes ? '<div class="cxa-alerta cxa-alerta--ok" role="status"><p>' + esc(ST.avisoSessoes) + "</p></div>" : "") +
+      '<div id="sessoes-corpo">' + htmlCarregando("Carregando sessões…") + "</div>";
+    ST.avisoSessoes = "";
     Promise.all([carregarSessoes(true), carregarConfig().catch(nada)]).then(function () {
       if (vivo(g)) desenharListaSessoes();
     }).catch(function (e) { if (vivo(g)) $("sessoes-corpo").innerHTML = htmlErro(e, "recarregar"); });
@@ -653,8 +695,11 @@
         "<td>" + esc(fmtDia(s.data)) + "</td><td>" + chipStatus(s.status) + "</td>" +
         "<td>" + (s.demo ? chip("Demonstração", "info") : "Real") + "</td>" +
         '<td><code>?s=' + esc(s.slug || "") + "</code></td><td class=\"cxa-atalhos\">" +
-        (pode(["admin", "palestrante"]) ? '<a class="cxa-lk" href="#/painel/' + id + '">Painel</a>' : "") +
-        (pode(["admin", "suporte"]) ? '<a class="cxa-lk" href="#/envios/' + id + '">Envios</a>' : "") +
+        // Em exclusão, Painel e Envios só dariam erro: o atalho leva à página
+        // da sessão, onde está o "Continuar exclusão…".
+        (s.status === "excluindo" ? (eAdmin() ? '<a class="cxa-lk" href="#/sessoes/' + id + '">Continuar exclusão</a>' : "") :
+          (pode(["admin", "palestrante"]) ? '<a class="cxa-lk" href="#/painel/' + id + '">Painel</a>' : "") +
+          (pode(["admin", "suporte"]) ? '<a class="cxa-lk" href="#/envios/' + id + '">Envios</a>' : "")) +
         "</td></tr>";
     });
     $("sessoes-corpo").innerHTML = h + "</tbody></table></div>";
@@ -733,7 +778,8 @@
       ST.catalogoEscolas = lista(rs[2], ["escolas", "itens"]);
       desenharSessao(s);
       if (adm && s.status === "rascunho") carregarChecklist(s.id, g);
-      if (pode(["admin", "palestrante"])) carregarProjecoes(s.id, g);
+      // Em exclusão o servidor recusa a listagem de links (e a seção nem é desenhada).
+      if (pode(["admin", "palestrante"]) && s.status !== "excluindo") carregarProjecoes(s.id, g);
     }).catch(function (e) { if (vivo(g)) $("sessao-corpo").innerHTML = htmlErro(e, "recarregar"); });
   }
 
@@ -752,6 +798,16 @@
     var h = '<p class="cxa-chips">' + chipStatus(st) + (s.demo ? chip("Demonstração", "info") : chip("Sessão real", "neutro")) +
       (padrao ? chip("Sessão padrão de /caixa/", "destaque") : "") + "</p>" +
       '<p class="cxa-meta">' + meta.map(esc).join(" · ") + "</p>";
+
+    // Exclusão começada e não terminada: o servidor recusa toda ação nesta
+    // sessão menos ler e continuar a exclusão. Em vez de oferecer botões que
+    // terminariam em erro, a página mostra só o caminho para terminar.
+    if (st === "excluindo") {
+      h += adm ? secaoExcluirSessao(s)
+               : '<p class="cxa-alerta cxa-alerta--aviso">Esta sessão está sendo excluída por um administrador: as ações dela ficam indisponíveis.</p>';
+      $("sessao-corpo").innerHTML = h;
+      return;
+    }
 
     h += '<div class="cxa-barra cxa-barra--acoes" role="group" aria-label="Ações da sessão">';
     if (adm) {
@@ -779,6 +835,8 @@
     if (adm && s.demo) h += secaoTesteDest(s);
     if (adm && st !== "rascunho") h += secaoMapaCodigos(s);
     if (adm && (st === "aberta" || st === "encerrada")) h += secaoInvalidarJanela(s);
+    // Zona de perigo por último, longe da barra de ações do topo.
+    if (adm) h += secaoExcluirSessao(s);
     $("sessao-corpo").innerHTML = h;
     desenharQr(s);
     if ($("ij-res")) depoisDeDesenharIJ(s);
@@ -920,7 +978,8 @@
                 "O motivo fica registrado na auditoria."] },
       arquivar: { titulo: "Arquivar a sessão?", ok: "Arquivar", perigo: true, motivo: false,
         texto: ["O link do participante passa a mostrar “indisponível” e a sessão sai da lista principal.",
-                "Nada é apagado: respostas, agregados, envios e auditoria ficam preservados. Não há ação de desarquivar neste painel."] }
+                "Nada é apagado: respostas, agregados, envios e auditoria ficam preservados. Não há ação de desarquivar neste painel.",
+                "Para apagar de vez uma sessão de teste, use “Excluir sessão”, no fim desta página."] }
     }[t];
   }
   ACOES.transicao = function (el) {
@@ -1722,6 +1781,294 @@
       (f.resto ? "<p>" + esc(f.resto) + "</p>" : "") + "</div>";
     if (rf) { $("ij-de").value = rf.de; $("ij-ate").value = rf.ate; $("ij-escola").value = rf.escola; $("ij-motivo").value = rf.motivo; }
   }
+
+  /* --- excluir sessão (sessoes.excluir, só admin) ---
+     Serve para limpar sessões de teste e de demonstração: apaga a sessão e
+     tudo o que é dela, e a auditoria guarda só quem, quando, o motivo e as
+     contagens. Segue o molde do "invalidar por período": conta na hora (a
+     simulação não grava nada), mostra os números na confirmação e só então
+     executa. O servidor marca a sessão como "excluindo" antes de começar e
+     apaga em partes, com orçamento por chamada; a tela repete a chamada
+     sozinha enquanto vier haMais. Se parar no meio (rede, limite de partes,
+     aba fechada), a página da sessão oferece "Continuar exclusão…", e a
+     mesma confirmação retoma de onde parou. */
+  // Cada chamada apaga até alguns milhares de documentos: 15 cobrem com folga
+  // uma sessão de centenas de pessoas sem prender o diálogo indefinidamente.
+  var EXCLUIR_MAX_CHAMADAS = 15;
+  var EXC = { parcial: null };      // exclusão interrompida: aviso mostrado no redesenho da sessão
+  // details.motivo das recusas de sessoes.excluir. A confirmação já confere
+  // tudo isto antes de enviar; quando o servidor ainda recusa, é porque algo
+  // mudou entre a contagem e a confirmação (outra aba, o worker de envios).
+  var MSG_EXCLUIR = {
+    status: "Sessão aberta: encerre a coleta antes de excluir a sessão.",
+    confirmacao: "A exclusão exige confirmação explícita. Abra “Excluir sessão…” de novo e confirme.",
+    confirmacao_slug: "O texto digitado não confere com o link atual da sessão (o slug pode ter mudado em outra aba). Cancele e abra “Excluir sessão…” de novo.",
+    aceite_perda: "Esta sessão real passou a ter respostas válidas depois da contagem. Cancele e abra “Excluir sessão…” de novo: a confirmação mostra os números atuais e pede o aceite.",
+    envios_em_curso: "Há certificados desta sessão sendo gerados ou entregues neste momento. Espere alguns minutos e tente de novo; para a fila não pegar outros enquanto isso, dá para pausar os envios na aba Envios.",
+    emails_em_curso: "Há e-mails desta sessão com entrega em andamento no provedor. Aguarde o provedor concluir e tente de novo.",
+    excluindo: "A exclusão desta sessão já começou. Recarregue a página e use “Continuar exclusão…”."
+  };
+  function erroExcluir(e) {
+    e = normalizarErro(e);
+    if (semAcaoNoServidor(e)) {
+      return { codigo: "invalid-argument", detalhes: null,
+               mensagem: "As Cloud Functions publicadas ainda não têm a exclusão de sessão. Publique a versão nova das funções e tente de novo. Enquanto isso, dá para arquivar a sessão." };
+    }
+    // Outra aba (ou outro admin) terminou a exclusão primeiro.
+    if (e.codigo === "not-found") return { codigo: "not-found", detalhes: null, mensagem: "Esta sessão já não existe.", sumiu: true };
+    var m = e.detalhes && e.detalhes.motivo;
+    if (e.codigo === "failed-precondition" && m && MSG_EXCLUIR[m]) return { codigo: e.codigo, detalhes: null, mensagem: MSG_EXCLUIR[m] };
+    return e;
+  }
+  function qtd(n, um, varios) { return fmtInt(n) + " " + (n === 1 ? um : varios); }
+  // Soma as contagens de cada chamada (o servidor devolve o apagado naquela parte).
+  function somarContagens(soma, c) {
+    if (!c || typeof c !== "object") return;
+    Object.keys(c).forEach(function (k) { var n = num(c[k]); if (n != null) soma[k] = (soma[k] || 0) + n; });
+  }
+  function resumoExclusao(c) {
+    c = c || {};
+    var partes = [];
+    [["submissoes", "resposta", "respostas"], ["participantes", "cadastro", "cadastros"], ["rascunhos", "rascunho", "rascunhos"],
+     ["envios", "envio", "envios"], ["mails", "e-mail", "e-mails"], ["apresentacoes", "link de projeção", "links de projeção"]
+    ].forEach(function (x) { var n = num(c[x[0]]); if (n) partes.push(qtd(n, x[1], x[2])); });
+    return juntarE(partes);
+  }
+  function secaoExcluirSessao(s) {
+    var st = s.status, validas = num(s.contagens && s.contagens.submissoesValidas);
+    var parcial = EXC.parcial && EXC.parcial.sessao === s.id ? EXC.parcial.msg : "";
+    EXC.parcial = null;
+    var h = '<section class="cxa-sec cxa-sec--perigo" aria-labelledby="h-excluir"><h2 id="h-excluir">Excluir sessão</h2>';
+    if (st === "excluindo") {
+      var ex = s.exclusao || {};
+      return h + '<div class="cxa-alerta cxa-alerta--aviso"><p><b>A exclusão desta sessão começou e não terminou.</b> ' +
+        (ex.iniciadaEm ? "Começou em " + esc(fmtDataHora(ex.iniciadaEm)) + ". " : "") +
+        "Parte dos dados já pode ter sido apagada, e as demais ações desta sessão ficam bloqueadas até o fim. " +
+        "Continue para apagar o que falta: as mesmas confirmações são pedidas de novo.</p>" +
+        (parcial ? "<p>" + esc(parcial) + "</p>" : "") +
+        "<p>" + btn("excluirSessao", "Continuar exclusão…", "perigo") + '</p></div><div id="excl-res"></div></section>';
+    }
+    h += '<p class="cxa-nota">Apaga de vez esta sessão e tudo o que pertence a ela: respostas, cadastros de participante, rascunhos, ' +
+      "envios e e-mails de certificado, links de projeção e agregados" + (s.slug ? ", e libera o link ?s=" + esc(s.slug) : "") + ". " +
+      "Serve para limpar sessões de teste e de demonstração. Não tem volta: a auditoria guarda só quem excluiu, quando, o motivo e as contagens.</p>";
+    // Sem botão desabilitado sem explicação: a nota diz o que fazer.
+    if (st === "aberta") return h + '<p class="cxa-nota"><b>Sessão aberta: encerre a coleta antes de excluir.</b></p></section>';
+    if (s.demo !== true && validas > 0) {
+      h += '<p class="cxa-alerta cxa-alerta--aviso">Sessão real com ' + esc(qtd(validas, "resposta válida", "respostas válidas")) + ". " +
+        (st === "arquivada" ? "Ela já está fora da lista principal: excluir apaga também os resultados e o Histórico desta edição."
+                            : "Se a ideia é só tirá-la da lista, prefira “Arquivar”, na barra de ações do topo: arquivar preserva resultados e Histórico.") + "</p>";
+    }
+    return h + '<p class="cxa-barra">' + btn("excluirSessao", "Excluir sessão…", "perigo") + '</p><div id="excl-res"></div></section>';
+  }
+  // Corpo do diálogo: tudo o que vem do servidor passa por esc()/fmtInt().
+  function htmlConfirmarExclusao(c, x) {
+    var n = function (k) { return num(c[k]) || 0; };
+    var itens = [qtd(n("submissoes"), "resposta", "respostas") + " (" + qtd(n("submissoesValidas"), "válida", "válidas") + ")"];
+    if (n("participantes")) itens.push(qtd(n("participantes"), "cadastro de participante", "cadastros de participante") + " (nome e e-mail cifrados)");
+    if (n("rascunhos")) itens.push(qtd(n("rascunhos"), "rascunho", "rascunhos") + " de quem ainda não tinha concluído");
+    if (n("envios")) {
+      var fila = n("enviosNaFila");
+      itens.push(qtd(n("envios"), "envio de certificado", "envios de certificado") +
+        (fila ? ", " + fmtInt(fila) + (fila === 1 ? " ainda na fila, que não sairá" : " ainda na fila, que não sairão") : ""));
+    }
+    if (n("mails")) itens.push(qtd(n("mails"), "e-mail gerado", "e-mails gerados") + " (certificados e envios de teste)");
+    if (n("apresentacoes")) {
+      var at = n("apresentacoesAtivas");
+      itens.push(qtd(n("apresentacoes"), "link de projeção", "links de projeção") +
+        (at ? ", " + (at === 1 ? "1 ativo: o telão aberto por ele para" : fmtInt(at) + " ativos: os telões abertos por eles param") + " de atualizar" : ""));
+    }
+    if (c.agregado) itens.push("os agregados do painel e do telão");
+    if (x.slug) itens.push("o link " + SITE.replace(/^https?:\/\//, "") + "/caixa/?s=" + x.slug + ", que fica livre para outra sessão");
+    var avisos = [];
+    // Tentativas que a extensão de e-mail abandonou não bloqueiam a exclusão:
+    // somem com o resto, mas a pessoa pode ou não ter recebido o e-mail.
+    var abandonados = num(x.mailsAbandonados) || 0;
+    if (abandonados > 0) avisos.push(qtd(abandonados, "tentativa de e-mail que a extensão abandonou", "tentativas de e-mail que a extensão abandonou") + " (entrega incerta): " +
+      (abandonados === 1 ? "será apagado." : "serão apagados."));
+    if (x.padrao) avisos.push("Esta é a sessão padrão: o endereço /caixa/ sem ?s= passa a mostrar “indisponível” até você escolher outra.");
+    if (n("papeis")) avisos.push(qtd(n("papeis"), "acesso de palestrante ou suporte cita", "acessos de palestrante ou suporte citam") +
+      " esta sessão: ela sai da lista dessas pessoas (o acesso em si não é desativado).");
+    if (!x.demo && n("submissoesValidas") > 0) avisos.push("Sessão real com respostas válidas: os resultados somem também do Histórico e das comparações entre edições.");
+    return "<p><b>" + (x.continuar ? "Ainda falta apagar:" : "Será apagado:") + '</b></p><ul class="cxa-dlg-lista">' +
+      itens.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>" +
+      avisos.map(function (t) { return '<p class="cxa-dlg-aviso">' + esc(t) + "</p>"; }).join("") +
+      "<p>Fica na auditoria: quem excluiu, quando, o motivo e estas contagens — sem nomes nem e-mails.</p>" +
+      "<p>Os números são de agora; o que existir na confirmação também é apagado.</p>" +
+      '<p id="dlg-excl-prog" class="cxa-dlg-progresso" role="status"></p>';
+  }
+  // Recusas que o servidor dá antes de apagar qualquer coisa (bloqueio, slug,
+  // motivo, papel). Qualquer outra falha (rede, prazo, erro interno) pode ter
+  // chegado depois de o servidor apagar parte, sem dizer quanto.
+  var EXCLUIR_RECUSA_ANTES = { "failed-precondition": 1, "invalid-argument": 1, "permission-denied": 1, "unauthenticated": 1 };
+  // Chama a execução e, enquanto o servidor responder haMais, chama de novo
+  // (até EXCLUIR_MAX_CHAMADAS por confirmação), com o progresso no próprio
+  // diálogo. `acum` vem de ACOES.excluirSessao e vive enquanto o diálogo
+  // estiver aberto: confirmar de novo depois de uma parada continua somando,
+  // em vez de o resumo final contar só a última confirmação.
+  //   acum = { soma, partes, interrompida, retomada }
+  //   interrompida: alguma chamada falhou sem informar o que apagou (o total
+  //     é "pelo menos"); retomada: a sessão já estava "excluindo" ao abrir o
+  //     diálogo, e o que as tentativas anteriores apagaram não entra na soma.
+  // → { concluida, contagens somadas, padraoLimpo, papeisAjustados, partes, interrompida, retomada } ou { sumiu: true }.
+  function executarExclusao(dados, acum) {
+    var soma = acum.soma, vezes = 0;   // vezes: desta confirmação (teto e progresso)
+    function progresso(t) { var p = $("dlg-excl-prog"); if (p) p.textContent = t; }
+    function resultado(extra) {
+      var r = { contagens: soma, partes: acum.partes, interrompida: acum.interrompida, retomada: acum.retomada };
+      Object.keys(extra).forEach(function (k) { r[k] = extra[k]; });
+      return r;
+    }
+    function passo() {
+      vezes++;
+      var ate = resumoExclusao(soma);
+      progresso(vezes === 1
+        ? (acum.partes ? "Retomando de onde parou" + (ate ? " (até agora: " + ate + ")" : "") + "." : "Excluindo…") +
+          " Cada parte pode levar até 2 minutos; não feche esta página."
+        : "Parte " + (vezes - 1) + " concluída" + (ate ? " (até agora: " + ate + ")" : "") + ". Continuando, parte " + vezes + "…");
+      return admin("sessoes.excluir", dados, { timeoutMs: 120000 }).then(function (x) {
+        x = x || {};
+        acum.partes++;
+        somarContagens(soma, x.contagens);
+        if (x.concluida === true) {
+          // papeisAjustados vem só da última parte; a soma de contagens.papeis
+          // inclui os acessos ajustados nas partes anteriores.
+          var papeis = num(soma.papeis) != null ? soma.papeis : num(x.papeisAjustados) || 0;
+          return resultado({ concluida: true, padraoLimpo: x.padraoLimpo === true, papeisAjustados: papeis });
+        }
+        if (x.haMais === true && vezes < EXCLUIR_MAX_CHAMADAS) return passo();
+        return resultado({ concluida: false });
+      }, function (e) {
+        e = erroExcluir(e);
+        if (e.sumiu) return { sumiu: true };
+        if (!EXCLUIR_RECUSA_ANTES[e.codigo]) acum.interrompida = true;
+        // Nenhuma parte respondeu ainda neste diálogo: o erro vai como veio.
+        if (!acum.partes) throw e;
+        // Parte já foi apagada: o diálogo continua aberto e confirmar de novo
+        // retoma (a sessão está "excluindo" e o servidor segue de onde parou).
+        throw { codigo: e.codigo, detalhes: null,
+                mensagem: "A exclusão parou no meio (" + (e.mensagem || ERROS[e.codigo] || "erro sem descrição") + "). " +
+                          "Parte dos dados já foi apagada; confirme de novo para continuar de onde parou." };
+      });
+    }
+    return passo();
+  }
+  // Contagens para o resumo, com a ressalva de quando a tela não viu tudo o
+  // que foi apagado. `vazio`: o texto quando não há nada a listar.
+  function contagensDaExclusao(y, vazio) {
+    var r = resumoExclusao(y.contagens);
+    if (!y.interrompida) return r || vazio;
+    return r ? "pelo menos " + r + " — a parte interrompida não informou o que apagou"
+             : "sem contagem completa — a parte interrompida não informou o que apagou";
+  }
+  function sessaoSumiu(id) {
+    ST.sessoes = null; ST.sessaoAtual = null;
+    if (ST.ultimaSessao === id) ST.ultimaSessao = "";
+    anunciar("Esta sessão já não existe.", "erro");
+    irPara("sessoes", "", true);
+  }
+  function depoisDeExcluir(s, y, titulo, slug) {
+    if (y.sumiu) { sessaoSumiu(s.id); return; }
+    if (!y.concluida) {
+      // Limite de partes desta confirmação: a sessão segue "excluindo" e a
+      // página dela mostra o caminho para continuar.
+      var ate = contagensDaExclusao(y, "");
+      EXC.parcial = { sessao: s.id, msg: (y.retomada ? "Nesta retomada, a exclusão avançou em " : "A exclusão avançou em ") +
+        qtd(y.partes, "parte", "partes") + (ate ? " (" + ate + ")" : "") + ", mas ainda não terminou." };
+      ST.sessoes = null;
+      anunciar("A exclusão ainda não terminou: continue pela página da sessão.");
+      rotear();
+      return;
+    }
+    ST.sessoes = null; ST.sessaoAtual = null;
+    if (ST.ultimaSessao === s.id) ST.ultimaSessao = "";
+    if (ST.config && ST.config.sessaoPadrao === s.id) ST.config.sessaoPadrao = null;
+    var resumo = contagensDaExclusao(y, "nada além da própria sessão");
+    // Retomada pela página: ela não conhece as partes de antes da parada, então
+    // os números são só desta confirmação.
+    ST.avisoSessoes = "Sessão “" + titulo + "” excluída" +
+      (y.retomada ? ". Nesta retomada: " + resumo + "; o que as tentativas anteriores apagaram não entra nesta conta."
+                  : ": " + resumo + ".") +
+      (slug ? " O link ?s=" + slug + " ficou livre." : "") +
+      (y.papeisAjustados ? " " + qtd(y.papeisAjustados, "acesso da equipe deixou", "acessos da equipe deixaram") + " de citar a sessão." : "") +
+      // Não há tela de configurações: a padrão se escolhe na página de cada sessão.
+      (y.padraoLimpo ? " /caixa/ ficou sem sessão padrão; escolha outra na página da sessão, em “Definir como sessão padrão”." : "");
+    anunciar("Sessão “" + titulo + "” excluída.");
+    // replaceState: o Voltar do navegador não reabre a página da sessão apagada.
+    irPara("sessoes", "", true);
+  }
+  ACOES.excluirSessao = function (el) {
+    var s = ST.sessaoAtual; if (!s) return;
+    var g = ST.geracao, tentou = false, titulo = s.titulo || s.id, slug = s.slug || "";
+    if ($("excl-res")) $("excl-res").innerHTML = "";
+    ocupado(el, true, "Contando…");
+    // Conta na hora: a confirmação mostra o que existe agora, não o da página.
+    admin("sessoes.excluir", { sessaoId: s.id, simular: true }, { timeoutMs: 60000 }).then(function (r) {
+      ocupado(el, false);
+      if (!vivo(g)) return null;
+      r = r || {};
+      var ses = r.sessao || {}, c = r.contagens || {};
+      var continuar = r.emExclusao === true;
+      titulo = ses.titulo || titulo;
+      slug = ses.slug || slug;
+      el.focus();   // o diálogo devolve o foco a quem o abriu (o botão perde o foco enquanto conta)
+      // Em exclusão já começada o servidor não confere os bloqueios de novo.
+      if (r.podeExcluir === false && !continuar) {
+        var bl = (Array.isArray(r.bloqueios) ? r.bloqueios : []).map(function (b) {
+          return (b && (b.mensagem || MSG_EXCLUIR[b.motivo])) || "";
+        }).filter(Boolean);
+        return dialogo({
+          titulo: "Ainda não dá para excluir “" + titulo + "”",
+          texto: bl.length ? bl : ["O servidor não liberou a exclusão agora. Recarregue a página e tente de novo."],
+          rotuloOk: "Entendi", soAviso: true
+        }).then(function () { return null; });
+      }
+      var exige = r.exigeAceitePerda === true;
+      // Texto a digitar: o slug (ou o id, se a sessão não tiver slug). O servidor
+      // compara de novo, sem diferenciar maiúsculas.
+      var confirmar = String(r.confirmarSlug || slug || s.id);
+      // E-mails parados na extensão há mais de 30 min: o servidor pode mandar
+      // o número solto ou dentro de contagens; ausente vale 0.
+      var abandonados = num(r.mailsAbandonados) != null ? r.mailsAbandonados : num(c.mailsAbandonados) || 0;
+      // Acumulado deste diálogo: confirmar de novo depois de uma parada soma
+      // ao que as partes anteriores já apagaram (ver executarExclusao).
+      var acum = { soma: {}, partes: 0, interrompida: false, retomada: continuar };
+      return dialogo({
+        titulo: (continuar ? "Continuar a exclusão da sessão “" : "Excluir a sessão “") + titulo + "”?",
+        texto: [continuar
+          ? "A exclusão desta sessão começou e não terminou: parte dos dados já pode ter sido apagada. Continuar apaga o que falta, e não há como desfazer."
+          : "Isto apaga de vez a sessão e tudo o que pertence a ela. Não há como desfazer nem recuperar pelo painel."],
+        html: htmlConfirmarExclusao(c, { slug: slug, padrao: ses.padrao === true, demo: (ses.demo != null ? ses.demo : s.demo) === true, continuar: continuar,
+                                         mailsAbandonados: abandonados }),
+        campos: (exige ? [{ nome: "aceite", tipo: "checkbox", rotulo: "Entendo que os resultados desta sessão real serão apagados e não podem ser recuperados" }] : []).concat([MOTIVO]),
+        validar: function (v) { return exige && !v.aceite ? "Marque que entende que os resultados desta sessão real serão apagados." : ""; },
+        digitar: confirmar, travarOk: true,
+        ajudaDigitar: slug ? "É o final do link da sessão (?s=" + slug + ")." : "Esta sessão não tem link próprio: digite o identificador interno dela.",
+        rotuloOk: "Excluir sessão definitivamente", perigo: true,
+        executar: function (v) {
+          tentou = true;
+          var dados = { sessaoId: s.id, confirmacao: true, motivo: v.motivo, confirmarSlug: confirmar };
+          if (exige && v.aceite === true) dados.aceitarPerdaRespostas = true;
+          return executarExclusao(dados, acum);
+        }
+      });
+    }).then(function (r) {
+      if (!r) {
+        // Cancelou depois de tentar: a sessão pode ter ficado "excluindo" no
+        // servidor, então a página é relida para não oferecer ações recusadas.
+        if (tentou) { ST.sessoes = null; if (vivo(g)) rotear(); }
+        return;
+      }
+      depoisDeExcluir(s, r.resposta || {}, titulo, slug);
+    }).catch(function (e) {
+      ocupado(el, false);
+      e = erroExcluir(e);
+      if (e.sumiu) { sessaoSumiu(s.id); return; }
+      if (!vivo(g)) return;
+      var box = $("excl-res");
+      if (box) box.innerHTML = '<p class="cxa-alerta cxa-alerta--erro" role="alert">' + esc(textoErro(e)) + "</p>";
+      else anunciar(textoErro(e), "erro");
+    });
+  };
 
   /* ---------------------------------------------------------------------
      Aba Painel — mesma VISAO do telão, em tabelas densas

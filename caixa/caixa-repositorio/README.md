@@ -300,6 +300,30 @@ esperado.
   Reabrir uma sessão encerrada só vale dentro do prazo de retenção (90 dias
   após o encerramento, ver Retenção automática); depois disso o servidor
   recusa e o caminho é duplicar a sessão.
+- **Excluir sessão** (para limpar sessões de teste): ação `sessoes.excluir`
+  (só admin), no fim da página da sessão. A sessão precisa estar em rascunho,
+  encerrada ou arquivada; aberta, o servidor recusa. Primeiro a simulação
+  (`simular: true`) conta o que será apagado e lista os bloqueios, sem gravar
+  nada além da auditoria de leitura. A execução exige `confirmacao: true`,
+  motivo (ao menos 5 caracteres), o slug digitado (`confirmarSlug`) e, em
+  sessão real com respostas válidas, `aceitarPerdaRespostas: true`.
+  - *Bloqueios*: certificado sendo gerado ou entregue agora (envio em
+    `processing`, `generated` ou `sending`) ou e-mail da sessão ainda em
+    entrega (`delivery.state` PENDING, PROCESSING ou RETRY). Espere alguns
+    minutos. Envios agendados não bloqueiam: são apagados e não saem.
+  - *Como apaga*: marca a sessão como `excluindo` (todas as outras ações
+    passam a recusá-la, e o worker cancela o que for dela) e apaga, nesta
+    ordem, links de projeção, envios, e-mails `caixa_` da coleção `mail`,
+    rascunhos, participantes, submissões e o id da sessão nos papéis da
+    equipe. Por último, numa transação, saem o agregado, o slug (que fica
+    livre) e o documento da sessão; se ela era a sessão padrão, o padrão vira
+    nenhum. Cada chamada apaga até `POLITICA.exclusaoSessaoMaxDocs` docs;
+    `haMais: true` pede outra chamada (a tela repete sozinha), e uma exclusão
+    interrompida retoma de onde parou com "Continuar exclusão".
+  - *O que fica*: a auditoria (quem, quando, motivo e contagens, sem dados
+    pessoais), as escolas, os benchmarks, o ROI, as outras sessões (inclusive
+    as duplicadas desta) e os e-mails de outras áreas na coleção `mail`.
+    Para só tirar uma sessão real da lista, prefira arquivar.
 - **Envio pós-conclusão no checklist**: com o envio ligado, o item exige o
   título e a data por extenso que vão no PDF, uso das marcas aprovado, envio
   de teste válido e assunto do e-mail; em sessão real, também o arquivo

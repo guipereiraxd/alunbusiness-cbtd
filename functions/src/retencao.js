@@ -5,7 +5,8 @@
  * tempo": nome, e-mail e o vínculo com a resposta ficam até 90 dias após a
  * sessão). Roda dentro da manutenção diária (caixaManutencao).
  *
- * Para cada sessão encerrada ou arquivada cujo encerramento passou do prazo:
+ * Para cada sessão encerrada ou arquivada (ou parada em "excluindo") cujo
+ * encerramento passou do prazo:
  * - apaga as cópias em `mail` ligadas à sessão (certificados e testes);
  * - apaga os itens de `caixa_envios` (HMAC do e-mail, código, histórico);
  * - apaga `participantes` (nome e e-mail cifrados; o id é a HMAC);
@@ -21,12 +22,18 @@
  * sessão só ganha `piiExcluidaEm` quando todos os passos terminam.
  */
 
+const logger = require("firebase-functions/logger");
 const { COL, POLITICA } = require("./config");
 const { db, ts, ms, dataValida } = require("./util");
 const auditoria = require("./auditoria");
 
 const DIA_MS = 24 * 3600 * 1000;
-const STATUS_ELEGIVEIS = ["encerrada", "arquivada"];
+// "excluindo": sessoes.excluir começou e parou no meio (teto, queda,
+// ninguém retomou). Sem isto a sessão sairia da rede automática e a PII que
+// sobrou ficaria sem prazo. A marcação preserva encerradaEm, data e
+// arquivadaEm, então a referência do prazo continua a mesma; a cascata
+// retomada depois conclui do mesmo jeito.
+const STATUS_ELEGIVEIS = ["encerrada", "arquivada", "excluindo"];
 
 /**
  * Data de referência do prazo → { ms, campo } ou null.
@@ -68,13 +75,16 @@ function precisaExcluir(sessao, agoraMs) {
  * aproveitável não tem como avançar: devolve incompleto (a sessão fica sem
  * a marca e a auditoria mostra o passo parado) em vez de repetir a mesma
  * página para sempre ou marcar a sessão como limpa.
+ * Também usada pela exclusão de sessão (sessoes.excluir, em src/admin.js),
+ * com o orçamento dela. `consulta` é uma Query ou uma função (limite) →
+ * snapshot, para quem precisa decidir como consultar a cada página.
  */
 async function porLotes(consulta, orc, aplicar, filtro) {
   let n = 0;
   for (;;) {
     if (orc.resta <= 0) return { n, completo: false };
     const lim = Math.min(orc.lote, orc.resta);
-    const snap = await consulta.limit(lim).get();
+    const snap = typeof consulta === "function" ? await consulta(lim) : await consulta.limit(lim).get();
     const alvos = filtro ? snap.docs.filter(filtro) : snap.docs;
     if (alvos.length) {
       const lote = db().batch();
@@ -135,7 +145,7 @@ async function excluirPiiVencida({ agora = new Date(), limites } = {}) {
     ...(limites || {}),
   };
   const banco = db();
-  const st = { sessoesVencidas: 0, sessoesConcluidas: 0, sessoesPendentes: 0, mails: 0, envios: 0, participantes: 0, submissoesDesvinculadas: 0, rascunhos: 0 };
+  const st = { sessoesVencidas: 0, sessoesConcluidas: 0, sessoesPendentes: 0, sessoesComFalha: 0, mails: 0, envios: 0, participantes: 0, submissoesDesvinculadas: 0, rascunhos: 0 };
 
   const snap = await banco
     .collection(COL.sessoes)
@@ -153,36 +163,49 @@ async function excluirPiiVencida({ agora = new Date(), limites } = {}) {
   for (const pre of vencidas) {
     if (tratadas >= lim.maxSessoes || orc.resta <= 0) break;
     tratadas++;
-    const sessaoRef = banco.collection(COL.sessoes).doc(pre.id);
-    // Relê antes de apagar: a sessão pode ter mudado desde a listagem.
-    const atual = await sessaoRef.get();
-    const s = atual.exists ? { id: atual.id, ...atual.data() } : null;
-    if (!precisaExcluir(s, agoraMs)) continue;
-
-    const { contagens, completo } = await excluirDaSessao(s.id, orc);
-    for (const k of Object.keys(contagens)) st[k] += contagens[k];
-    const ref = referenciaEncerramento(s);
-    const detalhes = { ...contagens, concluida: completo, prazoDias: prazoDias(s), referencia: ref.campo, demo: s.demo === true };
-
-    if (!completo) {
-      st.sessoesPendentes++;
-      await auditoria.registrarSemFalhar({ ator: "sistema", acao: "retencao.excluirPii", entidade: { tipo: "sessao", id: s.id }, detalhes });
-      continue;
+    // Falha numa sessão não derruba as outras: uma exclusão de sessão
+    // (sessoes.excluir) correndo junto apaga submissões que esta passada
+    // tenta desvincular, e o commit do lote cai com NOT_FOUND. A passada é
+    // idempotente: o que ficou para trás sai na manutenção do dia seguinte.
+    try {
+      if (await reterSessao(banco, pre.id, agoraMs, orc, st)) st.sessoesConcluidas++;
+    } catch (e) {
+      st.sessoesComFalha++;
+      logger.error("Retenção: falha numa sessão; as demais seguem", { sessaoId: pre.id, erro: e.message });
     }
-    const marcou = await banco.runTransaction(async (tx) => {
-      const f = await tx.get(sessaoRef);
-      const fresca = f.exists ? { id: f.id, ...f.data() } : null;
-      if (!precisaExcluir(fresca, agoraMs)) return false;
-      const upd = { piiExcluidaEm: ts(agoraMs) };
-      // Destinatários de teste da sessão demo: HMAC e máscara do e-mail.
-      if (fresca.teste) upd.teste = { destinatariosHmac: [], destinatariosMascarados: [] };
-      tx.update(sessaoRef, upd);
-      await auditoria.registrar({ ator: "sistema", acao: "retencao.excluirPii", entidade: { tipo: "sessao", id: s.id }, detalhes }, tx);
-      return true;
-    });
-    if (marcou) st.sessoesConcluidas++;
   }
   return st;
+}
+
+/** Uma sessão da retenção. → true se a sessão ganhou `piiExcluidaEm`. */
+async function reterSessao(banco, sessaoId, agoraMs, orc, st) {
+  const sessaoRef = banco.collection(COL.sessoes).doc(sessaoId);
+  // Relê antes de apagar: a sessão pode ter mudado desde a listagem.
+  const atual = await sessaoRef.get();
+  const s = atual.exists ? { id: atual.id, ...atual.data() } : null;
+  if (!precisaExcluir(s, agoraMs)) return false;
+
+  const { contagens, completo } = await excluirDaSessao(s.id, orc);
+  for (const k of Object.keys(contagens)) st[k] += contagens[k];
+  const ref = referenciaEncerramento(s);
+  const detalhes = { ...contagens, concluida: completo, prazoDias: prazoDias(s), referencia: ref.campo, demo: s.demo === true };
+
+  if (!completo) {
+    st.sessoesPendentes++;
+    await auditoria.registrarSemFalhar({ ator: "sistema", acao: "retencao.excluirPii", entidade: { tipo: "sessao", id: s.id }, detalhes });
+    return false;
+  }
+  return banco.runTransaction(async (tx) => {
+    const f = await tx.get(sessaoRef);
+    const fresca = f.exists ? { id: f.id, ...f.data() } : null;
+    if (!precisaExcluir(fresca, agoraMs)) return false;
+    const upd = { piiExcluidaEm: ts(agoraMs) };
+    // Destinatários de teste da sessão demo: HMAC e máscara do e-mail.
+    if (fresca.teste) upd.teste = { destinatariosHmac: [], destinatariosMascarados: [] };
+    tx.update(sessaoRef, upd);
+    await auditoria.registrar({ ator: "sistema", acao: "retencao.excluirPii", entidade: { tipo: "sessao", id: s.id }, detalhes }, tx);
+    return true;
+  });
 }
 
 module.exports = {
@@ -191,5 +214,6 @@ module.exports = {
   prazoVencido,
   precisaExcluir,
   excluirPiiVencida,
+  porLotes,
   STATUS_ELEGIVEIS,
 };

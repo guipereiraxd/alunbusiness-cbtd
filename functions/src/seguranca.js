@@ -57,6 +57,7 @@ const PERMISSOES = {
   "sessoes.duplicar": ["admin"],
   "sessoes.testeDestinatarios": ["admin"],
   "sessoes.atualizarRoi": ["admin"],
+  "sessoes.excluir": ["admin"],
   "escolas.listar": ["admin"],
   "escolas.salvar": ["admin"],
   "escolas.importarPrevia": ["admin"],

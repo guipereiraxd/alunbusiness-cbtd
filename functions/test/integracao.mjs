@@ -957,6 +957,329 @@ await passo("retenção: 90 dias depois do encerramento, a PII da sessão some; 
   assert.equal(/@|Autorizado|Pessoa Real/.test(JSON.stringify(aud)), false, "auditoria sem PII");
 });
 
+// ---------------------------------------------------------------------------
+// Exclusão definitiva de sessão (sessoes.excluir). Fica por último e usa uma
+// sessão PRÓPRIA: apaga dados de verdade e mexe na sessão padrão, então não
+// pode tocar em T.sid nem em T.sidDemo, que os passos anteriores conferem.
+// ---------------------------------------------------------------------------
+
+/**
+ * Landing pública. O passo do rate limit esgota o limite por IP desta
+ * máquina (janela deslizante de 60 s); aqui só esperamos a janela andar em
+ * vez de depender da duração dos passos do meio.
+ */
+async function landing(dados) {
+  for (let i = 0; ; i++) {
+    const r = await chamar("caixaSessaoPublica", dados);
+    if (r.ok) return r.result;
+    if (r.status !== "RESOURCE_EXHAUSTED" || i >= 40) throw new Error(`caixaSessaoPublica(${JSON.stringify(dados)}) falhou: ${r.status} ${r.message}`);
+    await dormir(2500);
+  }
+}
+
+/**
+ * O que pertence à sessão, contado direto no Firestore (Admin SDK), sem
+ * passar pelo código que está sendo testado. Mesmos nomes de
+ * sessoes.excluir → simulação.contagens.
+ */
+async function contarDaSessao(sid) {
+  const ref = fsdb.collection("caixa_sessoes").doc(sid);
+  const por = (c) => fsdb.collection(c).where("sessaoId", "==", sid);
+  const subs = await ref.collection("submissoes").get();
+  const envs = await por("caixa_envios").get();
+  // A coleção `mail` é compartilhada com o /bbts/: só contam os ids caixa_.
+  const mails = (await por("mail").select("sessaoId").get()).docs.filter((m) => m.id.startsWith("caixa_"));
+  const apres = await por("caixa_apresentacoes").get();
+  const agora = Date.now();
+  return {
+    submissoes: subs.size,
+    submissoesValidas: subs.docs.filter((d) => d.get("valida") === true).length,
+    participantes: (await ref.collection("participantes").get()).size,
+    rascunhos: (await por("caixa_rascunhos").get()).size,
+    envios: envs.size,
+    enviosNaFila: envs.docs.filter((d) => ["scheduled", "retry_wait"].includes(d.get("status"))).length,
+    mails: mails.length,
+    apresentacoes: apres.size,
+    apresentacoesAtivas: apres.docs.filter((a) => a.get("revogado") !== true && a.get("expiraEm").toMillis() > agora).length,
+    agregado: (await fsdb.collection("caixa_agregados").doc(sid).get()).exists ? 1 : 0,
+    papeis: (await fsdb.collection("caixa_papeis").where("sessoes", "array-contains", sid).get()).size,
+  };
+}
+
+/**
+ * Retrato de tudo o que a exclusão NÃO pode tocar: as outras sessões (com
+ * filhos, envios, e-mails, links, slugs e agregado) e os catálogos. Os
+ * e-mails vêm sem o anexo (o PDF não muda nada na comparação).
+ */
+async function fotoForaDa(sidAlvo) {
+  const out = {};
+  const sessoes = (await fsdb.collection("caixa_sessoes").get()).docs.filter((d) => d.id !== sidAlvo);
+  for (const d of sessoes) {
+    const filhos = async (c) => (await d.ref.collection(c).get()).docs.map((x) => [x.id, x.data()]);
+    const por = async (c, campos) => {
+      let q = fsdb.collection(c).where("sessaoId", "==", d.id);
+      if (campos) q = q.select(...campos);
+      return (await q.get()).docs.map((x) => [x.id, x.data()]);
+    };
+    const ag = await fsdb.collection("caixa_agregados").doc(d.id).get();
+    out[d.id] = JSON.stringify({
+      sessao: d.data(),
+      participantes: await filhos("participantes"),
+      submissoes: await filhos("submissoes"),
+      envios: await por("caixa_envios"),
+      rascunhos: await por("caixa_rascunhos"),
+      apresentacoes: await por("caixa_apresentacoes"),
+      mail: await por("mail", ["sessaoId", "envioId", "origem", "delivery"]),
+      slugs: await por("caixa_slugs"),
+      agregado: ag.exists ? ag.data() : null,
+    });
+  }
+  for (const c of ["caixa_escolas", "caixa_benchmarks", "caixa_roi"]) {
+    out[c] = JSON.stringify((await fsdb.collection(c).get()).docs.map((x) => [x.id, x.data()]));
+  }
+  return out;
+}
+
+await passo("excluir sessão de teste: só admin; recusa aberta, envio e e-mail em curso; simula; apaga tudo da sessão e só dela; limpa o padrão; libera o slug; audita sem PII", async () => {
+  const SLUG = "integracao-excluir";
+  const TITULO = "Integração — excluir";
+  const pontos = [2, 3, 2, 3, 2, 3, 2, 3, 2, 3];
+
+  // --- Preparação: uma sessão demo com um pouco de tudo o que é dela. -----
+  // Atraso de 1 min: o envio desta sessão vence antes do pendente de T.sid
+  // (30 min), e o worker abaixo pega só o daqui.
+  const s = await adm("sessoes.criar", { titulo: TITULO, slug: SLUG, data: "2026-12-10", demo: true, palestrante: "Pessoa Palestrante" }, T.admin);
+  const sid = s.id;
+  await adm("sessoes.salvar", { sessaoId: sid, certificado: { marcaAprovada: true, atrasoMinutos: 1 } }, T.admin);
+  await adm("sessoes.testeDestinatarios", { sessaoId: sid, emails: ["excluir-ok@example.com", "excluir-fila@example.com"] }, T.admin);
+  const teste = await adm("envios.teste", { sessaoId: sid, nome: "Pessoa Teste Exclusao", email: "excluir-ok@example.com" }, T.admin);
+  await adm("sessoes.transicionar", { sessaoId: sid, transicao: "abrir" }, T.admin);
+  const esc = (await adm("sessoes.obter", { sessaoId: sid }, T.admin)).escolas[0].id;
+  await participar(sid, esc, { nome: "Pessoa Autorizada", email: "excluir-ok@example.com", pontos });
+  await participar(sid, esc, { nome: "Pessoa Sem Envio", email: "excluir-real@example.com", pontos });
+  const pendente = await participar(sid, esc, { nome: "Pessoa Pendente", email: "excluir-pendente@example.com", pontos, enviarAgora: false });
+  await ok("caixaRascunhoCriar", { sessaoId: sid, nome: "Pessoa Solta", email: "excluir-solto@example.com", escolaId: esc, avisoVersao: "aviso-v3", ciencia: true });
+  // Dois links de projeção (um ativo e um revogado) e um palestrante cujo
+  // escopo cita esta sessão e a real.
+  const telao = await adm("apresentacao.criar", { sessaoId: sid, horas: 1 }, T.admin);
+  const tokenTelao = telao.url.split("#t=")[1];
+  const revogado = await adm("apresentacao.criar", { sessaoId: sid, horas: 1 }, T.admin);
+  await adm("apresentacao.revogar", { id: revogado.id }, T.admin);
+  await adm("papeis.salvar", { uid: "uid-palestrante", papel: "palestrante", sessoes: [T.sid, sid], rotulo: "Palestrante" }, T.admin);
+  // O telão grava o agregado da sessão.
+  await ok("caixaPainel", { sessaoId: sid, token: tokenTelao });
+  await ok("caixaPainel", { sessaoId: sid }, T.palestrante);
+  assert.ok((await fsdb.collection("caixa_agregados").doc(sid).get()).exists, "agregado gravado pelo painel");
+  // Esta vira a sessão padrão da landing: a exclusão precisa limpar o padrão.
+  await adm("config.salvar", { sessaoPadrao: sid }, T.admin);
+
+  // Worker: o certificado do destinatário autorizado vai para "sending" e
+  // ganha o doc mail/caixa_<sub>_t1 (sem delivery: a extensão não roda aqui).
+  const jobs = await fsdb.collection("caixa_envios").where("sessaoId", "==", sid).get();
+  assert.equal(jobs.size, 1, "só o destinatário autorizado gera envio");
+  const job = jobs.docs[0];
+  const vence = job.get("filaVence").toMillis() + 1000;
+  const devidos = await fsdb.collection("caixa_envios").where("filaVence", "<=", Timestamp.fromMillis(vence)).get();
+  assert.deepEqual(devidos.docs.map((d) => d.id), [job.id], "o worker só pode pegar o envio desta sessão");
+  const st = await envios.processarFila({ agora: new Date(vence) });
+  assert.equal(st.enviados, 1);
+  const mailCert = `caixa_${job.id}_t1`;
+  const emVoo = (await job.ref.get()).data();
+  assert.equal(emVoo.status, "sending");
+  assert.equal(emVoo.mailDocId, mailCert);
+  // Um doc do /bbts/ (sem o prefixo caixa_) que por acaso tem o mesmo
+  // sessaoId e está em entrega: nem bloqueia nem pode ser apagado.
+  const mailBbts = `bbts_integracao_${unico()}`;
+  await fsdb.collection("mail").doc(mailBbts).set({ to: ["alguem-bbts@example.com"], sessaoId: sid, delivery: { state: "PENDING" } });
+
+  // --- Recusas com a sessão aberta e com o certificado em voo. ------------
+  const exec = (extra) => ({ sessaoId: sid, confirmacao: true, motivo: "limpeza da sessão de teste", confirmarSlug: SLUG, ...extra });
+  let sim = await adm("sessoes.excluir", { sessaoId: sid, simular: true }, T.admin);
+  assert.equal(sim.podeExcluir, false);
+  assert.deepEqual(sim.bloqueios.map((b) => b.motivo), ["status", "envios_em_curso"]);
+  assert.equal(sim.bloqueios[0].mensagem, "Encerre a coleta antes de excluir a sessão.");
+  let r = await falha("caixaAdmin", { acao: "sessoes.excluir", dados: exec() }, T.admin, "FAILED_PRECONDITION");
+  assert.equal(r.details.motivo, "status");
+  // A extensão pega o e-mail: agora ele também está "em entrega".
+  await fsdb.collection("mail").doc(mailCert).set({ delivery: { state: "PROCESSING" } }, { merge: true });
+  sim = await adm("sessoes.excluir", { sessaoId: sid, simular: true }, T.admin);
+  assert.deepEqual(sim.bloqueios.map((b) => b.motivo), ["status", "envios_em_curso", "emails_em_curso"]);
+  // O provedor aceita e a conferência do worker fecha o envio (accepted).
+  await fsdb.collection("mail").doc(mailCert).set({ delivery: { state: "SUCCESS", info: { messageId: "<excluir@smtp.teste>" } } }, { merge: true });
+  const conferir = emVoo.filaConferir.toMillis() + 1000;
+  const aConferir = await fsdb.collection("caixa_envios").where("filaConferir", "<=", Timestamp.fromMillis(conferir)).get();
+  assert.deepEqual(aConferir.docs.map((d) => d.id), [job.id], "a conferência só pode pegar o envio desta sessão");
+  assert.equal((await fsdb.collection("caixa_envios").where("filaVence", "<=", Timestamp.fromMillis(conferir)).get()).size, 0);
+  await envios.processarFila({ agora: new Date(conferir) });
+  assert.equal((await job.ref.get()).get("status"), "accepted");
+  // Mais um destinatário autorizado conclui: o envio dele fica agendado (na
+  // fila), o que não bloqueia: a exclusão apaga e ele não sai mais.
+  await participar(sid, esc, { nome: "Pessoa Na Fila", email: "excluir-fila@example.com", pontos });
+  // O e-mail de teste entra em entrega no provedor.
+  await fsdb.collection("mail").doc(teste.mailDocId).set({ delivery: { state: "PENDING" } }, { merge: true });
+
+  // Uma cópia da sessão (duplicadaDe = sid) é outra sessão e fica.
+  const dup = await adm("sessoes.duplicar", { sessaoId: sid }, T.admin);
+  assert.equal(dup.duplicadaDe, sid);
+  await adm("sessoes.transicionar", { sessaoId: sid, transicao: "encerrar" }, T.admin);
+  sim = await adm("sessoes.excluir", { sessaoId: sid, simular: true }, T.admin);
+  assert.deepEqual(sim.bloqueios.map((b) => b.motivo), ["emails_em_curso"]);
+  assert.match(sim.bloqueios[0].mensagem, /Há 1 e-mail\(s\)/, "o doc do /bbts/ não conta");
+  r = await falha("caixaAdmin", { acao: "sessoes.excluir", dados: exec() }, T.admin, "FAILED_PRECONDITION");
+  assert.equal(r.details.motivo, "emails_em_curso");
+  await fsdb.collection("mail").doc(teste.mailDocId).set({ delivery: { state: "SUCCESS", info: { messageId: "<teste@smtp.teste>" } } }, { merge: true });
+
+  // --- Recusas de papel, confirmação, motivo e slug: nada é gravado. ------
+  await falha("caixaAdmin", { acao: "sessoes.excluir", dados: { sessaoId: sid, simular: true } }, T.palestrante, "PERMISSION_DENIED");
+  await falha("caixaAdmin", { acao: "sessoes.excluir", dados: exec() }, T.palestrante, "PERMISSION_DENIED");
+  await falha("caixaAdmin", { acao: "sessoes.excluir", dados: exec() }, T.curioso, "PERMISSION_DENIED");
+  r = await falha("caixaAdmin", { acao: "sessoes.excluir", dados: exec({ confirmacao: undefined }) }, T.admin, "FAILED_PRECONDITION");
+  assert.equal(r.details.motivo, "confirmacao");
+  r = await falha("caixaAdmin", { acao: "sessoes.excluir", dados: exec({ motivo: "x" }) }, T.admin, "INVALID_ARGUMENT");
+  assert.equal(r.details.campo, "motivo");
+  for (const errado of ["integracao-real", undefined]) {
+    r = await falha("caixaAdmin", { acao: "sessoes.excluir", dados: exec({ confirmarSlug: errado }) }, T.admin, "FAILED_PRECONDITION");
+    assert.equal(r.details.motivo, "confirmacao_slug");
+    assert.equal(r.details.campo, "confirmarSlug");
+  }
+  await falha("caixaAdmin", { acao: "sessoes.excluir", dados: { sessaoId: "ses_naoexiste01", simular: true } }, T.admin, "NOT_FOUND");
+  const aindaLa = (await fsdb.collection("caixa_sessoes").doc(sid).get()).data();
+  assert.equal(aindaLa.status, "encerrada", "recusas não mudam a sessão");
+  assert.equal(aindaLa.exclusao, undefined);
+
+  // --- Simulação: confere com a contagem direta no Firestore. -------------
+  sim = await adm("sessoes.excluir", { sessaoId: sid, simular: true }, T.admin);
+  assert.equal(sim.simulacao, true);
+  assert.deepEqual(sim.sessao, { id: sid, slug: SLUG, titulo: TITULO, status: "encerrada", demo: true, padrao: true });
+  assert.equal(sim.emExclusao, false);
+  assert.equal(sim.podeExcluir, true);
+  assert.deepEqual(sim.bloqueios, []);
+  assert.equal(sim.exigeAceitePerda, false, "sessão demo não pede o aceite da perda");
+  assert.equal(sim.confirmarSlug, SLUG);
+  const direto = await contarDaSessao(sid);
+  assert.deepEqual(sim.contagens, direto);
+  // 3 respostas e cadastros; 5 rascunhos (3 finalizados, 1 pendente, 1
+  // solto); 2 envios (1 aceito, 1 na fila); 2 e-mails (teste e certificado).
+  assert.deepEqual(direto, { submissoes: 3, submissoesValidas: 3, participantes: 3, rascunhos: 5, envios: 2, enviosNaFila: 1, mails: 2, apresentacoes: 2, apresentacoesAtivas: 1, agregado: 1, papeis: 1 });
+  assert.equal(sim.total, 3 + 3 + 5 + 2 + 2 + 2 + 1);
+  // Antes: a sessão aparece para todos os caminhos que depois não podem
+  // mais achá-la (prova de que as conferências finais não passam à toa).
+  const listaPal = await adm("sessoes.listar", {}, T.palestrante);
+  assert.deepEqual(listaPal.map((x) => x.id).sort(), [T.sid, sid].sort());
+  assert.ok((await adm("historico.listar", {}, T.admin)).some((x) => x.sessaoId === sid), "a encerrada entra no histórico");
+  const antesSlug = await landing({ slug: SLUG });
+  assert.equal(antesSlug.motivo, "encerrada");
+  assert.equal(antesSlug.sessao.id, sid);
+  assert.equal((await landing({})).sessao.id, sid, "a landing sem ?s= mostra a sessão padrão");
+
+  // --- Foto do que não pode mudar. ----------------------------------------
+  // Nada que recalcula agregado (painel, histórico) roda entre as duas fotos.
+  const fotoAntes = await fotoForaDa(sid);
+  assert.ok(fotoAntes[T.sid] && fotoAntes[T.sidDemo] && fotoAntes[dup.id], "a foto cobre a real, a demo e a cópia");
+  const cfgAntes = (await fsdb.collection("caixa_config").doc("geral").get()).data();
+  const auditoriaAntes = (await fsdb.collection("caixa_auditoria").select().get()).docs.map((d) => d.id);
+
+  // --- Execução: repete enquanto o servidor disser que há mais. -----------
+  // Slug com espaços e maiúsculas: a comparação é no servidor, com trim e
+  // minúsculas. O motivo com e-mail sai redigido na auditoria.
+  const motivo = "Limpeza da sessão de teste da integração, pedida por excluir-ok@example.com";
+  const soma = { apresentacoes: 0, envios: 0, mails: 0, rascunhos: 0, participantes: 0, submissoes: 0, papeis: 0 };
+  let ex;
+  let voltas = 0;
+  do {
+    ex = await adm("sessoes.excluir", exec({ motivo, confirmarSlug: "  INTEGRACAO-EXCLUIR " }), T.admin);
+    assert.equal(ex.simulacao, false);
+    for (const k of Object.keys(soma)) soma[k] += ex.contagens[k] || 0;
+    voltas++;
+  } while (ex.haMais === true && voltas < 10);
+  assert.equal(ex.concluida, true, `não concluiu em ${voltas} chamada(s): ${JSON.stringify(ex)}`);
+  assert.equal(ex.excluida, true);
+  assert.equal(ex.sessaoId, sid);
+  assert.equal(ex.jaExcluida, undefined);
+  assert.equal(ex.padraoLimpo, true);
+  assert.equal(ex.papeisAjustados, 1);
+  const c = sim.contagens;
+  assert.deepEqual(soma, { apresentacoes: c.apresentacoes, envios: c.envios, mails: c.mails, rascunhos: c.rascunhos, participantes: c.participantes, submissoes: c.submissoes, papeis: c.papeis });
+  assert.equal(ex.contagens.agregado, 1);
+  assert.equal(ex.contagens.slugs, 1);
+
+  // --- Nada da sessão sobrou. ---------------------------------------------
+  const sref = fsdb.collection("caixa_sessoes").doc(sid);
+  assert.equal((await sref.get()).exists, false, "doc da sessão apagado");
+  // listCollections pega subcoleção órfã que o código nem conhece.
+  assert.deepEqual((await sref.listCollections()).map((x) => x.id), [], "subcoleções órfãs");
+  for (const col of ["caixa_rascunhos", "caixa_envios", "caixa_apresentacoes", "caixa_slugs"]) {
+    assert.equal((await fsdb.collection(col).where("sessaoId", "==", sid).get()).size, 0, `sobrou em ${col}`);
+  }
+  const mailsResto = (await fsdb.collection("mail").where("sessaoId", "==", sid).select("sessaoId").get()).docs.map((d) => d.id);
+  assert.deepEqual(mailsResto, [mailBbts], "só fica o e-mail de fora do /caixa/");
+  assert.equal((await fsdb.collection("caixa_agregados").doc(sid).get()).exists, false, "agregado apagado");
+  assert.equal((await fsdb.collection("caixa_slugs").doc(SLUG).get()).exists, false, "slug liberado");
+  const papel = (await fsdb.collection("caixa_papeis").doc("uid-palestrante").get()).data();
+  assert.deepEqual(papel.sessoes, [T.sid], "o papel perde só esta sessão");
+  assert.equal(papel.papel, "palestrante");
+  assert.equal(papel.ativo, true);
+  const cfgDepois = (await fsdb.collection("caixa_config").doc("geral").get()).data();
+  assert.equal(cfgDepois.sessaoPadrao, null, "sessão padrão limpa");
+  const semPadrao = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !["sessaoPadrao", "atualizadoEm", "atualizadoPor"].includes(k)));
+  assert.deepEqual(semPadrao(cfgDepois), semPadrao(cfgAntes), "o resto da configuração fica");
+
+  // --- O resto ficou igual. -----------------------------------------------
+  const fotoDepois = await fotoForaDa(sid);
+  assert.deepEqual(Object.keys(fotoDepois).sort(), Object.keys(fotoAntes).sort());
+  for (const k of Object.keys(fotoAntes)) assert.equal(fotoDepois[k], fotoAntes[k], `mudou: ${k}`);
+  const auditoriaDepois = new Set((await fsdb.collection("caixa_auditoria").select().get()).docs.map((d) => d.id));
+  assert.ok(auditoriaAntes.every((id) => auditoriaDepois.has(id)), "a trilha antiga fica");
+
+  // --- A sessão sumiu para todos os caminhos. -----------------------------
+  await falha("caixaPainel", { sessaoId: sid, token: tokenTelao }, null, "PERMISSION_DENIED");
+  await falha("caixaPainel", { sessaoId: sid }, T.admin, "NOT_FOUND");
+  await falha("caixaPainel", { sessaoId: sid }, T.palestrante, "PERMISSION_DENIED");
+  await falha("caixaAdmin", { acao: "sessoes.obter", dados: { sessaoId: sid } }, T.admin, "NOT_FOUND");
+  const lista = await adm("sessoes.listar", {}, T.admin);
+  assert.ok(!lista.some((x) => x.id === sid), "fora da lista");
+  assert.ok(lista.some((x) => x.id === dup.id), "a cópia fica na lista");
+  assert.deepEqual((await adm("sessoes.listar", {}, T.palestrante)).map((x) => x.id), [T.sid]);
+  assert.ok(!(await adm("historico.listar", {}, T.admin)).some((x) => x.sessaoId === sid), "fora do histórico");
+  await falha("caixaRascunhoObter", { token: pendente.token }, null, "NOT_FOUND");
+  await dormir(3200); // cache da landing: 3 s
+  assert.deepEqual(await landing({ slug: SLUG }), { disponivel: false, motivo: "indisponivel" });
+  assert.deepEqual(await landing({}), { disponivel: false, motivo: "indisponivel" }, "sem sessão padrão até outra ser escolhida");
+
+  // --- Auditoria: início e conclusão, simulações e negações, sem PII. -----
+  const aud = (await adm("auditoria.listar", { limite: 200 }, T.admin)).filter((x) => x.acao === "sessoes.excluir");
+  const daSessao = aud.filter((x) => x.resultado === "ok" && x.entidade && x.entidade.id === sid);
+  const inicio = daSessao.filter((x) => x.detalhes && x.detalhes.fase === "inicio");
+  const concluida = daSessao.filter((x) => x.detalhes && x.detalhes.fase === "concluida");
+  assert.equal(inicio.length, 1);
+  assert.equal(concluida.length, 1);
+  assert.deepEqual(inicio[0].detalhes.previstos, sim.contagens);
+  assert.equal(inicio[0].detalhes.statusAnterior, "encerrada");
+  assert.equal(inicio[0].detalhes.padrao, true);
+  const fim = concluida[0];
+  assert.equal(fim.detalhes.statusAnterior, "encerrada");
+  assert.equal(fim.detalhes.slug, SLUG);
+  assert.equal(fim.detalhes.titulo, TITULO);
+  assert.equal(fim.detalhes.demo, true);
+  assert.equal(fim.detalhes.padraoLimpo, true);
+  if (voltas === 1) assert.deepEqual(fim.detalhes.contagens, ex.contagens);
+  assert.match(fim.motivo, /\[e-mail omitido\]/);
+  assert.ok(daSessao.some((x) => x.detalhes && x.detalhes.simulacao === true), "simulação auditada como leitura");
+  assert.ok(aud.some((x) => x.resultado === "negado"), "negações registradas");
+  const jsonAud = JSON.stringify(aud);
+  const proibidos = ["@example.com", "Pessoa ", teste.mailDocId, mailCert, mailBbts, tokenTelao, job.get("codigo"), cripto.hmacEmail("excluir-ok@example.com")];
+  for (const w of proibidos) assert.equal(jsonAud.includes(w), false, `"${w}" na auditoria da exclusão`);
+
+  // --- O slug fica livre; repetir a exclusão não acha a sessão. -----------
+  const novo = await adm("sessoes.criar", { titulo: "Integração — slug reaproveitado", slug: SLUG, data: "2026-12-11", demo: true }, T.admin);
+  assert.notEqual(novo.id, sid);
+  await falha("caixaAdmin", { acao: "sessoes.excluir", dados: exec({ motivo }) }, T.admin, "NOT_FOUND");
+  await falha("caixaAdmin", { acao: "sessoes.excluir", dados: { sessaoId: sid, simular: true } }, T.admin, "NOT_FOUND");
+  // Devolve a sessão padrão à real, como os passos anteriores a deixaram.
+  await adm("config.salvar", { sessaoPadrao: T.sid }, T.admin);
+  assert.equal((await adm("config.obter", {}, T.admin)).sessaoPadrao, T.sid);
+});
+
 console.log(`\n${passos - falhas.length}/${passos} passos ok`);
 if (falhas.length) {
   console.log("Falhas:");

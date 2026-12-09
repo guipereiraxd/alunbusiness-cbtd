@@ -83,8 +83,13 @@ async function recalcularAgregado(sessaoId) {
 
   const ref = banco.collection(COL.agregados).doc(sessaoId);
   return banco.runTransaction(async (tx) => {
+    // A sessão é relida no mesmo commit: um recálculo que começou antes de
+    // uma exclusão (telão em polling, histórico aberto) não pode recriar o
+    // agregado que a exclusão apaga. Sessão apagada ou em exclusão: não grava.
+    const sessaoTx = await tx.get(sessaoRef);
     const atual = await tx.get(ref);
     const gravado = atual.exists ? atual.data() : null;
+    if (!sessaoTx.exists || sessaoTx.get("status") === "excluindo") return gravado;
     const novo = {
       revisao: ((gravado && gravado.revisao) || 0) + 1,
       calculadoEm: agoraTs(),
@@ -304,7 +309,9 @@ async function painel(request) {
   const comAndamento = papel === "admin" && d.projecao !== true;
 
   const sessao = await lerSessao(sessaoId);
-  if (!sessao) throw erro("not-found", "Sessão não encontrada.");
+  // Em exclusão (sessoes.excluir) a sessão já não existe para o painel e o
+  // telão: nada de recalcular agregado no meio da cascata.
+  if (!sessao || sessao.status === "excluindo") throw erro("not-found", "Sessão não encontrada.");
 
   const base = `${sessaoId}|${comAndamento ? "a" : "p"}`;
   const chave = `${base}|${versaoDaSessao(sessao)}`;

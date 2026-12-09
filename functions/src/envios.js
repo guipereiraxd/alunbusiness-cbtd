@@ -63,6 +63,13 @@ const TRANSICOES = {
 const PENDENTES = ["scheduled", "retry_wait", "processing", "generated"];
 const REENVIAVEIS = ["failed", "bounced", "unknown_delivery", "accepted"];
 
+const NAO_ENCONTRADO = 5; // código gRPC NOT_FOUND do Firestore
+
+/** O documento sumiu entre a leitura e a escrita (ex.: sessão excluída no meio). */
+function naoEncontrado(err) {
+  return !!err && err.code === NAO_ENCONTRADO;
+}
+
 function podeTransicionar(de, para) {
   return Array.isArray(TRANSICOES[de]) && TRANSICOES[de].includes(para);
 }
@@ -175,6 +182,33 @@ function decidirConferencia({ envio, mail, agoraMs, jitterMs = 0 }) {
   // PENDING / PROCESSING / RETRY / sem delivery / doc ausente
   if (estourou) return { para: "unknown_delivery", nota: "sem confirmação do provedor em 30 min" };
   return { para: null, filaConferirMs: agoraMs + POLITICA.conferirAposMin * 60 * 1000 };
+}
+
+/**
+ * Tentativa da extensão Trigger Email que ninguém vai concluir. Função pura.
+ * A extensão marca PROCESSING com lease de 60 s e só grava o resultado no
+ * fim; o doc só sai de PROCESSING com lease vencido se for gravado de novo,
+ * e o /caixa/ nunca regrava um doc de `mail`. Abandonada:
+ * - PROCESSING com lease vencido há mais de 5 min;
+ * - PENDING parado há mais de POLITICA.semRespostaMin, contado de
+ *   delivery.startTime ou, na falta dele, de `criadoEm` (quando informado).
+ * RETRY e estado sem carimbo de tempo contam como em andamento: o RETRY é
+ * pedido à mão (o /caixa/ nunca o grava), e nenhum campo de `delivery` diz
+ * quando; o startTime é o da primeira tentativa.
+ * Usada por envios.reenviar (sem criadoEm) e pela exclusão de sessão
+ * (src/admin.js).
+ */
+function mailAbandonado(delivery, agoraMs, criadoEm = null) {
+  const estado = delivery && delivery.state;
+  if (estado === "PROCESSING") {
+    const leaseMs = ms(delivery.leaseExpireTime);
+    return leaseMs != null && agoraMs - leaseMs > 5 * 60 * 1000;
+  }
+  if (estado === "PENDING") {
+    const inicioMs = ms(delivery.startTime) ?? ms(criadoEm);
+    return inicioMs != null && agoraMs - inicioMs > POLITICA.semRespostaMin * 60 * 1000;
+  }
+  return false;
 }
 
 /** Dias até apagar os docs de `mail` de um envio que chegou a este estado (null: não agenda). */
@@ -376,7 +410,11 @@ async function processarReivindicado(envio, agoraMs, deps, cacheSessoes) {
       sessao = await lerSessao(envio.sessaoId);
       cacheSessoes.set(envio.sessaoId, sessao);
     }
-    if (!sessao) return cancelarPorAusencia(ref, envio.leaseId, agoraMs, "sessão inexistente");
+    // Sessão em exclusão (sessoes.excluir) conta como inexistente: o envio
+    // não sai e a cascata da exclusão apaga o item em seguida.
+    if (!sessao || sessao.status === "excluindo") {
+      return cancelarPorAusencia(ref, envio.leaseId, agoraMs, sessao ? "sessão em exclusão" : "sessão inexistente");
+    }
     const partSnap = envio.participanteId
       ? await banco.collection(COL.sessoes).doc(envio.sessaoId).collection("participantes").doc(envio.participanteId).get()
       : null;
@@ -418,7 +456,21 @@ async function processarReivindicado(envio, agoraMs, deps, cacheSessoes) {
       const s = await tx.get(ref);
       const e = s.exists ? s.data() : null;
       if (!e || e.status !== "generated" || e.leaseId !== envio.leaseId) return null;
+      // A sessão é relida no mesmo commit que cria o e-mail: o cache da
+      // rodada pode ser de antes da marcação de exclusão (sessoes.excluir), e
+      // um doc de `mail` criado depois dela escaparia da cascata, que já
+      // passou pelos e-mails. Sessão apagada ou em exclusão: nada de e-mail.
+      const sSnap = await tx.get(banco.collection(COL.sessoes).doc(envio.sessaoId));
       const m = await tx.get(mailRef);
+      if (!sSnap.exists || sSnap.get("status") === "excluindo") {
+        tx.update(ref, {
+          status: "cancelled",
+          leaseAte: null,
+          leaseId: null,
+          historico: comHistorico(e.historico, itemHistorico(agoraMs, "generated", "cancelled", sSnap.exists ? "sessão em exclusão" : "sessão inexistente")),
+        });
+        return null;
+      }
       if (!m.exists) tx.create(mailRef, docMail);
       tx.update(ref, {
         status: "sending",
@@ -446,8 +498,14 @@ async function conferir(ref, agoraMs) {
   if (!snap.exists) return null;
   const e = snap.data();
   if (e.status !== "sending" || !e.mailDocId) {
-    // Resto de fila de um estado antigo: só tira da fila.
-    await ref.update({ filaConferir: FieldValue().delete() });
+    // Resto de fila de um estado antigo: só tira da fila. Se o envio sumiu
+    // entre a leitura e o update (exclusão de sessão), não há o que tirar; o
+    // NOT_FOUND não pode derrubar a rodada inteira do worker.
+    try {
+      await ref.update({ filaConferir: FieldValue().delete() });
+    } catch (err) {
+      if (!naoEncontrado(err)) throw err;
+    }
     return null;
   }
   const mailSnap = await banco.collection(COL.mail).doc(e.mailDocId).get();
@@ -664,22 +722,32 @@ async function manutencao({ agora = new Date(), limitesRetencao } = {}) {
         emCurso ? [nomeMailDoc(e.submissaoId || d.id, e.tentativa), e.status === "sending" ? e.mailDocId : null].filter(Boolean) : []
       );
       const mails = await banco.collection(COL.mail).where("envioId", "==", d.id).get();
+      const apagar = mails.docs.filter((m) => m.id.startsWith("caixa_") && !preservar.has(m.id));
       const lote = banco.batch();
-      let n = 0;
-      mails.docs.forEach((m) => {
-        if (m.id.startsWith("caixa_") && !preservar.has(m.id)) {
-          lote.delete(m.ref);
-          n++;
-        }
-      });
+      apagar.forEach((m) => lote.delete(m.ref));
       lote.update(
         d.ref,
         emCurso
           ? { filaLimpeza: ts(agoraMs + 24 * 3600 * 1000) }
           : { filaLimpeza: FieldValue().delete(), mailApagadoEm: ts(agoraMs) }
       );
-      await lote.commit();
-      st.mailsApagados += n;
+      try {
+        await lote.commit();
+      } catch (err) {
+        if (!naoEncontrado(err)) throw err;
+        // O envio foi apagado depois da consulta (exclusão de sessão em
+        // curso): o lote inteiro caiu por causa do update. Os e-mails dele
+        // saem mesmo assim, e o resto da manutenção (rede de segurança,
+        // testes, retenção) não para por isso.
+        if (apagar.length) {
+          const soMails = banco.batch();
+          apagar.forEach((m) => soMails.delete(m.ref));
+          await soMails.commit();
+        }
+        st.mailsApagados += apagar.length;
+        continue;
+      }
+      st.mailsApagados += apagar.length;
       st.enviosLimpos++;
     }
     if (snap.size < 100) break;
@@ -752,6 +820,7 @@ module.exports = {
   podeReivindicar,
   decidirConferencia,
   decidirLeaseVencido,
+  mailAbandonado,
   prazoLimpezaDias,
   classeSmtp,
   nomeRemetenteSeguro,

@@ -55,14 +55,29 @@ function fakeDb(docs) {
 
 // ---------------------------------------------------------------------------
 // Firestore em memória para as ações do admin: documentos, consultas por
-// igualdade, transações (todas as leituras antes das escritas, como o
-// Firestore exige; escritas aplicadas juntas no fim) e lotes.
+// igualdade e intervalo (também no id, com FieldPath.documentId()), select
+// que corta os campos como no Firestore, transações (todas as leituras antes
+// das escritas, como o Firestore exige; escritas aplicadas juntas no fim) e
+// lotes.
 // ---------------------------------------------------------------------------
 const DELETAR = Symbol("FieldValue.delete");
+
+/** FieldPath.documentId() (o __name__ do Firestore): filtra e ordena pelo id. */
+const ehDocumentId = (c) => c != null && typeof c === "object" && String(c) === "__name__";
 
 function memDb(inicial = {}) {
   const dados = new Map();
   let auto = 0;
+  // Gancho de teste: roda antes de cada gravação (doc, lote ou transação)
+  // e permite simular outra instância mexendo no banco entre a leitura de
+  // quem grava e o commit dele (ex.: a exclusão de sessão apagando um envio).
+  let antesDeGravar = null;
+  // Simula o projeto sem o índice que uma consulta com igualdade num campo e
+  // intervalo no id pede: o Firestore recusa com FAILED_PRECONDITION (9).
+  let semIndiceDeId = false;
+  // Documentos devolvidos pelas consultas (get), por coleção: mostra o que
+  // uma consulta chegou a ler, além do que ela devolveu a quem chamou.
+  const lidos = new Map();
 
   // Timestamps são imutáveis: passam por referência. `undefined` é recusado,
   // como no Firestore real sem ignoreUndefinedProperties. FieldValue.delete()
@@ -86,8 +101,22 @@ function memDb(inicial = {}) {
   const campo = (obj, caminho) => caminho.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
   const chaveOrdem = (v) => (v != null && typeof v.toMillis === "function" ? v.toMillis() : v);
 
-  function snap(ref) {
-    const v = dados.get(ref.path);
+  // `campos` (select): como no Firestore, o snapshot traz só esses campos;
+  // o resto vem undefined. Sem select, o documento inteiro.
+  function snap(ref, campos = null) {
+    let v = dados.get(ref.path);
+    if (v !== undefined && campos) {
+      const o = {};
+      for (const c of campos) {
+        const x = campo(v, c);
+        if (x === undefined) continue;
+        const partes = c.split(".");
+        let alvo = o;
+        for (const p of partes.slice(0, -1)) alvo = alvo[p] = alvo[p] || {};
+        alvo[partes[partes.length - 1]] = x;
+      }
+      v = o;
+    }
     return {
       exists: v !== undefined,
       id: ref.id,
@@ -133,6 +162,7 @@ function memDb(inicial = {}) {
   }
 
   function aplicarTodas(ops) {
+    if (antesDeGravar) antesDeGravar(ops);
     const antes = new Map(dados);
     try {
       ops.forEach(aplicar);
@@ -148,30 +178,37 @@ function memDb(inicial = {}) {
       id,
       path: `${base}/${id}`,
       get: async () => snap(ref),
-      create: async (v) => aplicar({ tipo: "create", ref, v }),
-      set: async (v, op) => aplicar({ tipo: "set", ref, v, op }),
-      update: async (v) => aplicar({ tipo: "update", ref, v }),
-      delete: async () => aplicar({ tipo: "delete", ref }),
+      create: async (v) => aplicarTodas([{ tipo: "create", ref, v }]),
+      set: async (v, op) => aplicarTodas([{ tipo: "set", ref, v, op }]),
+      update: async (v) => aplicarTodas([{ tipo: "update", ref, v }]),
+      delete: async () => aplicarTodas([{ tipo: "delete", ref }]),
       collection: (sub) => colecao(`${base}/${id}/${sub}`),
     };
     return ref;
   }
 
-  function consulta(base, filtros = [], ordem = null, limite = null) {
+  function consulta(base, filtros = [], ordem = null, limite = null, campos = null) {
+    // Filtro e ordem por FieldPath.documentId() usam o id do documento.
+    const valorDe = (v, id, c) => (ehDocumentId(c) ? id : campo(v, c));
     const executar = () => {
-      const docs = [];
+      if (semIndiceDeId && filtros.length > 1 && filtros.some(([c]) => ehDocumentId(c))) {
+        const e = new Error("FAILED_PRECONDITION: The query requires an index.");
+        e.code = 9;
+        throw e;
+      }
+      const achados = [];
       for (const path of [...dados.keys()].sort()) {
         if (!path.startsWith(`${base}/`)) continue;
         const id = path.slice(base.length + 1);
         if (id.includes("/")) continue;
         const v = dados.get(path);
         const passa = filtros.every(([c, op, val]) => {
-          if (op === "==") return campo(v, c) === val;
-          if (op === "array-contains") return (campo(v, c) || []).includes(val);
-          if (op === "in") return val.includes(campo(v, c));
+          const x = valorDe(v, id, c);
+          if (op === "==") return x === val;
+          if (op === "array-contains") return (x || []).includes(val);
+          if (op === "in") return val.includes(x);
           if (["<", "<=", ">", ">="].includes(op)) {
             // Como no Firestore: campo ausente/nulo não entra em desigualdade.
-            const x = campo(v, c);
             if (x == null) return false;
             const a = chaveOrdem(x);
             const b = chaveOrdem(val);
@@ -179,27 +216,30 @@ function memDb(inicial = {}) {
           }
           throw new Error(`operador ${op} não suportado no banco de teste`);
         });
-        if (passa) docs.push(snap(docRef(base, id)));
+        if (passa) achados.push({ id, v });
       }
       if (ordem) {
         const [c, dir] = ordem;
-        docs.sort((a, b) => {
-          const x = chaveOrdem(a.get(c));
-          const y = chaveOrdem(b.get(c));
+        achados.sort((a, b) => {
+          const x = chaveOrdem(valorDe(a.v, a.id, c));
+          const y = chaveOrdem(valorDe(b.v, b.id, c));
           return (x < y ? -1 : x > y ? 1 : 0) * (dir === "desc" ? -1 : 1);
         });
       }
-      return limite == null ? docs : docs.slice(0, limite);
+      // A ordem e os filtros olham o documento inteiro; o select só corta o
+      // que volta.
+      return (limite == null ? achados : achados.slice(0, limite)).map(({ id }) => snap(docRef(base, id), campos));
     };
     return {
       _consulta: true,
-      where: (c, op, val) => consulta(base, [...filtros, [c, op, val]], ordem, limite),
-      orderBy: (c, dir = "asc") => consulta(base, filtros, [c, dir], limite),
-      limit: (n) => consulta(base, filtros, ordem, n),
-      select: () => consulta(base, filtros, ordem, limite),
+      where: (c, op, val) => consulta(base, [...filtros, [c, op, val]], ordem, limite, campos),
+      orderBy: (c, dir = "asc") => consulta(base, filtros, [c, dir], limite, campos),
+      limit: (n) => consulta(base, filtros, ordem, n, campos),
+      select: (...cs) => consulta(base, filtros, ordem, limite, cs),
       count: () => ({ get: async () => ({ data: () => ({ count: executar().length }) }) }),
       get: async () => {
         const docs = executar();
+        lidos.set(base, (lidos.get(base) || 0) + docs.length);
         return { docs, empty: docs.length === 0, size: docs.length, forEach: (f) => docs.forEach(f) };
       },
     };
@@ -213,10 +253,17 @@ function memDb(inicial = {}) {
 
   return {
     _dados: dados,
+    aoGravar: (fn) => {
+      antesDeGravar = fn || null;
+    },
+    semIndiceDeId: (v) => {
+      semIndiceDeId = v !== false;
+    },
+    lidos: (base) => lidos.get(base) || 0,
     ler: (path) => (dados.has(path) ? clonar(dados.get(path)) : undefined),
     listar: (base) => [...dados.entries()].filter(([p]) => p.startsWith(`${base}/`) && !p.slice(base.length + 1).includes("/")).map(([p, v]) => ({ id: p.slice(base.length + 1), ...clonar(v) })),
     collection: colecao,
-    getAll: async (...refs) => refs.map(snap),
+    getAll: async (...refs) => refs.map((r) => snap(r)),
     batch: () => {
       const ops = [];
       return {
@@ -397,14 +444,14 @@ test("permissões: regras do DESIGN §4/§6.3", () => {
   // palestrante: painel, modo, projeção; nada de envios, exportação, PII
   assert.equal(seg.permitido("painel.modo", "palestrante"), true);
   assert.equal(seg.permitido("apresentacao.criar", "palestrante"), true);
-  for (const a of ["envios.resumo", "suporte.buscar", "exportar.csv", "sessoes.transicionar", "titulares.excluir"]) {
+  for (const a of ["envios.resumo", "suporte.buscar", "exportar.csv", "sessoes.transicionar", "titulares.excluir", "sessoes.excluir"]) {
     assert.equal(seg.permitido(a, "palestrante"), false, a);
   }
   // suporte: envios.* exceto pausa (e teste/statusMail, que são do admin), suporte.*
   for (const a of ["envios.resumo", "envios.cancelar", "envios.reenviar", "suporte.buscar", "suporte.corrigirContato"]) {
     assert.equal(seg.permitido(a, "suporte"), true, a);
   }
-  for (const a of ["envios.pausa", "painel.modo", "exportar.csv", "submissoes.invalidar", "sessoes.salvar"]) {
+  for (const a of ["envios.pausa", "painel.modo", "exportar.csv", "submissoes.invalidar", "sessoes.salvar", "sessoes.excluir"]) {
     assert.equal(seg.permitido(a, "suporte"), false, a);
   }
 });
@@ -774,6 +821,8 @@ test("público: sessão encerrada e rascunho/arquivada", async () => {
     ["encerrada", "encerrada"],
     ["rascunho", "indisponivel"],
     ["arquivada", "indisponivel"],
+    // Em exclusão (sessoes.excluir): o link já não abre o diagnóstico.
+    ["excluindo", "indisponivel"],
   ]) {
     util.definirDb(fakeDb({ "caixa_slugs/s1x": { sessaoId: "ses_abcdefghjk" }, "caixa_sessoes/ses_abcdefghjk": { ...base, status } }));
     publico._cachePublico.clear();
@@ -1459,12 +1508,26 @@ test("A13: entrega incerta com lease vencido sai do beco: reenvio com segunda co
       "mail/caixa_sub_lease0002_t1": { envioId: "sub_lease0002", delivery: { state: "PROCESSING", leaseExpireTime: util.ts(Date.now() + 30 * 1000) } },
       "caixa_envios/sub_lease0003": incerto("sub_lease0003"),
       "mail/caixa_sub_lease0003_t1": { envioId: "sub_lease0003", delivery: { state: "PROCESSING" } },
+      // A regra do reenvio é a de sempre (envios.mailAbandonado sem criadoEm):
+      // PENDING parado conta pelo startTime; sem ele, e em RETRY, espera.
+      "caixa_envios/sub_lease0004": incerto("sub_lease0004"),
+      "mail/caixa_sub_lease0004_t1": { envioId: "sub_lease0004", delivery: { state: "PENDING", startTime: util.ts(Date.now() - 31 * MIN) } },
+      "caixa_envios/sub_lease0005": incerto("sub_lease0005"),
+      "mail/caixa_sub_lease0005_t1": { envioId: "sub_lease0005", criadoEm: util.ts(Date.now() - 120 * MIN), delivery: { state: "PENDING" } },
+      "caixa_envios/sub_lease0006": incerto("sub_lease0006"),
+      "mail/caixa_sub_lease0006_t1": { envioId: "sub_lease0006", delivery: { state: "RETRY", startTime: util.ts(Date.now() - 120 * MIN) } },
+      "caixa_envios/sub_lease0007": incerto("sub_lease0007"),
+      "mail/caixa_sub_lease0007_t1": { envioId: "sub_lease0007", delivery: { state: "PROCESSING", leaseExpireTime: util.ts(Date.now() - 4 * MIN) } },
     },
     async (banco) => {
       const dados = { motivo: "conferido no provedor", confirmacao: true };
       await assert.rejects(chamarAdmin("envios.reenviar", { ...dados, envioId: "sub_lease0001" }), recusa("incerto"));
       await assert.rejects(chamarAdmin("envios.reenviar", { ...dados, envioId: "sub_lease0002" }), recusa("em_andamento"), "lease válido ainda pode concluir");
       await assert.rejects(chamarAdmin("envios.reenviar", { ...dados, envioId: "sub_lease0003" }), recusa("em_andamento"));
+      await assert.rejects(chamarAdmin("envios.reenviar", { ...dados, envioId: "sub_lease0004" }), recusa("incerto"), "PENDING parado há mais de 30 min");
+      await assert.rejects(chamarAdmin("envios.reenviar", { ...dados, envioId: "sub_lease0005" }), recusa("em_andamento"), "o reenvio não usa o criadoEm");
+      await assert.rejects(chamarAdmin("envios.reenviar", { ...dados, envioId: "sub_lease0006" }), recusa("em_andamento"), "RETRY espera");
+      await assert.rejects(chamarAdmin("envios.reenviar", { ...dados, envioId: "sub_lease0007" }), recusa("em_andamento"), "lease vencido há menos de 5 min");
       const r = await chamarAdmin("envios.reenviar", { ...dados, envioId: "sub_lease0001", aceitarPossivelDuplicidade: true });
       assert.equal(r.status, "scheduled");
       assert.equal(r.tentativa, 2);
@@ -1902,7 +1965,7 @@ test("A15/A04 (servidor): envio de teste feito em outra aba durante o salvar nã
 const retencao = require("../src/retencao");
 const DIA = 24 * 60 * MIN;
 
-test("retenção: critério — só encerrada/arquivada, prazo desde encerradaEm, data da sessão como reserva", () => {
+test("retenção: critério — só encerrada/arquivada/excluindo, prazo desde encerradaEm, data da sessão como reserva", () => {
   const T = Date.parse("2027-03-20T06:00:00Z");
   const enc = (dias, extra = {}) => ({ status: "encerrada", data: "2026-12-08", encerradaEm: util.ts(T - dias * DIA), ...extra });
   assert.equal(config.POLITICA.retencaoPiiDias, 90);
@@ -1910,6 +1973,9 @@ test("retenção: critério — só encerrada/arquivada, prazo desde encerradaEm
   assert.equal(retencao.precisaExcluir(enc(91), T), true);
   assert.equal(retencao.precisaExcluir(enc(91, { status: "arquivada" }), T), true);
   for (const st of ["aberta", "rascunho"]) assert.equal(retencao.precisaExcluir(enc(400, { status: st }), T), false, st);
+  // Exclusão de sessão parada no meio: a PII que sobrou segue o mesmo prazo.
+  assert.equal(retencao.precisaExcluir(enc(91, { status: "excluindo" }), T), true, "excluindo, vencida");
+  assert.equal(retencao.precisaExcluir(enc(89, { status: "excluindo" }), T), false, "excluindo, dentro do prazo");
   assert.equal(retencao.precisaExcluir(enc(91, { piiExcluidaEm: util.ts(T - DIA) }), T), false, "já excluída");
   assert.deepEqual(retencao.referenciaEncerramento(enc(10)), { ms: T - 10 * DIA, campo: "encerradaEm" }, "encerradaEm vale mais que a data");
   // Sessão antiga sem encerradaEm: fim do dia da sessão em Brasília.
@@ -2195,4 +2261,802 @@ test("ritmo anômalo: limite max(30, meta × 0,5); só no Pulso do admin, nunca 
     const csv = await chamarAdmin("exportar.csv", { sessaoId: sid });
     assert.equal(/ritmo|anômal/i.test(csv.conteudo), false, "exportação não leva o alerta");
   });
+});
+
+// ---------------------------------------------------------------------------
+// Exclusão definitiva de sessão (sessoes.excluir)
+// ---------------------------------------------------------------------------
+
+const EXCLUIR = "sessoes.excluir";
+const HORA = 60 * MIN;
+
+/** Foto do banco fora da auditoria: "não gravou nada" = foto igual. */
+function fotoSemAuditoria(banco, filtro = () => true) {
+  return JSON.stringify(
+    [...banco._dados.entries()].filter(([k, v]) => !k.startsWith("caixa_auditoria/") && filtro(k, v)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  );
+}
+
+/**
+ * Filhos de uma sessão em todas as coleções que a exclusão percorre: dois
+ * participantes, três submissões (uma invalidada), um envio entregue (com o
+ * doc de `mail`) e um agendado, um e-mail de teste sem retorno da extensão,
+ * dois rascunhos, um link de projeção e o agregado.
+ */
+function filhosDaSessao(sid, p) {
+  const out = {};
+  for (const i of [1, 2]) {
+    const sub = `sub_${p}${i}aaaaaa`;
+    const hmac = `${p}${i}`.padEnd(64, "0");
+    const email = `pessoa.${p}${i}@exemplo.com`;
+    out[`caixa_sessoes/${sid}/participantes/${hmac}`] = { nome: cripto.cifrar(`Pessoa ${p}${i}`), email: cripto.cifrar(email), submissaoId: sub };
+    out[`caixa_sessoes/${sid}/submissoes/${sub}`] = { escolaId: "esc_aaaa1111", participanteId: hmac, valida: true, respostas: {}, nivel: 2 };
+    out[`caixa_envios/${sub}`] = envioBase(sub, sid, hmac, {
+      codigo: `CX-${p.toUpperCase()}${i}QQ-WWWW`,
+      ...(i === 1 ? { status: "accepted", mailDocId: `caixa_${sub}_t1` } : { status: "scheduled", filaVence: util.ts(Date.now() + 10 * MIN) }),
+    });
+    if (i === 1) {
+      out[`mail/caixa_${sub}_t1`] = { sessaoId: sid, envioId: sub, origem: "caixa_certificado", to: [email], delivery: { state: "SUCCESS" } };
+    }
+    out[`caixa_rascunhos/r${p}${i}`] = { sessaoId: sid, escolaId: "esc_aaaa1111", finalizado: i === 1 };
+  }
+  out[`caixa_sessoes/${sid}/submissoes/sub_${p}3aaaaaa`] = { escolaId: "esc_aaaa1111", participanteId: null, valida: false, motivoInvalidacao: "teste", respostas: {}, nivel: 1 };
+  out[`mail/caixa_teste_${sid}_abcdefgh`] = { sessaoId: sid, envioId: null, origem: "caixa_teste", to: ["equipe@exemplo.com"] };
+  out[`caixa_apresentacoes/apr_${p}`] = { sessaoId: sid, expiraEm: util.ts(Date.now() + HORA), revogado: false };
+  out[`caixa_agregados/${sid}`] = { revisao: 1, porEscola: {} };
+  return out;
+}
+
+test("sessoes.excluir: só admin; simulação conta exatamente e não grava nada fora da auditoria", async () => {
+  const S = "ses_alvoaaaaa";
+  await comMemDb(
+    {
+      [`caixa_sessoes/${S}`]: sessaoDeTeste("encerrada", { slug: "sessao-alvo", titulo: "Sessão alvo" }),
+      "caixa_slugs/sessao-alvo": { sessaoId: S },
+      "caixa_config/geral": { sessaoPadrao: S, pausaEnvios: false },
+      "caixa_papeis/uid-pal": { papel: "palestrante", sessoes: [S], ativo: true },
+      "caixa_papeis/uid-sup": { papel: "suporte", sessoes: ["*"], ativo: true },
+      "caixa_apresentacoes/apr_revogado": { sessaoId: S, expiraEm: util.ts(Date.now() + HORA), revogado: true },
+      // Coleção compartilhada: sem o prefixo caixa_ não é do /caixa/ e não conta.
+      "mail/bbtsOutraArea1": { sessaoId: S, origem: "bbts", delivery: { state: "PENDING" } },
+      ...filhosDaSessao(S, "s"),
+    },
+    async (banco) => {
+      assert.deepEqual(seg.PERMISSOES[EXCLUIR], ["admin"]);
+      const foto = fotoSemAuditoria(banco);
+      const dados = { sessaoId: S, confirmacao: true, motivo: "Sessão de teste", confirmarSlug: "sessao-alvo", aceitarPerdaRespostas: true };
+      for (const uid of ["uid-pal", "uid-sup"]) {
+        await assert.rejects(chamarComo(uid, EXCLUIR, { sessaoId: S, simular: true }), recusa(null, "permission-denied"), `${uid} nem simula`);
+        await assert.rejects(chamarComo(uid, EXCLUIR, dados), recusa(null, "permission-denied"), uid);
+      }
+
+      const sim = await chamarAdmin(EXCLUIR, { sessaoId: S, simular: true });
+      assert.deepEqual(sim, {
+        simulacao: true,
+        sessao: { id: S, slug: "sessao-alvo", titulo: "Sessão alvo", status: "encerrada", demo: false, padrao: true },
+        emExclusao: false,
+        podeExcluir: true,
+        bloqueios: [],
+        exigeAceitePerda: true,
+        confirmarSlug: "sessao-alvo",
+        contagens: {
+          submissoes: 3,
+          submissoesValidas: 2,
+          participantes: 2,
+          rascunhos: 2,
+          envios: 2,
+          enviosNaFila: 1,
+          mails: 2,
+          apresentacoes: 2,
+          apresentacoesAtivas: 1,
+          agregado: 1,
+          papeis: 1,
+        },
+        total: 14,
+        mailsAbandonados: 0,
+      });
+      assert.equal(fotoSemAuditoria(banco), foto, "simular não grava (nem a negação dos outros papéis)");
+      const aud = banco.listar("caixa_auditoria").filter((a) => a.acao === EXCLUIR && a.resultado === "ok");
+      assert.equal(aud.length, 1);
+      assert.deepEqual(aud[0].detalhes, { leitura: EXCLUIR, simulacao: true, total: 14, bloqueios: [] });
+      assert.equal(banco.listar("caixa_auditoria").filter((a) => a.acao === EXCLUIR && a.resultado === "negado").length, 4);
+    }
+  );
+});
+
+test("sessoes.excluir: bloqueios aparecem na simulação e as recusas não gravam nada", async () => {
+  const sessao = (sid, status, extra = {}) => ({ [`caixa_sessoes/${sid}`]: sessaoDeTeste(status, { slug: `slug-${sid.slice(4)}`, ...extra }) });
+  await comMemDb(
+    {
+      ...sessao("ses_abertaaaaa", "aberta"),
+      ...sessao("ses_real00001", "encerrada"),
+      "caixa_sessoes/ses_real00001/submissoes/sub_real0001": { escolaId: "esc_aaaa1111", valida: true, respostas: {} },
+      // Certificado com o PDF sendo gerado agora: o e-mail ainda pode nascer.
+      ...sessao("ses_gerando01", "encerrada", { demo: true }),
+      "caixa_envios/sub_gerando1": envioBase("sub_gerando1", "ses_gerando01", "p1", { status: "processing" }),
+      // E-mail de teste que a extensão ainda tenta entregar.
+      ...sessao("ses_mailpend1", "rascunho", { demo: true }),
+      "mail/caixa_teste_ses_mailpend1_abcdefgh": { sessaoId: "ses_mailpend1", origem: "caixa_teste", delivery: { state: "RETRY" } },
+      // O mesmo estado num doc do /bbts/ (sem o prefixo) não bloqueia; doc sem
+      // delivery também não; envio agendado também não (é apagado).
+      ...sessao("ses_livre0001", "arquivada", { demo: true }),
+      "mail/bbtsPendente1": { sessaoId: "ses_livre0001", delivery: { state: "PENDING" } },
+      "mail/caixa_teste_ses_livre0001_abcdefgh": { sessaoId: "ses_livre0001", origem: "caixa_teste" },
+      "caixa_envios/sub_agendad1": envioBase("sub_agendad1", "ses_livre0001", "p1", { status: "retry_wait" }),
+    },
+    async (banco) => {
+      const foto = fotoSemAuditoria(banco);
+      const simular = (sessaoId) => chamarAdmin(EXCLUIR, { sessaoId, simular: true });
+      const excluir = (sessaoId, extra = {}) =>
+        chamarAdmin(EXCLUIR, { sessaoId, confirmacao: true, motivo: "Limpeza de teste", confirmarSlug: `slug-${sessaoId.slice(4)}`, ...extra });
+
+      const motivosDe = async (sid) => (await simular(sid)).bloqueios.map((b) => b.motivo);
+      assert.deepEqual(await motivosDe("ses_abertaaaaa"), ["status"]);
+      assert.equal((await simular("ses_abertaaaaa")).bloqueios[0].mensagem, "Encerre a coleta antes de excluir a sessão.");
+      assert.equal((await simular("ses_abertaaaaa")).podeExcluir, false);
+      assert.deepEqual(await motivosDe("ses_gerando01"), ["envios_em_curso"]);
+      assert.deepEqual(await motivosDe("ses_mailpend1"), ["emails_em_curso"]);
+      const livre = await simular("ses_livre0001");
+      assert.deepEqual([livre.podeExcluir, livre.bloqueios, livre.contagens.mails, livre.contagens.enviosNaFila], [true, [], 1, 1]);
+      assert.equal((await simular("ses_real00001")).exigeAceitePerda, true);
+      assert.equal((await simular("ses_gerando01")).exigeAceitePerda, false, "demonstração dispensa o aceite");
+
+      await assert.rejects(excluir("ses_abertaaaaa"), recusa("status"));
+      await assert.rejects(excluir("ses_gerando01"), recusa("envios_em_curso"));
+      await assert.rejects(excluir("ses_mailpend1"), recusa("emails_em_curso"));
+      await assert.rejects(excluir("ses_real00001"), (e) => recusa("aceite_perda")(e) && e.details.submissoesValidas === 1);
+      await assert.rejects(excluir("ses_real00001", { aceitarPerdaRespostas: "sim" }), recusa("aceite_perda"), "só true vale como aceite");
+      await assert.rejects(excluir("ses_livre0001", { confirmacao: undefined }), recusa("confirmacao"));
+      await assert.rejects(excluir("ses_livre0001", { motivo: "ok" }), (e) => e.code === "invalid-argument" && e.details.campo === "motivo");
+      await assert.rejects(excluir("ses_livre0001", { confirmarSlug: "slug-real00001" }), (e) => recusa("confirmacao_slug")(e) && e.details.campo === "confirmarSlug");
+      await assert.rejects(excluir("ses_livre0001", { confirmarSlug: undefined }), recusa("confirmacao_slug"), "sem o texto digitado");
+      await assert.rejects(excluir("ses_naoexiste1"), (e) => e.code === "not-found" && e.message === "Sessão não encontrada.");
+      await assert.rejects(chamarAdmin(EXCLUIR, { sessaoId: "ses_naoexiste1", simular: true }), recusa(null, "not-found"));
+      assert.equal(fotoSemAuditoria(banco), foto, "recusas e simulações não gravam nada");
+      assert.equal(banco.listar("caixa_auditoria").filter((a) => a.detalhes && a.detalhes.fase).length, 0, "nenhuma exclusão começou");
+    }
+  );
+});
+
+test("sessoes.excluir: apaga em cascata só a sessão alvo, libera o slug, ajusta papel e padrão e audita sem dados pessoais", async () => {
+  const S = "ses_alvoaaaaa";
+  const O1 = "ses_outraaaaa";
+  const O2 = "ses_copiaaaaa";
+  const inicial = {
+    [`caixa_sessoes/${S}`]: sessaoDeTeste("encerrada", {
+      slug: "sessao-alvo",
+      titulo: "Sessão alvo",
+      palestrante: "Fulana Palestrante",
+      teste: { destinatariosHmac: ["f".repeat(64)], destinatariosMascarados: ["e•••@exemplo.com"] },
+    }),
+    [`caixa_sessoes/${O1}`]: sessaoDeTeste("aberta", { slug: "sessao-outra" }),
+    [`caixa_sessoes/${O2}`]: sessaoDeTeste("rascunho", { slug: "sessao-copia", duplicadaDe: S }),
+    "caixa_slugs/sessao-alvo": { sessaoId: S },
+    "caixa_slugs/alvo-antigo": { sessaoId: S }, // sobra de uma troca de slug: sai junto
+    "caixa_slugs/sessao-outra": { sessaoId: O1 },
+    "caixa_slugs/sessao-copia": { sessaoId: O2 },
+    "caixa_config/geral": { sessaoPadrao: S, pausaEnvios: true },
+    "caixa_papeis/uid-pal": { papel: "palestrante", sessoes: [S, O1], ativo: true, rotulo: "Palestrante" },
+    "caixa_papeis/uid-sup": { papel: "suporte", sessoes: ["*"], ativo: true, rotulo: "Suporte" },
+    "caixa_escolas/esc_aaaa1111": { nome: "Escola 1", ativo: true, ordem: 1 },
+    "caixa_auditoria/antiga00001": { acao: "sessoes.criar", entidade: { tipo: "sessao", id: S }, detalhes: {} },
+    "mail/bbtsOutraArea1": { sessaoId: S, origem: "bbts", to: ["bbts@exemplo.com"] },
+    ...filhosDaSessao(S, "s"),
+    ...filhosDaSessao(O1, "o"),
+    ...filhosDaSessao(O2, "c"),
+  };
+  await comMemDb(inicial, async (banco) => {
+    // Controle positivo antes das fotos (o histórico recalcula agregados): a
+    // encerrada está no histórico, então a conferência do fim não passa à toa.
+    assert.ok((await chamarAdmin("historico.listar", {})).some((x) => x.sessaoId === S), "a encerrada entra no histórico");
+    const deOutras = (k, v) => !k.startsWith("caixa_papeis/") && [O1, O2].some((id) => k.includes(id) || (v && v.sessaoId === id));
+    const fotoOutras = fotoSemAuditoria(banco, deOutras);
+    const fixos = ["mail/bbtsOutraArea1", "caixa_escolas/esc_aaaa1111", "caixa_auditoria/antiga00001", "caixa_papeis/uid-sup"].map((k) => [k, JSON.stringify(banco.ler(k))]);
+
+    // Link de projeção vivo antes da exclusão.
+    const link = await chamarAdmin("apresentacao.criar", { sessaoId: S, horas: 2 });
+    const token = link.url.split("#t=")[1];
+    const telao = () => painel.painel({ data: { sessaoId: S, token } });
+    assert.ok((await telao()).sessao, "token vale antes");
+
+    const motivo = "Sessão de teste criada por engano (pedido de fulano.silva@exemplo.com)";
+    const r = await chamarAdmin(EXCLUIR, { sessaoId: S, confirmacao: true, motivo, confirmarSlug: "  SESSAO-Alvo ", aceitarPerdaRespostas: true });
+    assert.deepEqual(r, {
+      simulacao: false,
+      sessaoId: S,
+      concluida: true,
+      excluida: true,
+      contagens: { apresentacoes: 2, envios: 2, mails: 2, rascunhos: 2, participantes: 2, submissoes: 3, papeis: 1, agregado: 1, slugs: 2 },
+      padraoLimpo: true,
+      papeisAjustados: 1,
+    });
+
+    // Nada da sessão sobra fora da auditoria. Só a citam: a duplicada (o
+    // `duplicadaDe` é só referência e a sessão copiada não é tocada) e o
+    // e-mail do /bbts/ (coleção compartilhada, sem o prefixo caixa_).
+    const comS = [...banco._dados.entries()].filter(([k, v]) => !k.startsWith("caixa_auditoria/") && (k.includes(S) || JSON.stringify(v).includes(S))).map(([k]) => k);
+    assert.deepEqual(comS, [`caixa_sessoes/${O2}`, "mail/bbtsOutraArea1"]);
+    assert.equal(banco.ler("caixa_slugs/sessao-alvo"), undefined);
+    assert.equal(banco.ler("caixa_slugs/alvo-antigo"), undefined);
+    assert.equal(fotoSemAuditoria(banco, deOutras), fotoOutras, "as outras sessões (inclusive a duplicada) ficam idênticas");
+    for (const [k, antes] of fixos) assert.equal(JSON.stringify(banco.ler(k)), antes, k);
+    const cfg = banco.ler("caixa_config/geral");
+    assert.deepEqual([cfg.sessaoPadrao, cfg.pausaEnvios], [null, true], "padrão limpo, o resto da configuração fica");
+    const pal = banco.ler("caixa_papeis/uid-pal");
+    assert.deepEqual(pal, { papel: "palestrante", sessoes: [O1], ativo: true, rotulo: "Palestrante" }, "o papel perde só o id");
+
+    // A sessão some de todos os caminhos de leitura.
+    await assert.rejects(chamarAdmin("sessoes.obter", { sessaoId: S }), recusa(null, "not-found"));
+    await assert.rejects(painel.painel({ auth: { uid: UID_ADMIN }, data: { sessaoId: S } }), recusa(null, "not-found"));
+    await assert.rejects(telao(), recusa(null, "permission-denied"), "token de projeção deixa de valer");
+    assert.equal((await chamarAdmin("sessoes.listar", {})).some((x) => x.id === S), false);
+    assert.equal((await chamarAdmin("historico.listar", {})).some((x) => x.sessaoId === S), false);
+
+    // Auditoria: início e conclusão, com contagens e sem dados pessoais.
+    const auds = banco.listar("caixa_auditoria").filter((a) => a.acao === EXCLUIR);
+    const fase = (f) => auds.filter((a) => a.detalhes.fase === f);
+    assert.equal(fase("inicio").length, 1);
+    assert.equal(fase("concluida").length, 1);
+    assert.deepEqual(fase("inicio")[0].detalhes.previstos.submissoesValidas, 2);
+    assert.equal(fase("inicio")[0].detalhes.aceitePerdaRespostas, true);
+    const fim = fase("concluida")[0];
+    assert.equal(fim.ator, UID_ADMIN);
+    assert.deepEqual(fim.entidade, { tipo: "sessao", id: S });
+    assert.deepEqual(fim.detalhes, {
+      fase: "concluida",
+      statusAnterior: "encerrada",
+      slug: "sessao-alvo",
+      titulo: "Sessão alvo",
+      demo: false,
+      padraoLimpo: true,
+      contagens: r.contagens,
+    });
+    assert.equal(fim.motivo, "Sessão de teste criada por engano (pedido de [e-mail omitido])");
+    const trilha = JSON.stringify(auds);
+    for (const proibido of ["exemplo.com", "Pessoa", "Fulana", "s1".padEnd(64, "0"), "f".repeat(64), "CX-S", "caixa_sub_", "caixa_teste_"]) {
+      assert.equal(trilha.includes(proibido), false, `auditoria contém "${proibido}"`);
+    }
+
+    // O slug está livre para outra sessão; a sessão excluída não volta.
+    const nova = await chamarAdmin("sessoes.criar", { titulo: "Nova edição", slug: "sessao-alvo", data: "2026-12-10", demo: true });
+    assert.equal(banco.ler("caixa_slugs/sessao-alvo").sessaoId, nova.id);
+    await assert.rejects(chamarAdmin(EXCLUIR, { sessaoId: S, confirmacao: true, motivo, confirmarSlug: "sessao-alvo" }), recusa(null, "not-found"));
+  });
+});
+
+test("sessoes.excluir: teto por chamada deixa a sessão 'excluindo' (recusada pelas outras ações) e a chamada seguinte retoma", async () => {
+  const D = "ses_demoaaaaa";
+  const O = "ses_outraaaaa";
+  const hmac = "d1".padEnd(64, "0");
+  const inicial = {
+    [`caixa_sessoes/${D}`]: sessaoDeTeste("encerrada", { demo: true, slug: "slug-reusado", titulo: "Demo" }),
+    [`caixa_sessoes/${O}`]: sessaoDeTeste("encerrada", { slug: "slug-reusado" }),
+    // O slug foi liberado e reaproveitado por OUTRA sessão: não pode sair.
+    "caixa_slugs/slug-reusado": { sessaoId: O },
+    "caixa_papeis/uid-pal": { papel: "palestrante", sessoes: ["*"], ativo: true },
+    [`caixa_sessoes/${D}/participantes/${hmac}`]: { nome: cripto.cifrar("Dora Demo"), email: cripto.cifrar("dora@exemplo.com"), submissaoId: "sub_d1aaaaaa" },
+  };
+  for (let i = 1; i <= 3; i++) inicial[`caixa_sessoes/${D}/submissoes/sub_d${i}aaaaaa`] = { escolaId: "esc_aaaa1111", valida: true, respostas: {}, nivel: 2 };
+  for (let i = 1; i <= 2; i++) inicial[`caixa_rascunhos/rd${i}`] = { sessaoId: D, finalizado: false };
+  inicial[`caixa_apresentacoes/apr_d1`] = { sessaoId: D, expiraEm: util.ts(Date.now() + HORA), revogado: false };
+  inicial[`mail/caixa_teste_${D}_abcdefgh`] = { sessaoId: D, origem: "caixa_teste" };
+  const antes = { lote: config.POLITICA.exclusaoSessaoLote, max: config.POLITICA.exclusaoSessaoMaxDocs };
+  config.POLITICA.exclusaoSessaoLote = 2;
+  config.POLITICA.exclusaoSessaoMaxDocs = 3;
+  try {
+    await comMemDb(inicial, async (banco) => {
+      // Controle positivo: encerrada, D está no histórico. O histórico grava o
+      // agregado dela; ele sai daqui para a conferência de que nada o recria
+      // no meio da exclusão.
+      assert.ok((await chamarAdmin("historico.listar", {})).some((x) => x.sessaoId === D), "a encerrada entra no histórico");
+      banco._dados.delete(`caixa_agregados/${D}`);
+      const dados = { sessaoId: D, confirmacao: true, motivo: "Demonstração encerrada", confirmarSlug: "slug-reusado" };
+      const r1 = await chamarAdmin(EXCLUIR, dados);
+      assert.deepEqual([r1.concluida, r1.haMais, r1.sessaoId], [false, true, D]);
+      assert.equal(Object.values(r1.contagens).reduce((a, b) => a + b, 0), 3, "parou no teto");
+      const s = banco.ler(`caixa_sessoes/${D}`);
+      assert.equal(s.status, "excluindo");
+      assert.deepEqual([s.exclusao.por, s.exclusao.statusAnterior], [UID_ADMIN, "encerrada"]);
+      assert.ok(util.ms(s.exclusao.iniciadaEm) > 0);
+
+      // Em exclusão: a tela acha a sessão para retomar...
+      const obtida = await chamarAdmin("sessoes.obter", { sessaoId: D });
+      assert.equal(obtida.status, "excluindo");
+      assert.equal((await chamarAdmin("sessoes.listar", {})).find((x) => x.id === D).status, "excluindo");
+      const sim = await chamarAdmin(EXCLUIR, { sessaoId: D, simular: true });
+      assert.deepEqual([sim.emExclusao, sim.podeExcluir, sim.bloqueios, sim.exigeAceitePerda], [true, true, [], false]);
+      // ...mas nenhuma outra ação cria nada para ela.
+      const excluindo = recusa("excluindo");
+      const outras = [
+        ["envios.teste", { sessaoId: D, nome: "Equipe Teste", email: "equipe@exemplo.com" }],
+        ["sessoes.salvar", { sessaoId: D, alteracoes: { titulo: "Outro título" } }],
+        ["apresentacao.criar", { sessaoId: D, horas: 1 }],
+        ["config.salvar", { sessaoPadrao: D }],
+        ["sessoes.transicionar", { sessaoId: D, transicao: "arquivar" }],
+        ["sessoes.duplicar", { sessaoId: D }],
+        ["exportar.csv", { sessaoId: D }],
+        ["suporte.corrigirContato", { sessaoId: D, email: "dora@exemplo.com", novoNome: "Dora", motivo: "nome digitado errado" }],
+        ["titulares.excluir", { sessaoId: D, email: "dora@exemplo.com", motivo: "pedido do titular" }],
+        ["painel.modo", { sessaoId: D, modo: "anonimo", confirmacao: true }],
+      ];
+      for (const [acao, d] of outras) await assert.rejects(chamarAdmin(acao, d), (e) => excluindo(e) && e.message === "Esta sessão está sendo excluída.", acao);
+      await assert.rejects(painel.painel({ auth: { uid: "uid-pal" }, data: { sessaoId: D } }), recusa(null, "not-found"), "painel trata como inexistente");
+      assert.equal((await chamarAdmin("historico.listar", {})).some((x) => x.sessaoId === D), false, "em exclusão, fora do histórico");
+      assert.equal(banco.ler(`caixa_agregados/${D}`), undefined, "nenhum agregado recriado no meio");
+      // Retomar pede as mesmas confirmações.
+      await assert.rejects(chamarAdmin(EXCLUIR, { ...dados, confirmarSlug: "outra" }), recusa("confirmacao_slug"));
+
+      let r = r1;
+      for (let i = 0; i < 10 && !r.concluida; i++) r = await chamarAdmin(EXCLUIR, dados);
+      assert.deepEqual([r.concluida, r.excluida, r.padraoLimpo], [true, true, false]);
+      assert.equal(banco.ler(`caixa_sessoes/${D}`), undefined);
+      assert.equal([...banco._dados.keys()].some((k) => k.includes(D) && !k.startsWith("caixa_auditoria/")), false);
+      assert.equal(banco.listar("caixa_rascunhos").length, 0);
+      assert.deepEqual(banco.ler("caixa_slugs/slug-reusado"), { sessaoId: O }, "slug de outra sessão fica");
+      assert.ok(banco.ler(`caixa_sessoes/${O}`));
+      const fases = banco.listar("caixa_auditoria").filter((a) => a.acao === EXCLUIR && a.detalhes.fase).map((a) => a.detalhes.fase);
+      assert.equal(fases.filter((f) => f === "inicio").length, 1, "a marcação acontece uma vez só");
+      assert.ok(fases.filter((f) => f === "parcial").length >= 2);
+      assert.equal(fases.filter((f) => f === "concluida").length, 1);
+      assert.equal(/exemplo\.com|Dora/.test(JSON.stringify(banco.listar("caixa_auditoria"))), false);
+    });
+  } finally {
+    config.POLITICA.exclusaoSessaoLote = antes.lote;
+    config.POLITICA.exclusaoSessaoMaxDocs = antes.max;
+  }
+});
+
+test("sessoes.excluir (corridas): agregado não renasce e o worker não cria e-mail para sessão excluída ou em exclusão", async () => {
+  const T0 = Date.parse("2026-12-08T15:00:00Z");
+  const X = "ses_excluind1";
+  const A = "ses_abertaaaaa";
+  const parte = (sid, p) => ({
+    [`caixa_sessoes/${sid}/participantes/${p}`]: { nome: cripto.cifrar("Pessoa Teste"), email: cripto.cifrar("pessoa@exemplo.com") },
+  });
+  await comMemDb(
+    {
+      [`caixa_sessoes/${X}`]: sessaoWorker({ status: "excluindo", exclusao: { statusAnterior: "encerrada" } }),
+      [`caixa_sessoes/${X}/submissoes/sub_x1aaaaaa`]: { escolaId: "esc_aaaa1111", valida: true, respostas: {}, nivel: 2, atualizadoEm: util.ts(T0) },
+      ...parte(X, "px1"),
+      "caixa_envios/sub_x1aaaaaa": envioBase("sub_x1aaaaaa", X, "px1", { filaVence: util.ts(T0 - MIN) }),
+      [`caixa_sessoes/${A}`]: sessaoWorker(),
+      ...parte(A, "pa1"),
+      "caixa_envios/sub_a1aaaaaa": envioBase("sub_a1aaaaaa", A, "pa1", { filaVence: util.ts(T0 - MIN) }),
+    },
+    async (banco) => {
+      // Recálculo em voo (telão, histórico) não recria o agregado.
+      assert.equal(await painel.recalcularAgregado("ses_jaexcluid1"), null);
+      assert.equal(banco.ler("caixa_agregados/ses_jaexcluid1"), undefined, "sessão já apagada");
+      await painel.recalcularAgregado(X);
+      assert.equal(banco.ler(`caixa_agregados/${X}`), undefined, "sessão em exclusão");
+
+      // A sessão aberta entra em exclusão enquanto o PDF é gerado: o cache da
+      // rodada ainda a vê aberta, mas a transação que criaria o e-mail relê.
+      let pdfs = 0;
+      const deps = {
+        ...DEPS_FALSAS,
+        gerarCertificado: async () => {
+          pdfs++;
+          const s = banco._dados.get(`caixa_sessoes/${A}`);
+          if (s.status !== "excluindo") banco._dados.set(`caixa_sessoes/${A}`, { ...s, status: "excluindo" });
+          return new Uint8Array([37, 80, 68, 70, 45]);
+        },
+      };
+      const st = await envios.processarFila({ agora: new Date(T0), deps });
+      assert.equal(st.enviados, 0);
+      assert.equal(banco.listar("mail").length, 0, "nenhum e-mail nasce");
+      assert.equal(pdfs, 1, "sessão já em exclusão nem gera o PDF");
+      // Já em exclusão: cancela ao reivindicar. Entrou em exclusão no meio:
+      // cancela na transação que criaria o e-mail.
+      for (const [id, de] of [["sub_x1aaaaaa", "processing"], ["sub_a1aaaaaa", "generated"]]) {
+        const e = banco.ler(`caixa_envios/${id}`);
+        assert.equal(e.status, "cancelled", id);
+        assert.deepEqual([e.historico[e.historico.length - 1].de, e.historico[e.historico.length - 1].nota], [de, "sessão em exclusão"], id);
+      }
+    }
+  );
+});
+
+test("sessoes.excluir (corridas): envio apagado no meio não derruba worker, manutenção, retenção nem cancelar/reenviar", async () => {
+  const T = Date.parse("2027-03-20T06:00:00Z");
+  const sid = "ses_abertaaaaa";
+  const VA = "ses_vencidaaa";
+  const VB = "ses_vencidabb";
+  const vencida = (dias) => sessaoDeTeste("encerrada", { encerradaEm: util.ts(T - dias * DIA) });
+  const comPessoa = (s, p) => ({
+    [`caixa_sessoes/${s}/participantes/${p.padEnd(64, "0")}`]: { nome: cripto.cifrar("Pessoa"), email: cripto.cifrar("p@exemplo.com"), submissaoId: `sub_${p}aaaaaa` },
+    [`caixa_sessoes/${s}/submissoes/sub_${p}aaaaaa`]: { escolaId: "esc_aaaa1111", participanteId: p.padEnd(64, "0"), valida: true },
+  });
+  await comMemDb(
+    {
+      [`caixa_sessoes/${sid}`]: sessaoWorker(),
+      // Resto de fila de conferência (o envio já saiu de "sending").
+      "caixa_envios/sub_conf0001": envioBase("sub_conf0001", sid, "p1", { status: "accepted", filaConferir: util.ts(T - MIN) }),
+      // Fila de limpeza vencida, com o doc de `mail` da tentativa.
+      "caixa_envios/sub_limp0001": envioBase("sub_limp0001", sid, "p1", { status: "accepted", filaLimpeza: util.ts(T - MIN) }),
+      "mail/caixa_sub_limp0001_t1": { sessaoId: sid, envioId: "sub_limp0001", origem: "caixa_certificado", criadoEm: util.ts(T - 8 * DIA) },
+      "caixa_envios/sub_canc0001": envioBase("sub_canc0001", sid, "p1"),
+      "caixa_envios/sub_reen0001": envioBase("sub_reen0001", sid, "p1", { status: "failed" }),
+      [`caixa_sessoes/${VA}`]: vencida(100),
+      [`caixa_sessoes/${VB}`]: vencida(95),
+      ...comPessoa(VA, "va"),
+      ...comPessoa(VB, "vb"),
+    },
+    async (banco) => {
+      // A exclusão apaga o doc entre a leitura de quem grava e o commit.
+      const apagarAntesDe = (alvo, prefixo = false) =>
+        banco.aoGravar((ops) => {
+          const op = ops.find((o) => o.tipo === "update" && (prefixo ? o.ref.path.startsWith(alvo) : o.ref.path === alvo));
+          if (!op) return;
+          banco._dados.delete(op.ref.path);
+          banco.aoGravar(null);
+        });
+
+      apagarAntesDe("caixa_envios/sub_conf0001");
+      const st = await envios.processarFila({ agora: new Date(T), deps: DEPS_FALSAS });
+      assert.equal(st.conferidos, 1, "a rodada segue");
+      assert.equal(banco.ler("caixa_envios/sub_conf0001"), undefined);
+
+      apagarAntesDe("caixa_envios/sub_limp0001");
+      const m = await envios.manutencao({ agora: new Date(T) });
+      assert.equal(banco.ler("mail/caixa_sub_limp0001_t1"), undefined, "o e-mail do envio apagado sai mesmo assim");
+      assert.ok(m.retencao, "o resto da manutenção roda");
+
+      // Retenção: a falha numa sessão (submissão apagada no meio) não aborta
+      // as outras. VA e VB já saíram na manutenção acima.
+      const C = "ses_vencidacc";
+      const D2 = "ses_vencidadd";
+      banco._dados.set(`caixa_sessoes/${C}`, vencida(100));
+      banco._dados.set(`caixa_sessoes/${D2}`, vencida(95));
+      for (const [k, v] of Object.entries({ ...comPessoa(C, "vc"), ...comPessoa(D2, "vd") })) banco._dados.set(k, v);
+      apagarAntesDe(`caixa_sessoes/${C}/submissoes/`, true);
+      const ret = await retencao.excluirPiiVencida({ agora: new Date(T) });
+      assert.deepEqual([ret.sessoesComFalha, ret.sessoesConcluidas], [1, 1]);
+      assert.equal(banco.ler(`caixa_sessoes/${C}`).piiExcluidaEm, undefined, "a que falhou fica para o dia seguinte");
+      assert.equal(util.ms(banco.ler(`caixa_sessoes/${D2}`).piiExcluidaEm), T, "a seguinte é tratada");
+      assert.ok(util.ms(banco.ler(`caixa_sessoes/${VA}`).piiExcluidaEm) > 0 && util.ms(banco.ler(`caixa_sessoes/${VB}`).piiExcluidaEm) > 0);
+
+      // envios.cancelar / envios.reenviar: envio apagado depois da leitura de escopo.
+      const naTransacao = (id) => {
+        const original = banco.runTransaction;
+        banco.runTransaction = async (fn) => {
+          banco.runTransaction = original;
+          banco._dados.delete(`caixa_envios/${id}`);
+          return original(fn);
+        };
+      };
+      const naoAchou = (e) => e.code === "not-found" && e.message === "Envio não encontrado.";
+      naTransacao("sub_canc0001");
+      await assert.rejects(chamarAdmin("envios.cancelar", { envioId: "sub_canc0001", motivo: "pedido do participante" }), naoAchou);
+      naTransacao("sub_reen0001");
+      await assert.rejects(chamarAdmin("envios.reenviar", { envioId: "sub_reen0001", motivo: "endereço revisado", confirmacao: true }), naoAchou);
+    }
+  );
+});
+
+test("envios.mailAbandonado: lease vencido há mais de 5 min ou PENDING parado além de semRespostaMin; RETRY e sem carimbo esperam", () => {
+  const T = Date.parse("2026-12-09T12:00:00Z");
+  const ha = (min) => util.ts(T - min * MIN);
+  const ab = (delivery, criadoEm) => envios.mailAbandonado(delivery, T, criadoEm);
+  assert.equal(config.POLITICA.semRespostaMin, 30);
+  assert.equal(ab({ state: "PROCESSING", leaseExpireTime: ha(6) }), true);
+  assert.equal(ab({ state: "PROCESSING", leaseExpireTime: ha(4) }), false, "lease vencido há pouco");
+  assert.equal(ab({ state: "PROCESSING", leaseExpireTime: ha(-1) }), false, "lease válido");
+  assert.equal(ab({ state: "PROCESSING" }, ha(600)), false, "PROCESSING sem lease espera");
+  assert.equal(ab({ state: "PENDING", startTime: ha(31) }), true);
+  assert.equal(ab({ state: "PENDING", startTime: ha(29) }), false);
+  assert.equal(ab({ state: "PENDING" }), false, "sem carimbo espera");
+  assert.equal(ab({ state: "PENDING" }, ha(31)), true, "criadoEm na falta do startTime");
+  assert.equal(ab({ state: "PENDING" }, ha(29)), false);
+  assert.equal(ab({ state: "PENDING", startTime: ha(5) }, ha(600)), false, "startTime vale mais que o criadoEm");
+  assert.equal(ab({ state: "RETRY", startTime: ha(600) }, ha(600)), false, "RETRY espera");
+  for (const st of ["SUCCESS", "ERROR"]) assert.equal(ab({ state: st, startTime: ha(600) }, ha(600)), false, st);
+  assert.equal(ab(null, ha(600)), false);
+});
+
+test("sessoes.excluir: e-mail que a extensão abandonou não bloqueia e sai na cascata; tentativa recente continua bloqueando", async () => {
+  const agora = Date.now();
+  const ha = (min) => util.ts(agora - min * MIN);
+  const AB = "ses_abandon01";
+  const mail = (sid, extra) => ({ sessaoId: sid, origem: "caixa_teste", to: ["equipe@exemplo.com"], criadoEm: ha(1), ...extra });
+  const inicial = {
+    [`caixa_sessoes/${AB}`]: sessaoDeTeste("encerrada", { demo: true, slug: "slug-abandon01" }),
+    // Certificado que a extensão abandonou: o envio virou unknown_delivery e
+    // o doc ficou em PROCESSING com o lease vencido há horas (o /caixa/ não
+    // regrava o doc, então ninguém o tira daí).
+    "caixa_envios/sub_ab1aaaaa": envioBase("sub_ab1aaaaa", AB, "p1", { status: "unknown_delivery", mailDocId: "caixa_sub_ab1aaaaa_t1", filaLimpeza: util.ts(agora + 30 * DIA) }),
+    "mail/caixa_sub_ab1aaaaa_t1": {
+      ...mail(AB, { origem: "caixa_certificado", envioId: "sub_ab1aaaaa", to: ["pessoa.ab@exemplo.com"], criadoEm: ha(180) }),
+      delivery: { state: "PROCESSING", startTime: ha(180), leaseExpireTime: ha(179) },
+    },
+    // Teste parado em PENDING há um dia; outro sem startTime, que conta pelo criadoEm.
+    [`mail/caixa_teste_${AB}_aaaaaaaa`]: mail(AB, { criadoEm: ha(24 * 60), delivery: { state: "PENDING", startTime: ha(24 * 60) } }),
+    [`mail/caixa_teste_${AB}_bbbbbbbb`]: mail(AB, { criadoEm: ha(120), delivery: { state: "PENDING" } }),
+  };
+  // Tentativas recentes: continuam bloqueando.
+  const recentes = {
+    ses_recente01: { delivery: { state: "PROCESSING", startTime: ha(1), leaseExpireTime: util.ts(agora + 30 * 1000) } },
+    ses_recente02: { delivery: { state: "PROCESSING", startTime: ha(3), leaseExpireTime: ha(2) } },
+    ses_recente03: { delivery: { state: "PENDING", startTime: ha(5) } },
+    ses_recente04: { delivery: { state: "PENDING" } }, // sem startTime: criadoEm de 1 min
+    // Criado há horas e pego pela extensão há pouco: vale o startTime.
+    ses_recente05: { criadoEm: ha(120), delivery: { state: "PENDING", startTime: ha(5) } },
+  };
+  for (const [sid, extra] of Object.entries(recentes)) {
+    inicial[`caixa_sessoes/${sid}`] = sessaoDeTeste("encerrada", { demo: true, slug: `slug-${sid.slice(4)}` });
+    inicial[`mail/caixa_teste_${sid}_aaaaaaaa`] = mail(sid, extra);
+  }
+  await comMemDb(inicial, async (banco) => {
+    const dados = (sid) => ({ sessaoId: sid, confirmacao: true, motivo: "Limpeza de teste", confirmarSlug: `slug-${sid.slice(4)}` });
+    const foto = fotoSemAuditoria(banco, (k) => !k.includes(AB) && !k.startsWith("caixa_envios/"));
+    for (const sid of Object.keys(recentes)) {
+      const sim = await chamarAdmin(EXCLUIR, { sessaoId: sid, simular: true });
+      assert.deepEqual([sim.podeExcluir, sim.bloqueios.map((b) => b.motivo), sim.mailsAbandonados], [false, ["emails_em_curso"], 0], sid);
+      assert.match(sim.bloqueios[0].mensagem, /^Há 1 e-mail\(s\) desta sessão com entrega em andamento no provedor\./, sid);
+      assert.equal(/alguns minutos/.test(sim.bloqueios[0].mensagem), false, "sem promessa de prazo");
+      await assert.rejects(chamarAdmin(EXCLUIR, dados(sid)), recusa("emails_em_curso"), sid);
+    }
+    assert.equal(fotoSemAuditoria(banco, (k) => !k.includes(AB) && !k.startsWith("caixa_envios/")), foto, "as recusas não gravam nada");
+
+    const sim = await chamarAdmin(EXCLUIR, { sessaoId: AB, simular: true });
+    assert.deepEqual([sim.podeExcluir, sim.bloqueios, sim.contagens.mails, sim.mailsAbandonados], [true, [], 3, 3]);
+    const r = await chamarAdmin(EXCLUIR, dados(AB));
+    assert.deepEqual([r.concluida, r.contagens.mails, r.contagens.envios], [true, 3, 1]);
+    assert.equal(banco.listar("mail").filter((m) => m.sessaoId === AB).length, 0, "os abandonados saem na cascata");
+    assert.equal(banco.ler(`caixa_sessoes/${AB}`), undefined);
+    assert.equal(/exemplo\.com/.test(JSON.stringify(banco.listar("caixa_auditoria"))), false);
+  });
+});
+
+test("retenção: sessão parada em 'excluindo' além do prazo tem a PII limpa, e a exclusão retomada depois conclui", async () => {
+  const X = "ses_paradaaaa";
+  const N = "ses_paradabbb"; // também em exclusão, mas encerrada há pouco: fica
+  const agora = Date.now();
+  const inicial = {
+    [`caixa_sessoes/${X}`]: sessaoDeTeste("encerrada", { demo: true, slug: "slug-parada", encerradaEm: util.ts(agora - 91 * DIA) }),
+    "caixa_slugs/slug-parada": { sessaoId: X },
+    [`caixa_sessoes/${N}`]: sessaoDeTeste("excluindo", {
+      demo: true,
+      slug: "slug-parada-b",
+      encerradaEm: util.ts(agora - 10 * DIA),
+      exclusao: { iniciadaEm: util.ts(agora - HORA), por: UID_ADMIN, statusAnterior: "encerrada" },
+    }),
+    ...filhosDaSessao(X, "x"),
+    ...filhosDaSessao(N, "n"),
+  };
+  const antes = { lote: config.POLITICA.exclusaoSessaoLote, max: config.POLITICA.exclusaoSessaoMaxDocs };
+  try {
+    await comMemDb(inicial, async (banco) => {
+      const daSessao = (sid, base) => [...banco._dados.keys()].filter((k) => k.startsWith(`caixa_sessoes/${sid}/${base}/`));
+      const dados = { sessaoId: X, confirmacao: true, motivo: "Demonstração encerrada", confirmarSlug: "slug-parada" };
+      // A exclusão para no teto e ninguém a retoma.
+      config.POLITICA.exclusaoSessaoLote = 2;
+      config.POLITICA.exclusaoSessaoMaxDocs = 3;
+      const r1 = await chamarAdmin(EXCLUIR, dados);
+      assert.deepEqual([r1.concluida, r1.haMais], [false, true]);
+      config.POLITICA.exclusaoSessaoLote = antes.lote;
+      config.POLITICA.exclusaoSessaoMaxDocs = antes.max;
+      const s = banco.ler(`caixa_sessoes/${X}`);
+      assert.equal(s.status, "excluindo");
+      assert.ok(s.encerradaEm, "a marcação preserva a referência do prazo");
+      assert.equal(daSessao(X, "participantes").length, 2, "parou antes dos participantes");
+      assert.equal(banco.listar("mail").filter((m) => m.sessaoId === X).length, 2, "e antes dos e-mails");
+
+      // A manutenção diária limpa a PII da parada; a de dentro do prazo fica.
+      const ret = await retencao.excluirPiiVencida({ agora: new Date(agora) });
+      assert.deepEqual([ret.sessoesVencidas, ret.sessoesConcluidas, ret.sessoesComFalha], [1, 1, 0]);
+      assert.deepEqual([ret.mails, ret.participantes, ret.submissoesDesvinculadas], [2, 2, 2]);
+      assert.equal(daSessao(X, "participantes").length, 0);
+      assert.ok(banco.listar(`caixa_sessoes/${X}/submissoes`).every((x) => x.participanteId === null), "respostas sem vínculo");
+      assert.equal(banco.listar("mail").filter((m) => m.sessaoId === X).length, 0);
+      const limpa = banco.ler(`caixa_sessoes/${X}`);
+      assert.deepEqual([limpa.status, util.ms(limpa.piiExcluidaEm)], ["excluindo", agora]);
+      const sobra = JSON.stringify([...banco._dados.entries()].filter(([k, v]) => !k.startsWith("caixa_auditoria/") && (k.includes(X) || (v && v.sessaoId === X))));
+      assert.equal(/exemplo\.com|Pessoa x|x1000/.test(sobra), false, "nada da PII da parada sobrevive");
+      assert.equal(daSessao(N, "participantes").length, 2, "em exclusão, mas dentro do prazo");
+      assert.equal(banco.ler(`caixa_sessoes/${N}`).piiExcluidaEm, undefined);
+
+      // A exclusão retomada depois conclui normalmente e libera o slug.
+      let r = await chamarAdmin(EXCLUIR, dados);
+      for (let i = 0; i < 5 && !r.concluida; i++) r = await chamarAdmin(EXCLUIR, dados);
+      assert.deepEqual([r.concluida, r.excluida], [true, true]);
+      assert.equal(banco.ler(`caixa_sessoes/${X}`), undefined);
+      assert.equal(banco.ler("caixa_slugs/slug-parada"), undefined);
+      assert.equal([...banco._dados.keys()].some((k) => k.includes(X) && !k.startsWith("caixa_auditoria/")), false);
+      assert.ok(banco.ler(`caixa_sessoes/${N}`));
+    });
+  } finally {
+    config.POLITICA.exclusaoSessaoLote = antes.lote;
+    config.POLITICA.exclusaoSessaoMaxDocs = antes.max;
+  }
+});
+
+test("sessoes.excluir: página cheia de e-mails de fora com o mesmo sessaoId não esconde os caixa_, e a sessão só sai sem caixa_ restante", async () => {
+  const S = "ses_plantada1";
+  const inicial = {
+    [`caixa_sessoes/${S}`]: sessaoDeTeste("encerrada", { demo: true, slug: "slug-plantada" }),
+    ...filhosDaSessao(S, "p"),
+  };
+  // Qualquer conta logada pode criar docs em `mail`: 30 com o id da sessão e
+  // ids que vêm antes de "caixa_" na ordem e 30 que vêm depois do intervalo
+  // (alguns "em entrega").
+  for (let i = 0; i < 30; i++) {
+    const n = String(i).padStart(4, "0");
+    const doc = { sessaoId: S, to: ["fora@exemplo.com"], ...(i % 2 ? { delivery: { state: "PENDING" } } : {}) };
+    inicial[`mail/0fora${n}`] = doc;
+    inicial[`mail/${i % 2 ? "caixab" : "zfora"}${n}`] = doc;
+  }
+  const antes = config.POLITICA.exclusaoSessaoLote;
+  config.POLITICA.exclusaoSessaoLote = 2;
+  try {
+    await comMemDb(inicial, async (banco) => {
+      const caixa = () => banco.listar("mail").filter((m) => m.sessaoId === S && m.id.startsWith("caixa_")).map((m) => m.id);
+      const fora = () => banco.listar("mail").filter((m) => !m.id.startsWith("caixa_")).length;
+      const sim = await chamarAdmin(EXCLUIR, { sessaoId: S, simular: true });
+      assert.deepEqual([sim.podeExcluir, sim.contagens.mails], [true, 2], "os de fora não contam nem bloqueiam");
+
+      // Um e-mail caixa_ da sessão aparece depois da cascata, logo antes da
+      // transação final (a 2ª: a 1ª é a marcação): a sessão não pode sair.
+      const original = banco.runTransaction;
+      let vez = 0;
+      banco.runTransaction = async (fn) => {
+        if (++vez === 2) {
+          banco.runTransaction = original;
+          banco._dados.set(`mail/caixa_teste_${S}_tardio01`, { sessaoId: S, origem: "caixa_teste", to: ["tardio@exemplo.com"] });
+        }
+        return original(fn);
+      };
+      const dados = { sessaoId: S, confirmacao: true, motivo: "Limpeza de teste", confirmarSlug: "slug-plantada" };
+      const r1 = await chamarAdmin(EXCLUIR, dados);
+      assert.equal(vez, 2, "o gancho rodou na transação final");
+      assert.deepEqual([r1.concluida, r1.haMais, r1.contagens.mails], [false, true, 2], "os caixa_ da página saíram");
+      assert.equal(banco.ler(`caixa_sessoes/${S}`).status, "excluindo", "sobrou e-mail caixa_: a sessão fica");
+      assert.deepEqual(caixa(), [`caixa_teste_${S}_tardio01`]);
+
+      const r2 = await chamarAdmin(EXCLUIR, dados);
+      assert.deepEqual([r2.concluida, r2.contagens.mails], [true, 1]);
+      assert.equal(banco.ler(`caixa_sessoes/${S}`), undefined);
+      assert.deepEqual(caixa(), [], "nenhum caixa_ órfão");
+      assert.equal(fora(), 60, "os de fora não são tocados");
+      // Os de fora nunca chegam a ser lidos (contagem, marcação, cascata e
+      // conferência final consultam só o intervalo de ids caixa_*).
+      assert.ok(banco.lidos("mail") < 30, `leu ${banco.lidos("mail")} docs de mail`);
+    });
+  } finally {
+    config.POLITICA.exclusaoSessaoLote = antes;
+  }
+});
+
+test("sessoes.excluir: sem o índice do intervalo de ids, volta à consulta só por sessaoId e avisa no log sem dados pessoais", async () => {
+  const S = "ses_semindice";
+  const logger = require("firebase-functions/logger");
+  const avisos = [];
+  const warnOriginal = logger.warn;
+  logger.warn = (...a) => avisos.push(a);
+  try {
+    await comMemDb(
+      {
+        [`caixa_sessoes/${S}`]: sessaoDeTeste("encerrada", { demo: true, slug: "slug-semindice" }),
+        ...filhosDaSessao(S, "q"),
+        "mail/bbtsOutraArea1": { sessaoId: S, origem: "bbts", to: ["bbts@exemplo.com"], delivery: { state: "PENDING" } },
+      },
+      async (banco) => {
+        banco.semIndiceDeId(true);
+        const sim = await chamarAdmin(EXCLUIR, { sessaoId: S, simular: true });
+        assert.deepEqual([sim.podeExcluir, sim.contagens.mails], [true, 2], "o prefixo continua conferido na memória");
+        const r = await chamarAdmin(EXCLUIR, { sessaoId: S, confirmacao: true, motivo: "Limpeza de teste", confirmarSlug: "slug-semindice" });
+        assert.deepEqual([r.concluida, r.contagens.mails], [true, 2]);
+        assert.equal(banco.ler(`caixa_sessoes/${S}`), undefined);
+        assert.deepEqual(banco.listar("mail").map((m) => m.id), ["bbtsOutraArea1"]);
+      }
+    );
+  } finally {
+    logger.warn = warnOriginal;
+  }
+  // Contagem, marcação, cascata e conferência final caíram na reserva.
+  assert.ok(avisos.length >= 4, `${avisos.length} aviso(s)`);
+  for (const [msg, extra] of avisos) {
+    assert.match(msg, /índice ausente/);
+    assert.equal(extra.sessaoId, S);
+  }
+  assert.equal(/exemplo\.com|Pessoa/.test(JSON.stringify(avisos)), false, "aviso sem dados pessoais");
+});
+
+test("sessoes.excluir (corridas): o que muda entre a leitura e a transação é barrado pela releitura no mesmo commit", async () => {
+  const S = "ses_corridaaa";
+  const R = "ses_corridarr"; // real: pede o aceite se tiver resposta válida
+  const X = "ses_corridaxx"; // já em exclusão: só falta a transação final
+  const hmac = cripto.hmacEmail("dora@exemplo.com");
+  await comMemDb(
+    {
+      [`caixa_sessoes/${S}`]: sessaoDeTeste("encerrada", { demo: true, slug: "slug-corrida" }),
+      [`caixa_sessoes/${S}/participantes/${hmac}`]: { nome: cripto.cifrar("Dora Demo"), email: cripto.cifrar("dora@exemplo.com") },
+      [`caixa_sessoes/${R}`]: sessaoDeTeste("encerrada", { slug: "slug-corrida-r" }),
+      [`caixa_sessoes/${R}/submissoes/sub_rinv0001`]: { escolaId: "esc_aaaa1111", valida: false, respostas: {} },
+      [`caixa_sessoes/${X}`]: sessaoDeTeste("excluindo", { demo: true, slug: "slug-corrida-x", exclusao: { statusAnterior: "encerrada" } }),
+      "caixa_slugs/slug-corrida-x": { sessaoId: X },
+      // De fora, com o mesmo sessaoId e id antes de "caixa_" na ordem.
+      "mail/0fora0001": { sessaoId: X },
+    },
+    async (banco) => {
+      // Troca banco.runTransaction uma única vez: `alterar` roda logo antes
+      // da próxima transação (a de quem leu antes e agora grava).
+      let disparou = false;
+      const antesDaTransacao = (alterar) => {
+        disparou = false;
+        const original = banco.runTransaction;
+        banco.runTransaction = async (fn) => {
+          banco.runTransaction = original;
+          disparou = true;
+          alterar();
+          return original(fn);
+        };
+      };
+      const caminho = (sid) => `caixa_sessoes/${sid}`;
+      const porStatus = (sid, status) => () => banco._dados.set(caminho(sid), { ...banco._dados.get(caminho(sid)), status });
+      const inicios = () => banco.listar("caixa_auditoria").filter((a) => a.detalhes && a.detalhes.fase === "inicio").length;
+
+      // (a) A exclusão marca S enquanto a ação já tinha lido a sessão aberta
+      // para uso: nada novo nasce para a cascata deixar órfão.
+      const acoes = [
+        ["envios.teste", { sessaoId: S, nome: "Equipe Teste", email: "equipe@exemplo.com" }],
+        ["apresentacao.criar", { sessaoId: S, horas: 1 }],
+        ["config.salvar", { sessaoPadrao: S }],
+        ["suporte.corrigirContato", { sessaoId: S, email: "dora@exemplo.com", novoEmail: "dora.nova@exemplo.com", motivo: "e-mail digitado errado" }],
+      ];
+      for (const [acao, d] of acoes) {
+        const foto = fotoSemAuditoria(banco, (k) => k !== caminho(S));
+        antesDaTransacao(porStatus(S, "excluindo"));
+        await assert.rejects(chamarAdmin(acao, d), recusa("excluindo"), acao);
+        assert.ok(disparou, `${acao}: a recusa veio de dentro da transação`);
+        assert.equal(fotoSemAuditoria(banco, (k) => k !== caminho(S)), foto, `${acao}: nada gravado`);
+        porStatus(S, "encerrada")();
+      }
+      assert.ok(banco.ler(`caixa_sessoes/${S}/participantes/${hmac}`), "participante intacto");
+      assert.deepEqual(banco.listar(`caixa_sessoes/${S}/participantes`).length, 1);
+      assert.equal(banco.listar("mail").length, 1, "nenhum e-mail de teste");
+      assert.equal(banco.listar("caixa_apresentacoes").length, 0);
+      assert.equal(banco.ler("caixa_config/geral"), undefined);
+
+      // (b) Entre a contagem e a marcação: envio em processamento, e-mail em
+      // entrega e resposta válida sem o aceite. A marcação relê e recusa.
+      const exec = (sid, slug) => chamarAdmin(EXCLUIR, { sessaoId: sid, confirmacao: true, motivo: "Limpeza de teste", confirmarSlug: slug });
+      const corridas = [
+        [S, "slug-corrida", "caixa_envios/sub_corr0001", envioBase("sub_corr0001", S, "p1", { status: "processing" }), "envios_em_curso"],
+        [S, "slug-corrida", `mail/caixa_teste_${S}_corrida1`, { sessaoId: S, origem: "caixa_teste", criadoEm: util.ts(Date.now()), delivery: { state: "PENDING", startTime: util.ts(Date.now()) } }, "emails_em_curso"],
+        [R, "slug-corrida-r", `caixa_sessoes/${R}/submissoes/sub_rval0001`, { escolaId: "esc_aaaa1111", valida: true, respostas: {} }, "aceite_perda"],
+      ];
+      for (const [sid, slug, path, doc, motivo] of corridas) {
+        antesDaTransacao(() => banco._dados.set(path, doc));
+        await assert.rejects(exec(sid, slug), recusa(motivo), motivo);
+        assert.ok(disparou, `${motivo}: a recusa veio de dentro da transação`);
+        assert.equal(banco.ler(caminho(sid)).status, "encerrada", `${motivo}: sem marcação`);
+        assert.equal(banco.ler(caminho(sid)).exclusao, undefined);
+        banco._dados.delete(path);
+      }
+      assert.equal(inicios(), 0, "nenhuma exclusão começou");
+      // Controle: sem a corrida, as mesmas chamadas passam.
+      assert.equal((await exec(S, "slug-corrida")).concluida, true);
+      assert.equal((await exec(R, "slug-corrida-r")).concluida, true);
+
+      // (c) Transação final: um participante, ou um e-mail caixa_ da sessão,
+      // que aparece depois da cascata segura a sessão para a próxima chamada.
+      for (const [path, doc] of [
+        [`caixa_sessoes/${X}/participantes/${"z1".padEnd(64, "0")}`, { nome: cripto.cifrar("Pessoa Tardia"), email: cripto.cifrar("tardia@exemplo.com") }],
+        [`mail/caixa_teste_${X}_tardio01`, { sessaoId: X, origem: "caixa_teste", to: ["tardia@exemplo.com"] }],
+      ]) {
+        antesDaTransacao(() => banco._dados.set(path, doc));
+        const r = await exec(X, "slug-corrida-x");
+        assert.ok(disparou);
+        assert.deepEqual([r.concluida, r.haMais], [false, true], path);
+        assert.equal(banco.ler(caminho(X)).status, "excluindo", path);
+        assert.ok(banco.ler("caixa_slugs/slug-corrida-x"), "slug ainda reservado");
+      }
+      const fim = await exec(X, "slug-corrida-x");
+      assert.deepEqual([fim.concluida, fim.contagens.participantes, fim.contagens.mails], [true, 0, 1]);
+      assert.equal(banco.ler(caminho(X)), undefined);
+      assert.equal(banco.ler("caixa_slugs/slug-corrida-x"), undefined);
+      assert.deepEqual(banco.listar("mail").map((m) => m.id), ["0fora0001"], "só o de fora fica");
+    }
+  );
 });
