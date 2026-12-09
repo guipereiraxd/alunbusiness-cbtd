@@ -668,13 +668,36 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
 - **Remetente institucional**: domínio com SPF, DKIM e DMARC configurados,
   remetente autorizado, cota diária compatível com o público (ver Operação)
   e envio de teste aprovado antes do go-live.
-- **Aviso LGPD**: controlador, operador, base legal, retenção, lista de
-  suboperadores e canal do titular estão marcados como "a confirmar" no
-  aviso de privacidade e dependem de aprovação institucional. O prazo
-  proposto para dados pessoais (até 90 dias após a sessão) já é aplicado
-  pela manutenção diária (ver Operação); se a Caixa aprovar outro prazo,
-  mude `retencaoPiiDias` e o aviso juntos. Backups e cópias em
-  fornecedores (SMTP) ficam fora da rotina e precisam de política própria.
+- **Aviso LGPD (`aviso-v5`, 09/12/2026)**: sem trechos "a confirmar". O
+  controlador (AOVS Sistemas de Informática S.A., do Grupo Alun, com CNPJ e
+  sede) e o canal do titular e do encarregado (`privacidade@alura.com.br`)
+  vêm da Política de Privacidade do Grupo Alun, v1.0 de 24/03/2026, que é o
+  mesmo texto em `fiap.com.br/politica-de-privacidade` e
+  `alura.com.br/politica-de-privacidade`. A política não nomeia o
+  encarregado, e o aviso também não. Se o grupo mudar razão social, CNPJ,
+  sede ou canal, atualize o aviso e suba a versão. Três pontos são decisões
+  deste projeto, que a política do grupo não traz para este caso:
+  - a base legal (legítimo interesse, art. 7º, IX). A ciência do cadastro
+    continua não sendo consentimento;
+  - a cláusula de que, no que divergirem, este aviso prevalece sobre a
+    política geral. A política geral prevê marketing com consentimento e
+    compartilhamento com parceiros, e este aviso promete menos (seção 03);
+  - a linha sobre o papel da Caixa, que acompanha os resultados como diz a
+    seção 04.
+
+  Se a área jurídica do grupo ou a Caixa pedirem outra redação, mude a
+  página e suba para `aviso-v6`. A região do banco foi conferida nos
+  metadados do Firestore em 09/12/2026: `(default)` em
+  `southamerica-east1`. O prazo de 90 dias para dados pessoais é aplicado
+  pela manutenção diária (ver Operação); quem mudar `retencaoPiiDias` muda
+  o aviso junto. Backups e cópias em fornecedores (SMTP) ficam fora da
+  rotina e precisam de política própria. A regra de publicação vale para
+  as próximas versões: nunca com sessão aberta, primeiro o site e logo
+  depois as funções. Com sessão aberta, o cadastro recusa a versão antiga
+  do aviso, e quem estiver com a página aberta precisa recarregar. Na v5 a
+  ordem saiu invertida: as funções foram publicadas em 09/12/2026 antes do
+  push do site, e nesse intervalo a ciência foi gravada como `aviso-v5`
+  enquanto a página publicada ainda era a v4.
 - **Sessões coletadas sob o `aviso-v3`** (verificar antes do deploy das
   funções que encerram o número mínimo): o `aviso-v3` prometia ao
   participante um mínimo de 5 respostas por escola antes de qualquer

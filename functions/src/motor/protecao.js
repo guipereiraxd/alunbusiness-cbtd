@@ -12,7 +12,7 @@
 // - n = 0 → "sem_respostas"; n ≥ 1 → "elegivel", com todos os resultados da
 //   escola. Não há número mínimo nem máximo de respostas por escola: uma
 //   escola com uma só resposta mostra as percepções dessa pessoa, e o aviso
-//   de privacidade (aviso-v4) diz isso ao participante.
+//   de privacidade (desde o aviso-v4) diz isso ao participante.
 // - O total Caixa soma TODAS as escolas com respostas. Não há supressão
 //   complementar: a diferença entre dois retratos seguidos do telão pode
 //   isolar a resposta de quem acabou de responder, e isso foi aceito.

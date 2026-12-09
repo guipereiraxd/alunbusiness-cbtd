@@ -15,7 +15,7 @@ layout: none
        ("Refused to execute inline script ... 'sha256-...'"). connect-src:
        funções (*.cloudfunctions.net; o id do projeto fica fora do repositório)
        e o emulador local (127.0.0.1:5001, só com ?emu=1 em localhost). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-BQLw5AeofSCD+km39nuIM+rIMvI8auVFsZnMqaYYwiM='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-HjNGtPU9nj0ObFw9eFKqjmKO+6aTzL3PwejyFwIJC+4='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Diagnóstico · Caixa × Alun Business</title>
   <meta name="description" content="Dez perguntas sobre a realidade atual da sua escola temática.">
@@ -374,7 +374,7 @@ layout: none
     // resposta vier sem eles (versão antiga do servidor).
     var INSTRUCAO_PADRAO = "Considere as práticas que efetivamente acontecem hoje na sua escola temática, e não apenas as que estão previstas. Escolha a alternativa que melhor representa a realidade predominante.";
     var TEXTO_CADASTRO_PADRAO = "Responda considerando a realidade atual da escola temática à qual você pertence. Não há respostas certas ou erradas. Os resultados serão apresentados de forma consolidada.";
-    var AVISO_PADRAO = { versao: "aviso-v4", curto: "Seus dados serão utilizados para registrar sua participação, consolidar percepções sobre educação corporativa e viabilizar comunicações e materiais relacionados à atividade. Os resultados apresentados serão agregados por escola; em escolas com poucas respostas, podem refletir as percepções de uma única pessoa. Consulte o aviso de privacidade." };
+    var AVISO_PADRAO = { versao: "aviso-v5", curto: "Seus dados serão utilizados para registrar sua participação, consolidar percepções sobre educação corporativa e viabilizar comunicações e materiais relacionados à atividade. Os resultados apresentados serão agregados por escola; em escolas com poucas respostas, podem refletir as percepções de uma única pessoa. Consulte o aviso de privacidade." };
 
     var corpo = document.body;
     var URL_INICIO = corpo.getAttribute("data-url-inicio");

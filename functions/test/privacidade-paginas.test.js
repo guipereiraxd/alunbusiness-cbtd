@@ -51,9 +51,9 @@ function hashesDaCsp(html) {
   return [...meta[1].matchAll(/'sha256-([A-Za-z0-9+/=]+)'/g)].map((x) => x[1]);
 }
 
-test("aviso: versão v4 igual no servidor, na página de privacidade e no fallback do cadastro", () => {
+test("aviso: versão v5 igual no servidor, na página de privacidade e no fallback do cadastro", () => {
   const v = AVISO_PRIVACIDADE.versao;
-  assert.equal(v, "aviso-v4");
+  assert.equal(v, "aviso-v5");
   assert.ok(PRIVACIDADE.includes(`Versão ${v}, dezembro de 2026.`), "subtítulo");
   assert.ok(PRIVACIDADE.includes(`Aviso de privacidade · versão ${v}`), "rodapé");
   const padrao = DIAGNOSTICO.match(/var AVISO_PADRAO = \{ versao: "([^"]+)", curto: "([^"]+)" \};/);
@@ -61,7 +61,7 @@ test("aviso: versão v4 igual no servidor, na página de privacidade e no fallba
   assert.equal(padrao[1], v);
   assert.equal(padrao[2], AVISO_PRIVACIDADE.curto);
   for (const [nome, html] of [["privacidade", PRIVACIDADE], ["diagnostico", DIAGNOSTICO]]) {
-    assert.doesNotMatch(html, /aviso-v[123]\b/, nome);
+    assert.doesNotMatch(html, /aviso-v[1234]\b/, nome);
   }
 });
 
@@ -85,6 +85,26 @@ test("aviso: sem promessa de número mínimo por escola; diz que uma escola pode
   assert.match(texto, /diferença entre duas atualizações seguidas pode mostrar as percepções de quem acabou de responder/);
   assert.doesNotMatch(textoDe(ENTRADA), /nunca individualmente|de forma consolidada/);
   assert.match(textoDe(ENTRADA), /podem refletir as percepções de uma única pessoa/);
+});
+
+test("aviso v5: sem pendência institucional e com os dados oficiais do Grupo Alun", () => {
+  // A v5 tirou os seis "[a confirmar…]" e a faixa "em validação". Os dados
+  // do controlador e o canal vêm da Política de Privacidade do Grupo Alun
+  // (v1.0, 24/03/2026); a base legal é decisão deste projeto.
+  const texto = textoDe(PRIVACIDADE);
+  assert.doesNotMatch(PRIVACIDADE, /a confirmar|class="pend"|\.pend\b|doc-pend|em validação|aprovação institucional|Prazos propostos/i);
+  assert.match(texto, /AOVS Sistemas de Informática S\.A\./);
+  assert.match(texto, /CNPJ 05\.555\.382\/0001-33/);
+  assert.match(texto, /Rua Vergueiro, 3\.195, conjunto 133, Vila Mariana, São Paulo\/SP, CEP 04101-300/);
+  // O canal aparece como link nas seções 01 (encarregado) e 10 (contato).
+  assert.equal((PRIVACIDADE.match(/<a href="mailto:privacidade@alura\.com\.br">privacidade@alura\.com\.br<\/a>/g) || []).length, 2);
+  assert.match(texto, /Legítimo interesse \(art\. 7º, IX, da LGPD\)/);
+  assert.match(texto, /região de São Paulo, no Brasil/);
+  assert.match(texto, /oposição ao tratamento/);
+  assert.match(texto, /Autoridade Nacional de Proteção de Dados \(ANPD\)/);
+  // A política geral do grupo é complementar e não amplia este aviso.
+  assert.match(texto, /se houver diferença entre os dois, prevalece este aviso/);
+  assert.ok(PRIVACIDADE.includes('href="https://www.fiap.com.br/politica-de-privacidade/"'));
 });
 
 test("CSP: o hash do script inline de /caixa/ e /caixa/diagnostico/ confere", () => {

@@ -21,9 +21,7 @@ layout: none
   <link rel="stylesheet" href="{{ '/caixa/assets/caixa.css' | relative_url }}">
 
   <style>
-    /* Documento de leitura: coluna estreita, seções numeradas, e o que ainda
-       depende de aprovação institucional marcado de forma impossível de não
-       ver — o aviso não pode parecer definitivo antes de ser. */
+    /* Documento de leitura: coluna estreita e seções numeradas. */
     .doc{padding-top:30px;padding-bottom:64px}
     @media (min-width:720px){ .doc{padding-top:56px;padding-bottom:96px} }
     .doc-col{max-width:var(--cx-max);margin-left:auto;margin-right:auto}
@@ -33,7 +31,6 @@ layout: none
       background:var(--cx-azul-claro)}
     .doc-resumo b{display:block;margin-bottom:4px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--cx-azul)}
     .doc-resumo p{font-size:16.5px;line-height:1.6;color:var(--cx-tinta)}
-    .doc-pend{margin-top:16px}
 
     .doc section{margin-top:38px;padding-top:24px;border-top:1px solid var(--cx-linha)}
     .doc h2{display:flex;align-items:baseline;gap:12px;font-size:clamp(20px,3.6vw,24px);letter-spacing:-.008em;line-height:1.25}
@@ -44,12 +41,6 @@ layout: none
     .doc section ul{margin:12px 0 0;padding-left:1.25em}
     .doc section li{margin-top:8px}
     .doc section li::marker{color:var(--cx-azul)}
-
-    /* pendência institucional: texto escuro sobre âmbar claro (5,81:1) */
-    .pend{display:inline;padding:1px 6px;border-radius:4px;background:var(--cx-aviso-fundo);color:var(--cx-aviso);
-      font-weight:650;box-decoration-break:clone;-webkit-box-decoration-break:clone}
-    /* dentro da caixa de aviso (mesmo fundo âmbar) a marca precisa de outro fundo para aparecer */
-    .aviso .pend{background:var(--cx-superficie)}
 
     .doc-fim{margin-top:44px;display:flex;flex-wrap:wrap;gap:12px}
   </style>
@@ -72,22 +63,23 @@ layout: none
     <div class="wrap"><div class="doc-col">
       <p class="rot">Diagnóstico de educação corporativa</p>
       <h1>Aviso de privacidade</h1>
-      <p class="doc-sub">Como os dados informados no diagnóstico são tratados. Versão aviso-v4, dezembro de 2026.</p>
+      <p class="doc-sub">Como os dados informados no diagnóstico são tratados. Versão aviso-v5, dezembro de 2026.</p>
 
       <div class="doc-resumo">
         <b>Em resumo</b>
         <p>Seus dados serão utilizados para registrar sua participação, consolidar percepções sobre educação corporativa e viabilizar comunicações e materiais relacionados à atividade. Os resultados apresentados serão agregados por escola; em escolas com poucas respostas, podem refletir as percepções de uma única pessoa.</p>
       </div>
 
-      <p class="aviso doc-pend">Este texto está em validação. Os trechos marcados como <span class="pend">[a confirmar pela Caixa e pela Alun Business]</span> dependem de aprovação institucional.</p>
-
       <section aria-labelledby="s1">
         <h2 id="s1"><span>01</span>Quem é responsável</h2>
         <ul>
           <li>Realização: Alun Business, em conjunto com a Caixa.</li>
-          <li>Controlador e operador dos dados: <span class="pend">[a confirmar pela Caixa e pela Alun Business]</span>.</li>
-          <li>Encarregado pelo tratamento de dados pessoais: <span class="pend">[a confirmar pela Caixa e pela Alun Business]</span>.</li>
+          <li>Controlador dos dados: AOVS Sistemas de Informática S.A. (Grupo Alun, do qual a Alun Business faz parte), CNPJ 05.555.382/0001-33, com sede na Rua Vergueiro, 3.195, conjunto 133, Vila Mariana, São Paulo/SP, CEP 04101-300.</li>
+          <li>Operadores: os fornecedores de infraestrutura e de envio de e-mails descritos na seção 06, que tratam os dados apenas para prestar esses serviços.</li>
+          <li>Encarregado pelo tratamento de dados pessoais: atendimento pelo canal de privacidade do Grupo Alun, <a href="mailto:privacidade@alura.com.br">privacidade@alura.com.br</a>.</li>
+          <li>A Caixa participa da realização e acompanha os resultados da forma descrita na seção 04.</li>
         </ul>
+        <p>Este aviso é específico desta atividade. No que ele não detalhar, vale a <a href="https://www.fiap.com.br/politica-de-privacidade/" rel="noopener">Política de Privacidade do Grupo Alun</a>; se houver diferença entre os dois, prevalece este aviso.</p>
       </section>
 
       <section aria-labelledby="s2">
@@ -125,15 +117,17 @@ layout: none
 
       <section aria-labelledby="s5">
         <h2 id="s5"><span>05</span>Base legal</h2>
-        <p><span class="pend">[a confirmar pela Caixa e pela Alun Business]</span>. A confirmação de ciência no cadastro registra que você teve acesso a este aviso; ela não substitui a definição da base legal.</p>
+        <p>Legítimo interesse (art. 7º, IX, da LGPD), para realizar esta atividade de educação corporativa, limitado às finalidades da seção 03 e às salvaguardas deste aviso.</p>
+        <p>A confirmação de ciência no cadastro registra que você teve acesso a este aviso. Ela não é um pedido de consentimento.</p>
       </section>
 
       <section aria-labelledby="s6">
         <h2 id="s6"><span>06</span>Onde os dados ficam e quem tem acesso</h2>
         <ul>
-          <li>Infraestrutura: Google Cloud / Firebase. O processamento das respostas acontece na região de São Paulo.</li>
-          <li>Envio de e-mails: quando há comunicações e materiais relacionados à atividade, a entrega é feita por um provedor de e-mail, que atua como suboperador e recebe apenas o necessário para entregar a mensagem: nome e endereço de e-mail de quem recebe e o conteúdo enviado.</li>
-          <li>Localização do banco de dados, eventuais transferências internacionais e lista completa de suboperadores: <span class="pend">[a confirmar pela Caixa e pela Alun Business]</span>.</li>
+          <li>Infraestrutura: Google Cloud / Firebase. O banco de dados e o processamento das respostas ficam na região de São Paulo, no Brasil.</li>
+          <li>Envio de e-mails: quando há comunicações e materiais relacionados à atividade, a entrega é feita por um provedor de e-mail, que atua como operador e recebe apenas o necessário para entregar a mensagem: nome e endereço de e-mail de quem recebe e o conteúdo enviado.</li>
+          <li>Operadores desta atividade: o Google, na infraestrutura (Google Cloud / Firebase), e o provedor de e-mail descrito acima.</li>
+          <li>Transferência internacional: os dados guardados ficam no Brasil. A entrega de e-mails e o carregamento das fontes e dos componentes técnicos do Google podem passar por servidores desses fornecedores fora do país.</li>
           <li>Acesso restrito a pessoas autorizadas, com registro das ações administrativas.</li>
           <li>Estas páginas carregam fontes tipográficas (Google Fonts) e componentes técnicos (Firebase) de serviços do Google. Não há ferramentas de analytics, publicidade ou gravação de tela.</li>
         </ul>
@@ -151,11 +145,11 @@ layout: none
 
       <section aria-labelledby="s8">
         <h2 id="s8"><span>08</span>Por quanto tempo</h2>
-        <p>Prazos propostos, sujeitos à aprovação institucional:</p>
+        <p>Os dados são guardados apenas pelo tempo necessário às finalidades deste aviso, salvo quando a lei exigir guarda por mais tempo:</p>
         <ul>
           <li>Respostas em andamento, não enviadas: apagadas automaticamente 7 dias após o início.</li>
           <li>Cópias das comunicações relacionadas à atividade enviadas por e-mail, guardadas para acompanhar a entrega: apagadas automaticamente 7 dias após o envio, ou 30 dias após o envio quando não é possível confirmar a entrega.</li>
-          <li>Dados pessoais (nome, e-mail e o vínculo com a resposta): até 90 dias após a sessão. Prazo <span class="pend">[a confirmar pela Caixa e pela Alun Business]</span>.</li>
+          <li>Dados pessoais (nome, e-mail e o vínculo com a resposta): até 90 dias após a sessão, quando são apagados automaticamente.</li>
           <li>Resultados agregados, sem nome nem e-mail, podem ser mantidos para comparação entre edições.</li>
         </ul>
       </section>
@@ -169,14 +163,15 @@ layout: none
           <li>anonimização, bloqueio ou eliminação de dados desnecessários, excessivos ou tratados em desconformidade com a lei;</li>
           <li>portabilidade, nos termos da regulamentação;</li>
           <li>informação sobre as entidades com as quais os dados foram compartilhados;</li>
-          <li>eliminação dos dados e revogação do consentimento, quando o consentimento for a base legal.</li>
+          <li>oposição ao tratamento, em caso de descumprimento da lei (art. 18, § 2º).</li>
         </ul>
-        <p>Os pedidos são atendidos após verificação proporcional da sua identidade. Durante a atividade, você também pode procurar o facilitador.</p>
+        <p>Os pedidos são feitos pelo canal da seção 10 e atendidos após verificação proporcional da sua identidade. Durante a atividade, você também pode procurar o facilitador. Você tem ainda o direito de peticionar à Autoridade Nacional de Proteção de Dados (ANPD), nos termos do art. 18, § 1º.</p>
       </section>
 
       <section aria-labelledby="s10">
         <h2 id="s10"><span>10</span>Contato</h2>
-        <p>Canal para titulares de dados: <span class="pend">[a confirmar pela Caixa e pela Alun Business]</span>.</p>
+        <p>Canal para titulares de dados e contato com o encarregado: <a href="mailto:privacidade@alura.com.br">privacidade@alura.com.br</a>, o canal de privacidade do Grupo Alun.</p>
+        <p>Política de Privacidade do Grupo Alun: <a href="https://www.fiap.com.br/politica-de-privacidade/" rel="noopener">fiap.com.br/politica-de-privacidade</a>.</p>
         <p>Referência: <a href="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm" rel="noopener">Lei nº 13.709/2018 (LGPD)</a>.</p>
       </section>
 
@@ -189,7 +184,7 @@ layout: none
   <footer class="rodape">
     <div class="rodape-in">
       <p>Realização <strong>Alun Business</strong> (Alura, FIAP, PM3 e StartSe)</p>
-      <p>Aviso de privacidade · versão aviso-v4</p>
+      <p>Aviso de privacidade · versão aviso-v5</p>
     </div>
   </footer>
 </body>
