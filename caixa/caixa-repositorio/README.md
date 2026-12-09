@@ -179,6 +179,11 @@ cd functions
 node --test test/          # ou: npm test
 ```
 
+Os testes do certificado conferem o layout planejado sempre e, com o
+poppler instalado (`pdftotext` e `pdftoppm`; no macOS, `brew install
+poppler`), também o PDF pronto e o fundo renderizado. Sem o poppler, essas
+conferências são puladas e o resto roda.
+
 Integração no Firebase Emulator Suite (functions + firestore + auth, projeto
 `demo-caixa`). Precisa do Firebase CLI e de Java. A preparação cria, fora do
 git, `functions/.secret.local` (chaves de teste geradas na hora) e
@@ -255,6 +260,79 @@ fica no repositório (o `.firebaserc` é ignorado pelo git).
    A largura acompanha a proporção do `viewBox` (105,12 × 25). O teste
    `functions/test/pdf.test.js` recusa PNG com proporção, cores ou margens
    diferentes do SVG, ou com menos de 300 px de altura.
+
+   **Fundo do certificado**: `functions/assets/certificado/fundo.jpg`
+   (1491×1055 px, JPEG RGB/sRGB, ~90 KB), arquivo obrigatório como as
+   fontes. É um desenho feito para este certificado pelo responsável do
+   projeto em 09/12/2026: moldura azul e laranja de cantos arredondados, um
+   X forte nos cantos superior esquerdo e inferior direito e X esmaecidos
+   nos outros dois. É arte do projeto, não grafismo oficial da Caixa. A
+   primeira versão trazia "Caixa | Alun Business" no topo, mas com os logos
+   redesenhados fora de proporção (Caixa com razão 4,55 contra 4,205 do
+   arquivo oficial; Alun com 8,37 contra 8,615). Por fidelidade às marcas, o
+   fundo usado é a versão do mesmo desenho exportada sem os logos, e o
+   código desenha o cabeçalho no lugar em que ele estava, com os arquivos
+   oficiais só reduzidos: Caixa com 35 pt de altura e topo a 45 pt do topo
+   da página, separador cinza (#767676, 1,2 pt) da mesma altura, Alun com
+   19,8 pt no centro vertical do Caixa, 30 pt de cada lado do separador e o
+   conjunto centrado. A regra da marca não muda: sem o uso aprovado, o
+   marcador "marca oficial pendente" ocupa o lugar do logo Caixa.
+
+   Preparação: o PNG sem logos foi convertido para JPEG sem redimensionar,
+   com `sips -s format jpeg -s formatOptions 92 fundo-sem-logos.png --out
+   fundo.jpg` (macOS; reproduz o arquivo do repositório byte a byte). O PDF
+   embute o JPEG como veio, cobrindo a página toda. As zonas de grafismo
+   (`ZONAS` em `functions/src/pdf/certificado.js`) foram medidas no JPEG e
+   no PNG de origem (vale a união): em cada canto, o retângulo que envolve
+   os pixels com algum canal abaixo de 248 (o papel é 254), fora da faixa de
+   40 px da moldura, convertido para pontos (1 px = 841,89/1491 pt) e
+   arredondado para fora. O limiar é 248, e não 238 como na primeira
+   medição, porque os X se desfazem em degradê: com 238 a ponta da perna de
+   baixo do X esmaecido da direita ficava de fora (canal 241–246, ainda
+   visível) e o nome largo encostava nela. 248 é o limiar mais alto que
+   ainda separa grafismo de papel (com 252 o próprio papel já acende).
+   Sobram uma coluna livre de cima a baixo (x 157–664 pt) e uma faixa livre
+   de ponta a ponta (y 188–335 pt, origem embaixo). Todo texto é centrado e
+   fica na coluna; só o nome pode passar dela (até 640 pt), e só se couber
+   inteiro na faixa. Nenhum texto chega a menos de 6 pt de uma zona (o teste
+   exige pelo menos 5, com valor próprio, e confere que o nome largo fica a
+   60 pt ou mais da moldura).
+
+   **Se o fundo mudar**: (1) peça a arte exportada **sem logos**, com a faixa
+   do cabeçalho em branco, em proporção A4 paisagem (√2 : 1, tolerância de
+   0,5%), em RGB. Para a impressão sair mais nítida que a atual (~128 ppi na
+   página), o ponto de equilíbrio é ~2480×1754 px (~212 dpi): 300 dpi
+   (3508×2480 px) não cabe no limite de 400 KB do anexo. A conta: no pior
+   caso de tamanho (cada campo no limite com glifos todos diferentes, marca
+   aprovada), fontes, logos e texto somam ~94 KB; o teste trava o fundo em
+   até 250 KB, o que deixa ~55 KB de folga. Ampliando o fundo atual
+   (estimativa otimista, porque ampliação comprime melhor que arte nova),
+   2480×1754 dá ~160–190 KB em qualidade 75–85, e 3508×2480 dá ~280 KB já
+   em 75; (2) converta para JPEG como acima, em qualidade 85 (se passar de
+   250 KB, baixe para 75 ou reduza a resolução), e rode o teste de tamanho;
+   (3) meça as zonas de novo, por exemplo com Pillow:
+   ```python
+   from PIL import Image
+   im = Image.open("fundo.jpg").convert("RGB"); W, H = im.size; px = im.load()
+   kx, ky, B = 841.89 / W, 595.28 / H, round(40 * W / 1491)
+   for nome, xs, ys in [("SE", range(B, W // 2), range(B, H // 2)), ("SD", range(W // 2, W - B), range(B, H // 2)),
+                        ("IE", range(B, W // 2), range(H // 2, H - B)), ("ID", range(W // 2, W - B), range(H // 2, H - B))]:
+       p = [(x, y) for y in ys for x in xs if min(px[x, y]) < 248]
+       x0, x1 = min(x for x, _ in p), max(x for x, _ in p) + 1
+       y0, y1 = min(y for _, y in p), max(y for _, y in p) + 1
+       print(nome, "x %.1f-%.1f y %.1f-%.1f" % (x0 * kx, x1 * kx, 595.28 - y1 * ky, 595.28 - y0 * ky))
+   ```
+   Rode também com 250 e 252: se as zonas explodirem já em 248 (o papel da
+   arte nova é mais escuro), use o maior limiar que ainda separa grafismo de
+   papel e troque `LIMIAR_GRAFISMO` no teste. Atualize `ZONAS` (e
+   `INTERIOR`, se a moldura mudar de lugar); (4) atualize `FUNDO_PX`,
+   `ZONAS_MEDIDAS` e `SHA256_FUNDO` em `functions/test/pdf.test.js`: o hash
+   trava o arquivo de propósito, para ninguém trocar o fundo sem medir as
+   zonas, e o teste renderiza o fundo com o `pdftoppm` e lista qualquer
+   grafismo fora delas; (5) rode `npm test`, gere certificados de nome
+   curto, nome longo, pior caso e sem marca aprovada, olhe as páginas e
+   refaça o deploy das funções (passo 3). O arquivo precisa entrar no
+   commit: sem ele nenhum certificado sai (é obrigatório como as fontes).
 5. **Site**: push na `main`; o workflow do GitHub Pages gera
    `assets/firebase-config.js` a partir dos secrets do repositório.
 6. **No console**: login por e-mail e senha habilitado no Authentication
@@ -556,8 +634,10 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   contraste). As fontes Caixa Display/Text são proprietárias e não vêm no
   repositório: a pilha usa as originais se estiverem instaladas e cai na
   Fira Sans (OFL). O PDF do certificado ainda usa a Inter incorporada. O
-  grafismo é genérico (planos diagonais), sem o X do símbolo; os arquivos
-  oficiais de grafismo exigem login na Central da Marca. O logo oficial
+  grafismo das páginas é genérico (planos diagonais), sem o X do símbolo; os
+  arquivos oficiais de grafismo exigem login na Central da Marca. O fundo do
+  certificado é desenho próprio do projeto, não grafismo oficial (ver
+  Deploy, passo 4). O logo oficial
   (`caixa/assets/marca/caixa-logotipo.svg`, arquivo intacto da Central da
   Marca, uso autorizado em 09/12/2026) está no cabeçalho de todas as
   páginas, inclusive admin e telão. O certificado segue o fluxo próprio: usa
@@ -571,6 +651,15 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   da suspensão. Depois da abertura vale a regra do servidor descrita em
   Operação. Em sessão real com as marcas aprovadas e sem o arquivo, o envio
   de teste é recusado e o worker não gera o PDF.
+- **Resolução do certificado impresso**: na tela e no e-mail o PDF está
+  nítido, mas em impressão dois arquivos ficam macios ao lado do texto
+  vetorial: o fundo (1491×1055 px, ~128 ppi na página; peça a arte sem
+  logos em ~2480×1754 px, receita em Deploy, passo 4) e o logo Alun
+  (`functions/assets/marca/alun-business-preto.png`, 448×52 px, ~189 ppi
+  com 19,8 pt de altura). Para o Alun falta o PNG oficial preto em
+  resolução maior (1400 px ou mais de largura, mesma arte e mesma proporção
+  8,615). Os SVG de `/setorpublico/` não servem: o preto tem outra
+  proporção (8,39) e o de proporção igual é branco (recolorir não vale).
 - **Lista oficial de escolas**: "Escola 1" a "Escola 10" são fictícias e só
   servem para demonstração; sessão real exige a lista recebida da Caixa.
 - **Remetente institucional**: domínio com SPF, DKIM e DMARC configurados,

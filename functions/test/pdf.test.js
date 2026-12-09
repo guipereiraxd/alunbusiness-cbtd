@@ -2,30 +2,65 @@
 
 // Testes do certificado e do e-mail (DESIGN §8 e §10; PRD RF-09, RF-10, A20).
 // Rodar: cd functions && node --test test/pdf.test.js
-// As verificações de texto e posição usam o pdftotext (poppler). Sem ele
-// instalado, esses casos são pulados e o resto roda normalmente.
+// As verificações de texto e posição no PDF pronto usam o pdftotext, e a
+// conferência das zonas contra o fundo renderizado usa o pdftoppm (os dois
+// vêm no poppler). Sem eles instalados, esses casos são pulados e o resto
+// roda normalmente: o layout planejado é conferido contra as zonas sempre.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const fontkit = require('@pdf-lib/fontkit');
-const { PDFDocument, PDFDict, PDFName, PDFRawStream, decodePDFRawStream } = require('pdf-lib');
+const {
+  PDFDocument, PDFArray, PDFDict, PDFName, PDFRawStream, decodePDFRawStream,
+} = require('pdf-lib');
 
 const {
-  gerarCertificado, nomeArquivoCertificado, glifosAusentes, LIMITE_NOME, LIMITE_TITULO, _internos,
+  gerarCertificado, nomeArquivoCertificado, glifosAusentes, LIMITE_NOME, LIMITE_TITULO, LIMITE_DATA,
+  LIMITE_SIGNATARIO, _internos,
 } = require('../src/pdf/certificado');
 const { montarEmail, primeiroNome, ASSUNTO_PADRAO } = require('../src/pdf/email');
 
 const LARGURA = 841.89;
 const ALTURA = 595.28;
-const MARGEM = 72;
 const LIMITE_BYTES = 400 * 1024;
-// Em coordenadas do pdftotext (origem no topo): fim do cabeçalho e filete do rodapé.
-const FIM_CABECALHO = 64 + 46;
-const FILETE_RODAPE = ALTURA - 116;
+const { INTERIOR, ZONAS } = _internos;
+// Folga mínima entre texto e grafismo, fixada aqui e não lida do módulo: a
+// conferência não pode depender do valor que ela confere (com FOLGA_ZONA
+// zerada no módulo, os testes passavam com o texto colado nos X).
+const FOLGA_MINIMA = 5;
+// O nome largo não chega perto da moldura (com 640 pt sobram ~78 pt).
+const MARGEM_NOME = 60;
+// Corpo do título "Certificado de participação" e mínimo do nome (DESIGN §8):
+// o nome não fica menor que o título em nomes comuns, nem abaixo do mínimo
+// no pior caso permitido.
+const T_TITULO = 26;
+const NOME_MIN_DESIGN = 22;
+// Critério de grafismo da medição das zonas: algum canal abaixo de 248
+// (o papel é 254). Ver ZONAS em src/pdf/certificado.js.
+const LIMIAR_GRAFISMO = 248;
+// As zonas medidas à mão em 09/12/2026 neste fundo (SHA256_FUNDO), em pontos
+// com a origem embaixo. Repetidas aqui para que, mesmo sem o poppler, ninguém
+// encolha ZONAS no módulo sem o teste perceber; com o poppler, o teste do
+// fundo renderizado confere que elas cobrem todo o grafismo.
+const ZONAS_MEDIDAS = [
+  { canto: 'superior esquerdo', x0: 22, y0: 445, x1: 143, y1: 573 },
+  { canto: 'superior direito', x0: 664, y0: 335, x1: 820, y1: 564 },
+  { canto: 'inferior esquerdo', x0: 22, y0: 22, x1: 157, y1: 188 },
+  { canto: 'inferior direito', x0: 708, y0: 22, x1: 820, y1: 139 },
+];
+// Fundo do certificado (assets/certificado/fundo.jpg) cujas zonas de grafismo
+// estão medidas em ZONAS. Se o arquivo mudar, este teste falha de propósito:
+// meça as zonas de novo (README da área, Deploy, passo 4), atualize ZONAS em
+// src/pdf/certificado.js e ZONAS_MEDIDAS aqui, e só então este hash.
+const SHA256_FUNDO = '10a2d2f2e5849dc307f77e9d74cde12e0078fbcde6f7dcf74fd3bc20a2e1211b';
+const FUNDO_PX = { largura: 1491, altura: 1055 };
+// Respiro mínimo entre o bloco central e o cabeçalho ou o rodapé.
+const RESPIRO_MINIMO = 30;
 
 const BASE = {
   titulo: 'Qual é o próximo nível da educação corporativa da Caixa?',
@@ -35,9 +70,20 @@ const BASE = {
   marcaAprovada: false,
 };
 const NOME_LONGO = 'Maria da Conceição Albuquerque de Sá Figueiredo Nogueira Bittencourt Cavalcanti';
+// Nome comum de duas linhas cuja única divisão no maior corpo terminava em
+// partícula ("... Albuquerque de / Sá ...").
+const NOME_DUAS = 'Maria da Conceição Albuquerque de Sá Figueiredo Nogueira Bittencourt';
+// Nome realista de 90 caracteres, para a hierarquia (nome não menor que o título).
+const NOME_90 = 'Maria da Conceição Albuquerque de Sá Figueiredo Nogueira Bittencourt Cavalcanti dos Santos';
 const NOME_ESPECIAL = "João D'Ávila-Çãé & <Ferreira> Müller";
+// Pior caso permitido pelos limites, com palavras de verdade (DESIGN §4).
+const NOME_150 = 'Wanderléia Gwendolyn Maximiliana Wolkmer Bragança Albuquerque Montenegro '
+  .repeat(3).slice(0, LIMITE_NOME).trim();
+const TITULO_180 = 'Workshop de maturidade em educação corporativa com dinâmica ao vivo, '
+  .repeat(4).slice(0, LIMITE_TITULO).trim();
 
 const temPdftotext = spawnSync('pdftotext', ['-v']).error === undefined;
+const temPdftoppm = spawnSync('pdftoppm', ['-v']).error === undefined;
 const dirTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cert-teste-'));
 test.after(() => fs.rmSync(dirTmp, { recursive: true, force: true }));
 
@@ -67,23 +113,155 @@ function palavras(bytes) {
   return lista;
 }
 
+/** Caixa a menos de `folga` de uma zona de grafismo, ou null. */
+function zonaTocada(c, folga) {
+  return ZONAS.find((z) => c.x0 < z.x1 + folga && c.x1 > z.x0 - folga
+    && c.y0 < z.y1 + folga && c.y1 > z.y0 - folga) || null;
+}
+
 /**
- * Nada cortado nem fora do lugar: tudo dentro das margens laterais, e o que
- * não é cabeçalho nem rodapé fica entre os dois, sem encostar no filete.
+ * Confere no PDF pronto (caixas do pdftotext, convertidas para a origem
+ * embaixo do pdf-lib): nenhuma palavra sai da página nem da moldura, e
+ * nenhuma chega a menos de FOLGA_MINIMA de um grafismo de canto. É a prova
+ * independente do layout: mede o que foi desenhado, não o que foi planejado
+ * (as duas medidas batem em centésimos de ponto; meio ponto de tolerância).
  */
-function conferirLimites(bytes, dados) {
+function conferirLimites(bytes) {
   const ws = palavras(bytes);
   assert.ok(ws.length > 20, 'deveria haver texto extraível');
-  const rodape = new Set(['REALIZAÇÃO', ...String(dados.signatario || '').split(/\s+|\|/)].filter(Boolean));
-  const cabecalho = new Set(['Caixa', 'marca', 'oficial', 'pendente', 'CÓDIGO', dados.codigo]);
   for (const w of ws) {
-    assert.ok(w.xMin >= MARGEM - 1 && w.xMax <= LARGURA - MARGEM + 1, `fora da margem: ${JSON.stringify(w)}`);
-    assert.ok(w.yMin >= 0 && w.yMax <= ALTURA, `fora da página: ${JSON.stringify(w)}`);
-    if (w.yMax <= FIM_CABECALHO && cabecalho.has(w.t)) continue;
-    if (w.yMin >= FILETE_RODAPE && rodape.has(w.t)) continue;
-    assert.ok(w.yMin > FIM_CABECALHO && w.yMax < FILETE_RODAPE - 8, `bloco central invadiu cabeçalho/rodapé: ${JSON.stringify(w)}`);
+    const c = { x0: w.xMin, x1: w.xMax, y0: ALTURA - w.yMax, y1: ALTURA - w.yMin };
+    const desc = `"${w.t}" em x ${c.x0.toFixed(1)}–${c.x1.toFixed(1)}, y ${c.y0.toFixed(1)}–${c.y1.toFixed(1)}`;
+    assert.ok(c.x0 >= 0 && c.x1 <= LARGURA && c.y0 >= 0 && c.y1 <= ALTURA, `fora da página: ${desc}`);
+    assert.ok(c.x0 >= INTERIOR.x0 && c.x1 <= INTERIOR.x1 && c.y0 >= INTERIOR.y0 && c.y1 <= INTERIOR.y1,
+      `sobre a moldura: ${desc}`);
+    const z = zonaTocada(c, FOLGA_MINIMA - 0.5);
+    assert.equal(z, null, `encosta no grafismo do canto ${z && z.canto}: ${desc}`);
   }
   return ws;
+}
+
+const CENTRAL = new Set(['titulo', 'abertura', 'nome', 'corpo']);
+const RODAPE = new Set(['signatario', 'codigo']);
+
+/**
+ * Confere o layout planejado (o mesmo que gerarCertificado desenha): textos,
+ * logos, separador, marcador e filete a pelo menos FOLGA_MINIMA das zonas e
+ * dentro da moldura; o conjunto do cabeçalho centrado; o bloco central entre
+ * cabeçalho e rodapé, com respiro, sem cair no último recurso; e só o nome
+ * mais largo que a coluna livre (e, nesse caso, inteiro na faixa livre, o que
+ * a verificação das zonas já garante, e longe da moldura).
+ */
+function conferirPlano(dados, opcoes) {
+  const plano = _internos.planejar(dados, opcoes);
+  const cab = plano.cabecalho;
+  const caixas = plano.linhas.map((l) => ({ ...(_internos.caixaDaLinha(l)), papel: l.papel, l }));
+  const ret = (b, papel) => ({ x0: b.x, x1: b.x + b.largura, y0: b.y, y1: b.y + b.altura, papel });
+  const { FILETE } = _internos;
+  const filete = {
+    x0: plano.filete.x, x1: plano.filete.x + FILETE.azul + FILETE.laranja,
+    y0: plano.filete.y, y1: plano.filete.y + FILETE.espessura, papel: 'filete',
+  };
+  const marca = cab.caixa || cab.marcador;
+  const tudo = [...caixas, ret(marca, 'marca'), ret(cab.separador, 'separador'), ret(cab.alun, 'alun'), filete];
+  for (const c of tudo) {
+    const desc = `${c.papel} em x ${c.x0.toFixed(1)}–${c.x1.toFixed(1)}, y ${c.y0.toFixed(1)}–${c.y1.toFixed(1)}`;
+    assert.ok(c.x0 >= INTERIOR.x0 && c.x1 <= INTERIOR.x1 && c.y0 >= INTERIOR.y0 && c.y1 <= INTERIOR.y1,
+      `fora da moldura: ${desc}`);
+    const z = zonaTocada(c, FOLGA_MINIMA);
+    assert.equal(z, null, `a menos de ${FOLGA_MINIMA} pt do grafismo do canto ${z && z.canto}: ${desc}`);
+  }
+  assert.equal(plano.transbordou, false, 'o bloco central só coube no último recurso');
+  // Conjunto "Caixa | Alun" centrado na página, com ou sem aprovação.
+  assert.ok(Math.abs((marca.x + cab.alun.x + cab.alun.largura) / 2 - LARGURA / 2) < 0.01, 'cabeçalho fora do centro');
+  // O separador tem a altura do lugar do Caixa (logo ou marcador): o topo
+  // dele é o topo do cabeçalho, ~45 pt abaixo do topo da página.
+  assert.ok(Math.abs(ALTURA - (cab.separador.y + cab.separador.altura) - 45) < 0.5, 'topo do cabeçalho fora de ~45 pt');
+  assert.ok(marca.y >= cab.separador.y - 0.01 && marca.y + marca.altura <= cab.separador.y + cab.separador.altura + 0.01);
+
+  const central = caixas.filter((c) => CENTRAL.has(c.papel));
+  const rodape = caixas.filter((c) => RODAPE.has(c.papel));
+  const topoCentral = filete.y1;
+  const baseCentral = Math.min(...central.map((c) => c.y0));
+  const baseCab = Math.min(cab.separador.y, marca.y, cab.alun.y);
+  assert.ok(baseCab - topoCentral >= RESPIRO_MINIMO, `bloco central colado no cabeçalho (${(baseCab - topoCentral).toFixed(1)} pt)`);
+  if (rodape.length) {
+    const topoRodape = Math.max(...rodape.map((c) => c.y1));
+    assert.ok(baseCentral - topoRodape >= RESPIRO_MINIMO, `bloco central colado no rodapé (${(baseCentral - topoRodape).toFixed(1)} pt)`);
+  }
+  for (const c of caixas) {
+    // Tudo centrado na página.
+    assert.ok(Math.abs((c.x0 + c.x1) / 2 - LARGURA / 2) < 0.01 || c.papel === 'codigo' || c.papel === 'marcador',
+      `${c.papel} não está centrado`);
+    if (c.papel !== 'nome') {
+      assert.ok(c.x1 - c.x0 <= _internos.LARGURA_COLUNA + 0.01, `${c.papel} mais largo que a coluna livre`);
+    } else {
+      assert.ok(c.x0 - INTERIOR.x0 >= MARGEM_NOME && INTERIOR.x1 - c.x1 >= MARGEM_NOME,
+        `nome a menos de ${MARGEM_NOME} pt da moldura (x ${c.x0.toFixed(1)}–${c.x1.toFixed(1)})`);
+    }
+  }
+  return plano;
+}
+
+/**
+ * Imagens desenhadas na página, na ordem, com a posição e o tamanho de cada
+ * uma (matriz do `cm` acumulada até o `Do`). O pdf-lib só usa translação e
+ * escala aqui, então a imagem ocupa (e, f) a (e + a, f + d).
+ */
+async function imagensDesenhadas(bytes) {
+  const doc = await PDFDocument.load(bytes);
+  const pagina = doc.getPage(0).node;
+  const xobjs = pagina.Resources().lookup(PDFName.of('XObject'));
+  const porNome = new Map();
+  for (const [nome, ref] of xobjs.entries()) porNome.set(nome.toString(), doc.context.lookup(ref));
+  const conteudo = pagina.Contents();
+  const fluxos = conteudo instanceof PDFArray ? conteudo.asArray().map((r) => doc.context.lookup(r)) : [conteudo];
+  const ops = fluxos.map((s) => Buffer.from(decodePDFRawStream(s).decode()).toString('latin1')).join('\n').split('\n');
+  const vezes = (m, n) => [
+    m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3],
+    m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3],
+    m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5],
+  ];
+  const pilha = [];
+  let ctm = [1, 0, 0, 1, 0, 0];
+  let pintou = false;
+  const imagens = [];
+  for (const linha of ops) {
+    const t = linha.trim().split(/\s+/);
+    const op = t[t.length - 1];
+    if (op === 'q') pilha.push(ctm);
+    else if (op === 'Q') ctm = pilha.pop();
+    else if (op === 'cm') ctm = vezes(t.slice(0, 6).map(Number), ctm);
+    else if (op === 'Do') {
+      const obj = porNome.get(t[0]);
+      imagens.push({
+        obj,
+        primeira: !pintou,
+        largura: Number(String(obj.dict.get(PDFName.of('Width')))),
+        altura: Number(String(obj.dict.get(PDFName.of('Height')))),
+        filtro: String(obj.dict.get(PDFName.of('Filter'))),
+        x: ctm[4], y: ctm[5], w: ctm[0], h: ctm[3],
+      });
+      pintou = true;
+    } else if (['f', 'S', 'B', 'Tj', 'TJ'].includes(op)) pintou = true;
+  }
+  return imagens;
+}
+
+/** Largura, altura e componentes de um JPEG, lidas do marcador SOF. */
+function dimensoesJpeg(b) {
+  assert.ok(b[0] === 0xff && b[1] === 0xd8, 'não é JPEG');
+  let i = 2;
+  while (i + 9 < b.length) {
+    assert.equal(b[i], 0xff, 'JPEG malformado');
+    const m = b[i + 1];
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd8)) { i += 2; continue; }
+    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) {
+      return { altura: b.readUInt16BE(i + 5), largura: b.readUInt16BE(i + 7), componentes: b[i + 9] };
+    }
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  throw new Error('JPEG sem marcador SOF');
 }
 
 /** Extrai os programas de fonte incorporados para conferir os glifos. */
@@ -117,6 +295,7 @@ test('nome curto: PDF A4 paisagem, metadados, texto do PRD e tamanho', async () 
   assert.equal(doc.getTitle(), 'Certificado de participação');
   assert.equal(doc.getAuthor(), 'Alun Business');
   assert.equal(doc.getSubject(), BASE.titulo);
+  conferirPlano(dados);
 
   if (!temPdftotext) return;
   const texto = juntar(pdftotext(bytes));
@@ -127,39 +306,73 @@ test('nome curto: PDF A4 paisagem, metadados, texto do PRD e tamanho', async () 
       + ' sobre o futuro da educação corporativa e dos ecossistemas de aprendizagem.',
     'CX-7K3M-Q9TP',
     'Guilherme Pereira',
-    'REALIZAÇÃO',
     'marca oficial pendente',
   ]) {
     assert.ok(texto.includes(trecho), `faltou: ${trecho}\n---\n${texto}`);
   }
-  conferirLimites(bytes, dados);
+  // O Alun está no cabeçalho; o rodapé não repete "REALIZAÇÃO" com o logo.
+  assert.ok(!texto.includes('REALIZAÇÃO'), 'o rodapé não traz mais "REALIZAÇÃO"');
+  conferirLimites(bytes);
 });
 
 test('nome longo: reduz a fonte e quebra em duas linhas, sem cortar', async () => {
   const { medidores } = _internos.carregarRecursos();
   const bold = _internos.criarFonte(null, medidores.bold);
-  const largura = LARGURA - 2 * MARGEM;
-  const r = _internos.ajustarNome(NOME_LONGO, bold, largura);
-  assert.equal(r.linhas.length, 2);
-  assert.ok(r.tamanho >= _internos.NOME_MIN && r.tamanho < _internos.NOME_MAX, `tamanho ${r.tamanho}`);
-  assert.equal(r.foraDoPadrao, false);
-  for (const linha of r.linhas) {
-    const w = linha.reduce((s, tr) => s + _internos.medir(tr.f, tr.t, r.tamanho), 0);
-    assert.ok(w <= largura, `linha com ${w} pt`);
+  for (const largura of [_internos.LARGURA_NOME_LARGA, _internos.LARGURA_COLUNA]) {
+    const r = _internos.ajustarNome(NOME_LONGO, bold, largura);
+    assert.equal(r.linhas.length, 2);
+    assert.ok(r.tamanho >= _internos.NOME_MIN && r.tamanho < _internos.NOME_MAX, `tamanho ${r.tamanho}`);
+    assert.equal(r.foraDoPadrao, false);
+    for (const linha of r.linhas) {
+      const w = linha.reduce((s, tr) => s + _internos.medir(tr.f, tr.t, r.tamanho), 0);
+      assert.ok(w <= largura, `linha com ${w} pt`);
+    }
+    // A primeira linha não termina numa partícula ("... de / Sá").
+    const fim = r.linhas[0].map((tr) => tr.t).join('').trim().split(' ').pop();
+    assert.ok(!['de', 'da', 'do', 'das', 'dos', 'e'].includes(fim), `primeira linha termina em "${fim}"`);
   }
-  // A primeira linha não termina numa partícula ("... de / Sá").
-  const fim = r.linhas[0].map((tr) => tr.t).join('').trim().split(' ').pop();
-  assert.ok(!['de', 'da', 'do', 'das', 'dos', 'e'].includes(fim), `primeira linha termina em "${fim}"`);
+  // A coluna livre é mais estreita que a medida larga do nome.
+  assert.ok(_internos.LARGURA_COLUNA < _internos.LARGURA_NOME_LARGA);
 
-  const curto = _internos.ajustarNome('Ana', bold, largura);
+  // Nome cuja única divisão no maior corpo termina em "de": troca um pouco
+  // de corpo por uma quebra sem partícula, nas duas medidas e no layout,
+  // inclusive com o título mais longo (que empurra o nome para a coluna).
+  const fimDaPrimeira = (linhas) => linhas[0].map((tr) => tr.t).join('').trim().split(' ').pop();
+  for (const largura of [_internos.LARGURA_NOME_LARGA, _internos.LARGURA_COLUNA]) {
+    const r = _internos.ajustarNome(NOME_DUAS, bold, largura);
+    assert.equal(r.linhas.length, 2);
+    assert.equal(fimDaPrimeira(r.linhas), 'Albuquerque', `largura ${largura}: quebra em "${fimDaPrimeira(r.linhas)}"`);
+  }
+  for (const titulo of [BASE.titulo, TITULO_180]) {
+    const plano = conferirPlano({ ...BASE, nome: NOME_DUAS, titulo });
+    const nome = plano.linhas.filter((l) => l.papel === 'nome').map((l) => l.trechos);
+    assert.equal(fimDaPrimeira(nome), 'Albuquerque', `título de ${[...titulo].length}: quebra em "${fimDaPrimeira(nome)}"`);
+  }
+
+  // Hierarquia: nome comum (até ~90 caracteres) não fica menor que o título,
+  // mesmo com o título de sessão mais longo; o pior caso permitido não fica
+  // abaixo do mínimo do DESIGN §8.
+  for (const nome of [NOME_DUAS, NOME_LONGO, NOME_90]) {
+    for (const titulo of [BASE.titulo, TITULO_180]) {
+      const plano = conferirPlano({ ...BASE, nome, titulo });
+      assert.ok(plano.nome.tamanho >= T_TITULO,
+        `nome de ${[...nome].length} com título de ${[...titulo].length} em ${plano.nome.tamanho} pt, menor que o título`);
+    }
+  }
+  const pior = conferirPlano({ ...BASE, nome: NOME_150, titulo: TITULO_180, marcaAprovada: true });
+  assert.ok(pior.nome.tamanho >= NOME_MIN_DESIGN, `pior caso com o nome em ${pior.nome.tamanho} pt`);
+
+  const curto = _internos.ajustarNome('Ana', bold, _internos.LARGURA_COLUNA);
   assert.deepEqual([curto.tamanho, curto.linhas.length], [_internos.NOME_MAX, 1]);
 
   const dados = { ...BASE, nome: NOME_LONGO };
   const bytes = await gerarCertificado(dados);
   assert.ok(bytes.length < LIMITE_BYTES);
+  const plano = conferirPlano(dados);
+  assert.equal(plano.nome.linhas.length, 2);
   if (!temPdftotext) return;
   assert.ok(juntar(pdftotext(bytes)).includes(`participação de ${NOME_LONGO} na palestra`));
-  conferirLimites(bytes, dados);
+  conferirLimites(bytes);
 });
 
 test('acentos e caracteres especiais (ç ã é \' - & <) saem certos e escapados', async () => {
@@ -171,6 +384,7 @@ test('acentos e caracteres especiais (ç ã é \' - & <) saem certos e escapados
   };
   const bytes = await gerarCertificado(dados);
   assert.ok(bytes.length < LIMITE_BYTES);
+  conferirPlano(dados);
   // Parênteses e barras não podem quebrar o PDF (o pdf-lib grava hex).
   await gerarCertificado({ ...BASE, nome: 'Ana (Teste) \\ ) ( /Fim', titulo: 'Título ) ( \\' });
   if (!temPdftotext) return;
@@ -179,28 +393,237 @@ test('acentos e caracteres especiais (ç ã é \' - & <) saem certos e escapados
   assert.ok(texto.includes('João D’Ávila-Çãé & <Ferreira> Müller'), texto);
   assert.ok(texto.includes('Educação & IA: o que muda? <Workshop> “ao vivo”, realizada em'), texto);
   assert.ok(!texto.includes('Guilherme Pereira'), 'sem signatário, não aparece assinatura');
-  conferirLimites(bytes, dados);
+  conferirLimites(bytes);
 });
 
-test('pior caso permitido (nome de 150 e título de 180 caracteres) cabe na página', async () => {
-  const nome = 'Wanderléia Gwendolyn Maximiliana Wolkmer Bragança Albuquerque Montenegro '
-    .repeat(3).slice(0, LIMITE_NOME).trim();
-  const titulo = 'Workshop de maturidade em educação corporativa com dinâmica ao vivo, '
-    .repeat(4).slice(0, LIMITE_TITULO).trim();
-  const dados = { ...BASE, nome, titulo };
+test('pior caso permitido (nome de 150, título de 180, signatário em duas linhas) cabe sem cortar', async () => {
+  const dados = { ...BASE, nome: NOME_150, titulo: TITULO_180, marcaAprovada: true };
+  assert.equal([...NOME_150].length, LIMITE_NOME);
+  assert.equal([...TITULO_180].length, LIMITE_TITULO);
+  // Com a marca aprovada entra também o logo Caixa. (O maior PDF possível,
+  // com o máximo de glifos distintos, tem teste próprio logo abaixo.)
   const bytes = await gerarCertificado(dados);
-  assert.ok(bytes.length < LIMITE_BYTES);
-  if (!temPdftotext) return;
-  const texto = juntar(pdftotext(bytes));
-  assert.ok(texto.includes(nome), 'nome inteiro presente');
-  assert.ok(texto.includes(titulo), 'título inteiro presente');
-  conferirLimites(bytes, dados);
+  assert.ok(bytes.length < LIMITE_BYTES, `PDF com ${bytes.length} bytes`);
+  const plano = conferirPlano(dados);
+  assert.equal(plano.linhas.filter((l) => l.papel === 'signatario').length, 2, 'signatário e cargo');
+  // Nada cortado no plano: as linhas do nome e do corpo somam o texto todo.
+  const texto = (papel) => plano.linhas.filter((l) => l.papel === papel)
+    .map((l) => l.trechos.map((t) => t.t).join('')).join(' ');
+  assert.equal(texto('nome'), NOME_150);
+  assert.ok(texto('corpo').includes(TITULO_180), 'título inteiro no corpo');
 
-  // Palavra única maior que a linha: fatiada, nunca para fora da margem.
+  // Palavra única maior que a linha: fatiada, nunca para fora da coluna.
   const semEspaco = { ...BASE, nome: 'A'.repeat(70) };
+  conferirPlano(semEspaco);
   const b2 = await gerarCertificado(semEspaco);
+
+  if (!temPdftotext) return;
+  const extraido = juntar(pdftotext(bytes));
+  assert.ok(extraido.includes(NOME_150), 'nome inteiro presente');
+  assert.ok(extraido.includes(TITULO_180), 'título inteiro presente');
+  assert.ok(extraido.includes('Guilherme Pereira Alun Business'), 'signatário e cargo presentes');
+  conferirLimites(bytes);
   assert.equal(juntar(pdftotext(b2)).replace(/ /g, '').includes('A'.repeat(70)), true);
-  conferirLimites(b2, semEspaco);
+  conferirLimites(b2);
+});
+
+test('tamanho: o pior caso de glifos distintos fica abaixo de 400 KB, com folga para um fundo maior', async () => {
+  // O subconjunto de fonte cresce com o número de glifos DISTINTOS, e não com
+  // o comprimento do texto. O pior caso de tamanho é cada campo no limite com
+  // os glifos mais complexos da Inter, todos diferentes (o nome é Unicode
+  // livre; título, data e signatário vêm do admin). O pior caso em latim do
+  // teste anterior repete letras e sai ~30 KB menor.
+  const { medidores } = _internos.carregarRecursos();
+  const pesados = (fk) => {
+    const lista = [];
+    for (const cp of fk.characterSet) {
+      const ch = String.fromCodePoint(cp);
+      // Fora: o que limparTexto/tipografia trocam ou removem (controles,
+      // espaços e pontuação geral U+2000–206F, aspas retas, "|" que separa o
+      // cargo do signatário, marcas combinantes, uso privado).
+      if (cp < 0x21 || cp > 0xffff || (cp >= 0x7f && cp <= 0xa0) || (cp >= 0x2000 && cp <= 0x206f)) continue;
+      if ('\'"|'.includes(ch) || ch.normalize('NFC') !== ch || /[\s\p{M}\p{C}]/u.test(ch)) continue;
+      lista.push({ ch, n: fk.glyphForCodePoint(cp).path.commands.length });
+    }
+    return lista.sort((a, b) => b.n - a.n).map((x) => x.ch);
+  };
+  const bold = pesados(medidores.bold);
+  const semi = pesados(medidores.semibold);
+  const reg = pesados(medidores.regular);
+  // Palavras de 10 glifos, para a quebra de linha funcionar normalmente.
+  const campo = (glifos, limite) => glifos.map((c, i) => c + ((i + 1) % 10 === 0 ? ' ' : '')).join('')
+    .slice(0, limite).trim();
+  const dados = {
+    ...BASE,
+    nome: campo(bold, LIMITE_NOME),
+    titulo: campo(semi.slice(0, 170), LIMITE_TITULO),
+    dataTexto: campo(reg.slice(0, 55), LIMITE_DATA),
+    signatario: `${campo(semi.slice(170), LIMITE_SIGNATARIO - 1)}\n${campo(reg.slice(55), LIMITE_SIGNATARIO - 1)}`,
+    marcaAprovada: true,
+  };
+  assert.deepEqual(glifosAusentes(dados.nome + dados.titulo + dados.dataTexto), []);
+  const bytes = await gerarCertificado(dados);
+  assert.ok(bytes.length < LIMITE_BYTES, `PDF com ${bytes.length} bytes`);
+
+  // Orçamento do fundo: o resto do PDF (fontes, logos, texto) no pior caso
+  // fica em ~94 KB, então um fundo de até 250 KB ainda deixa ~55 KB de folga
+  // até 400 KB. Um fundo novo maior que isso precisa de resolução ou
+  // qualidade menor (receita e conta no README da área, Deploy, passo 4).
+  const ORCAMENTO_FUNDO = 250 * 1024;
+  const fundo = fs.statSync(_internos.ARQUIVO_FUNDO).size;
+  assert.ok(fundo <= ORCAMENTO_FUNDO, `fundo.jpg com ${fundo} bytes, acima do orçamento`);
+  const resto = bytes.length - fundo;
+  assert.ok(resto + ORCAMENTO_FUNDO < LIMITE_BYTES, `resto do PDF com ${resto} bytes: um fundo no orçamento passaria de 400 KB`);
+});
+
+test('nenhum texto, logo ou filete invade os grafismos dos cantos, em qualquer combinação', () => {
+  // Inclui entradas absurdas (só W, a letra mais larga, em todos os campos
+  // no limite): mesmo fora do previsto, o layout encolhe e não invade.
+  const sigLongo = `${'W'.repeat(LIMITE_SIGNATARIO - 1)}\n${'W'.repeat(LIMITE_SIGNATARIO - 1)}`;
+  const casos = [
+    { nome: 'Ana' },
+    { nome: 'Maria Aparecida dos Santos', signatario: 'Carlos Eduardo Menezes' },
+    { nome: NOME_LONGO },
+    { nome: NOME_150, titulo: TITULO_180 },
+    { nome: NOME_150, titulo: TITULO_180, signatario: null, codigo: '' },
+    { nome: 'João Pedro Lima', signatario: null },
+    { nome: 'João Pedro Lima', codigo: '' },
+    { nome: 'W'.repeat(LIMITE_NOME), titulo: 'W'.repeat(LIMITE_TITULO) },
+    {
+      nome: 'WWWWWWWWW '.repeat(15).trim(),
+      titulo: 'WWWWWWWWW '.repeat(18).trim(),
+      dataTexto: 'W'.repeat(LIMITE_DATA),
+      signatario: sigLongo,
+    },
+  ];
+  for (const caso of casos) {
+    for (const marcaAprovada of [false, true]) {
+      const dados = { ...BASE, ...caso, marcaAprovada };
+      try {
+        conferirPlano(dados);
+      } catch (e) {
+        e.message = `${JSON.stringify(caso).slice(0, 80)} (marcaAprovada ${marcaAprovada}): ${e.message}`;
+        throw e;
+      }
+    }
+  }
+
+  // Símbolos largos em todos os campos do admin, no limite (o participante só
+  // controla o nome): fora da grade normal, mas ainda cabem, encolhendo mais.
+  for (const ch of ['⟷', '‱']) {
+    conferirPlano({
+      ...BASE,
+      nome: `A${ch.repeat(LIMITE_NOME - 1)}`,
+      titulo: ch.repeat(LIMITE_TITULO),
+      dataTexto: ch.repeat(LIMITE_DATA),
+      signatario: null,
+      marcaAprovada: true,
+    });
+  }
+  // Glifo de uso privado com 2,66 em de largura em todos os campos: não há
+  // como caber. O último recurso desenha assim mesmo, com o bloco logo
+  // abaixo do cabeçalho (nunca sobre ele), e marca o plano como transbordado.
+  const pua = '\uE1D4';
+  const transbordado = _internos.planejar({
+    ...BASE,
+    nome: `A${pua.repeat(LIMITE_NOME - 1)}`,
+    titulo: pua.repeat(LIMITE_TITULO),
+    dataTexto: pua.repeat(LIMITE_DATA),
+    signatario: `${pua.repeat(LIMITE_SIGNATARIO - 1)}\n${pua.repeat(LIMITE_SIGNATARIO - 1)}`,
+    marcaAprovada: true,
+  });
+  assert.equal(transbordado.transbordou, true);
+  const topoBloco = transbordado.filete.y + _internos.FILETE.espessura;
+  assert.ok(transbordado.cabecalho.base - topoBloco >= RESPIRO_MINIMO, 'o último recurso não sobe no cabeçalho');
+
+  // A folga do módulo não é menor que a combinada, e as zonas são as medidas
+  // neste fundo (o hash dele é conferido no teste do fundo).
+  assert.ok(_internos.FOLGA_ZONA >= FOLGA_MINIMA, `FOLGA_ZONA ${_internos.FOLGA_ZONA} < ${FOLGA_MINIMA}`);
+  assert.deepEqual(ZONAS.map((z) => ({ ...z })), ZONAS_MEDIDAS);
+  // As zonas deixam uma coluna livre de cima a baixo, e a medida das linhas
+  // centradas cabe nela com a folga dos dois lados.
+  const { COLUNA, LARGURA_COLUNA } = _internos;
+  for (const z of ZONAS) {
+    assert.ok(z.x1 + FOLGA_MINIMA <= COLUNA.x0 || z.x0 - FOLGA_MINIMA >= COLUNA.x1, `zona ${z.canto} dentro da coluna`);
+  }
+  assert.ok(LARGURA / 2 - LARGURA_COLUNA / 2 >= COLUNA.x0 - 0.01 && LARGURA / 2 + LARGURA_COLUNA / 2 <= COLUNA.x1 + 0.01);
+});
+
+test('fundo: JPEG A4 paisagem, travado pelo hash, incorporado como veio e cobrindo a página', async () => {
+  const arquivo = path.join(__dirname, '..', 'assets', 'certificado', 'fundo.jpg');
+  assert.equal(_internos.ARQUIVO_FUNDO, arquivo);
+  const jpg = fs.readFileSync(arquivo);
+  const { largura, altura, componentes } = dimensoesJpeg(jpg);
+  assert.deepEqual({ largura, altura }, FUNDO_PX);
+  assert.ok(Math.abs((largura / altura) / (LARGURA / ALTURA) - 1) < 0.005, `proporção ${largura}x${altura} não é A4 paisagem`);
+  // INTERIOR é o que fica dentro da faixa de 40 px da moldura (a mesma que a
+  // medição das zonas e o teste do fundo renderizado deixam de fora).
+  const faixa = { x: (40 * LARGURA) / largura, y: (40 * ALTURA) / altura };
+  for (const [v, esperado] of [[INTERIOR.x0, faixa.x], [INTERIOR.x1, LARGURA - faixa.x], [INTERIOR.y0, faixa.y], [INTERIOR.y1, ALTURA - faixa.y]]) {
+    assert.ok(Math.abs(v - esperado) < 0.1, `INTERIOR ${JSON.stringify(INTERIOR)} fora da faixa de 40 px`);
+  }
+  // RGB: JPEG em CMYK sai com cores invertidas em alguns leitores de PDF.
+  assert.equal(componentes, 3, 'fundo deveria ser JPEG RGB');
+  assert.equal(crypto.createHash('sha256').update(jpg).digest('hex'), SHA256_FUNDO,
+    'O fundo do certificado mudou: meça as zonas de novo (README da área, Deploy, passo 4), '
+    + 'atualize ZONAS em src/pdf/certificado.js, ZONAS_MEDIDAS e FUNDO_PX neste teste e só então SHA256_FUNDO.');
+
+  const bytes = await gerarCertificado({ ...BASE, nome: 'Ana', marcaAprovada: true });
+  const imagens = await imagensDesenhadas(bytes);
+  const fundos = imagens.filter((i) => i.filtro === '/DCTDecode');
+  assert.equal(fundos.length, 1, 'um fundo JPEG');
+  const [fundo] = fundos;
+  assert.deepEqual([fundo.largura, fundo.altura], [FUNDO_PX.largura, FUNDO_PX.altura]);
+  // DCTDecode com os bytes do arquivo: sem recompressão nem perda extra.
+  assert.equal(Buffer.compare(Buffer.from(fundo.obj.contents), jpg), 0, 'JPEG incorporado diferente do arquivo');
+  assert.ok(fundo.primeira, 'o fundo é a primeira coisa pintada (fica por baixo de tudo)');
+  for (const [v, esperado] of [[fundo.x, 0], [fundo.y, 0], [fundo.w, LARGURA], [fundo.h, ALTURA]]) {
+    assert.ok(Math.abs(v - esperado) < 0.01, `fundo em ${fundo.x},${fundo.y} ${fundo.w}x${fundo.h}`);
+  }
+});
+
+test('fundo: fora das zonas de grafismo só há papel (fundo renderizado pelo pdftoppm)', { skip: !temPdftoppm && 'sem pdftoppm' }, async () => {
+  // Não há decodificador de JPEG nas dependências: o poppler renderiza um PDF
+  // só com o fundo, na resolução do próprio arquivo, em PPM (formato cru).
+  const doc = await PDFDocument.create();
+  const img = await doc.embedJpg(fs.readFileSync(_internos.ARQUIVO_FUNDO));
+  doc.addPage([LARGURA, ALTURA]).drawImage(img, { x: 0, y: 0, width: LARGURA, height: ALTURA });
+  const pdf = path.join(dirTmp, 'so-fundo.pdf');
+  fs.writeFileSync(pdf, await doc.save());
+  const W = FUNDO_PX.largura;
+  const H = FUNDO_PX.altura;
+  const r = spawnSync('pdftoppm', ['-scale-to-x', String(W), '-scale-to-y', String(H), '-singlefile', pdf, path.join(dirTmp, 'so-fundo')]);
+  assert.equal(r.status, 0, String(r.stderr));
+  const ppm = fs.readFileSync(path.join(dirTmp, 'so-fundo.ppm'));
+  const cab = ppm.subarray(0, 32).toString('latin1').match(/^P6\s+(\d+)\s+(\d+)\s+255\s/);
+  assert.ok(cab && +cab[1] === W && +cab[2] === H, 'PPM inesperado');
+  const px = ppm.subarray(cab[0].length);
+
+  // Mesmo critério da medição: grafismo é pixel com algum canal abaixo de
+  // LIMIAR_GRAFISMO (o papel do fundo é 254), o que inclui a franja clara do
+  // degradê dos X. Cada pixel vira um retângulo em pontos.
+  const kx = LARGURA / W;
+  const ky = ALTURA / H;
+  const tinta = new Map(ZONAS.map((z) => [z.canto, 0]));
+  const fora = [];
+  for (let y = 0; y < H; y += 1) {
+    const y1 = ALTURA - y * ky;
+    const y0 = y1 - ky;
+    if (y0 < INTERIOR.y0 || y1 > INTERIOR.y1) continue; // moldura
+    for (let x = 0; x < W; x += 1) {
+      const x0 = x * kx;
+      const x1 = x0 + kx;
+      if (x0 < INTERIOR.x0 || x1 > INTERIOR.x1) continue;
+      const i = (y * W + x) * 3;
+      if (Math.min(px[i], px[i + 1], px[i + 2]) >= LIMIAR_GRAFISMO) continue;
+      const z = zonaTocada({ x0, x1, y0, y1 }, 0);
+      if (z) tinta.set(z.canto, tinta.get(z.canto) + 1);
+      else if (fora.length < 5) fora.push(`(${x}, ${y}) px = (${x0.toFixed(1)}, ${y0.toFixed(1)}) pt`);
+    }
+  }
+  assert.deepEqual(fora, [], 'grafismo fora das zonas medidas: meça as zonas de novo (README)');
+  // E cada zona corresponde a um grafismo de verdade (o fundo não mudou de lado).
+  for (const [canto, n] of tinta) assert.ok(n > 1000, `zona ${canto} sem grafismo (${n} px)`);
 });
 
 test('fontes incorporadas em subconjunto e com todos os glifos íntegros', async () => {
@@ -246,9 +669,34 @@ test('marca Caixa: marcador pendente sem aprovação; arquivo oficial só com ap
   const png = fs.readFileSync(path.join(__dirname, '..', 'assets', 'marca', 'alun-business-preto.png'));
   const semAprovar = await gerarCertificado({ ...BASE, nome: 'Ana' }, { marcaCaixaPng: png });
   const aprovada = await gerarCertificado({ ...BASE, nome: 'Ana', marcaAprovada: true }, { marcaCaixaPng: png });
+  // marcaAprovada precisa ser exatamente true (um "sim" vindo de formulário não vale).
+  const quaseAprovada = await gerarCertificado({ ...BASE, nome: 'Ana', marcaAprovada: 'true' }, { marcaCaixaPng: png });
   assert.ok(aprovada.length < LIMITE_BYTES);
+  // Sem aprovação só entram o fundo e o Alun; com ela, também o logo.
+  assert.equal((await imagensDesenhadas(semAprovar)).length, 2);
+  assert.equal((await imagensDesenhadas(quaseAprovada)).length, 2);
+  assert.equal((await imagensDesenhadas(aprovada)).length, 3);
+
+  // O marcador ocupa o lugar e o tamanho do logo oficial, e o conjunto
+  // "Caixa | Alun" fica centrado igual com e sem aprovação.
+  const { CAB, PROPORCAO_CAIXA } = _internos;
+  const marcador = conferirPlano({ ...BASE, nome: 'Ana' }).cabecalho;
+  const oficial = conferirPlano({ ...BASE, nome: 'Ana', marcaAprovada: true }).cabecalho;
+  assert.equal(marcador.caixa, null);
+  assert.equal(oficial.marcador, null);
+  assert.ok(Math.abs(marcador.marcador.altura - CAB.alturaCaixa) < 0.01);
+  assert.ok(Math.abs(marcador.marcador.largura - CAB.alturaCaixa * PROPORCAO_CAIXA) < 0.01);
+  for (const k of ['x', 'y', 'largura', 'altura']) {
+    assert.ok(Math.abs(marcador.marcador[k] - oficial.caixa[k]) < 0.01, `marcador e logo diferem em ${k}`);
+  }
+  // PNG de outra proporção: reduzido sem esticar, dentro do teto de largura.
+  const outro = conferirPlano({ ...BASE, nome: 'Ana', marcaAprovada: true }, { marcaCaixaPng: png }).cabecalho.caixa;
+  assert.ok(Math.abs(outro.largura / outro.altura - 448 / 52) < 0.01);
+  assert.ok(outro.largura <= CAB.larguraMaxCaixa + 0.01);
+
   if (!temPdftotext) return;
   assert.ok(pdftotext(semAprovar).includes('marca oficial pendente'));
+  assert.ok(pdftotext(quaseAprovada).includes('marca oficial pendente'));
   assert.ok(!pdftotext(aprovada).includes('marca oficial pendente'));
 });
 
@@ -303,6 +751,20 @@ test('marca Caixa: o PNG do deploy é o SVG oficial rasterizado, sem recolorir n
   }
   assert.ok(imagens.includes(`${W}x${H}`), `logo da Caixa não incorporado: ${imagens.join(', ')}`);
   if (temPdftotext) assert.ok(!pdftotext(bytes).includes('marca oficial pendente'));
+
+  // Desenhado só reduzido: a proporção na página é a do arquivo (nada de
+  // esticar para ocupar a largura do logo distorcido da primeira versão da
+  // arte), com a altura do cabeçalho. O Alun também mantém a do arquivo.
+  const desenhos = await imagensDesenhadas(bytes);
+  const logo = desenhos.find((i) => i.largura === W && i.altura === H);
+  assert.ok(logo, 'logo da Caixa não desenhado');
+  assert.ok(Math.abs((logo.w / logo.h) / (W / H) - 1) < 0.001, `logo desenhado com ${logo.w}x${logo.h} pt`);
+  assert.ok(Math.abs(logo.h - _internos.CAB.alturaCaixa) < 0.01);
+  const alun = desenhos.find((i) => i.largura === 448 && i.altura === 52);
+  assert.ok(alun, 'logo Alun não desenhado');
+  assert.ok(Math.abs((alun.w / alun.h) / (448 / 52) - 1) < 0.001, `Alun desenhado com ${alun.w}x${alun.h} pt`);
+  // Alun alinhado ao centro vertical do Caixa.
+  assert.ok(Math.abs((alun.y + alun.h / 2) - (logo.y + logo.h / 2)) < 0.01);
 });
 
 test('entrada inválida falha cedo com TypeError', async () => {

@@ -4,9 +4,23 @@
  * Certificado de participação (PRD §RF-09, DESIGN §8).
  *
  * Gera o PDF inteiro em memória: nada vai para disco nem para URL pública, e
- * quem chama decide o destino (anexo do e-mail). A página é A4 paisagem, fundo
- * claro, com as fontes Inter incorporadas em subconjunto (só os glifos usados
- * entram no arquivo, o que mantém o PDF bem abaixo de 400 KB).
+ * quem chama decide o destino (anexo do e-mail). A página é A4 paisagem, com
+ * as fontes Inter incorporadas em subconjunto (só os glifos usados entram no
+ * arquivo, o que mantém o PDF bem abaixo de 400 KB).
+ *
+ * Fundo (assets/certificado/fundo.jpg, obrigatório como as fontes): arte
+ * desenhada para este certificado pelo responsável do projeto em 09/12/2026,
+ * com moldura azul e laranja de cantos arredondados, um X forte nos cantos
+ * superior esquerdo e inferior direito e X esmaecidos nos outros dois. É arte
+ * do projeto, não grafismo oficial da Caixa. A primeira versão trazia
+ * "Caixa | Alun Business" no topo, mas com os logos redesenhados fora de
+ * proporção (o Caixa com razão 4,55 contra 4,205 do arquivo oficial; o Alun
+ * com 8,37 contra 8,615). Por fidelidade às marcas, o fundo usado é a versão
+ * do mesmo desenho exportada sem os logos, e o cabeçalho é desenhado aqui, no
+ * lugar em que estava, com os arquivos oficiais só reduzidos. Como o fundo é
+ * simétrico e o cabeçalho é centrado, todo o texto também é centrado, e
+ * nenhuma linha encosta nos grafismos dos cantos (ver ZONAS). Receita do
+ * fundo e o que fazer se ele mudar: README da área (Deploy, passo 4).
  *
  * De propósito o certificado NÃO traz nível, respostas, e-mail, escola, carga
  * horária, assinatura desenhada nem selo: a conclusão do diagnóstico prova
@@ -37,30 +51,87 @@ const ARQUIVOS = {
   // certificado mostra um marcador textual explícito. O caminho mora em
   // src/config.js para o checklist do admin conferir sem carregar pdf-lib.
   caixa: require('../config').ARQUIVO_MARCA_CAIXA,
+  // Obrigatório, como as fontes: sem ele o certificado não sai (ver o topo).
+  fundo: path.join(DIR_ASSETS, 'certificado', 'fundo.jpg'),
 };
 
-// A4 paisagem em pontos (DESIGN §8).
+// A4 paisagem em pontos (DESIGN §8). Coordenadas do pdf-lib: origem embaixo
+// à esquerda.
 const LARGURA = 841.89;
 const ALTURA = 595.28;
-const MARGEM = 72;
-const LARGURA_UTIL = LARGURA - 2 * MARGEM;
+const CENTRO_X = LARGURA / 2;
 
 // Cores da nova marca Caixa, dos tokens publicados pela Central da Marca
-// (marca.caixa.gov.br; os mesmos de caixa/assets/caixa.css). A página fica
-// clara para imprimir bem; o azul e o laranja entram no filete de destaque e
-// nos planos diagonais do canto (grafismo genérico, sem desenhar o X do
-// símbolo nem o logo). O logo continua pelo fluxo marcaAprovada.
+// (marca.caixa.gov.br; os mesmos de caixa/assets/caixa.css). O azul e o
+// laranja da moldura e dos cantos já vêm pintados no fundo, que é desenho do
+// responsável do projeto (09/12/2026, ver o topo), não arte da Central; aqui
+// eles só reaparecem no filete curto acima do título. O resto é tinta escura
+// sobre o papel quase branco do fundo, para ler e imprimir bem. O cinza do
+// separador do cabeçalho é o da primeira versão da arte, que o trazia
+// desenhado entre os logos.
 const CORES = {
-  fundo: rgb(1, 1, 1), //                #FFFFFF  background default
-  moldura: rgb(0.784, 0.808, 0.847), // #C8CED8  gray-300
-  linha: rgb(0.886, 0.898, 0.922), //   #E2E5EB  gray-200
   tinta: rgb(0, 0.075, 0.392), //       #001364  blue-900 (nome, título)
   texto: rgb(0, 0.075, 0.392), //       #001364  blue-900 (corpo)
   apoio: rgb(0.322, 0.345, 0.4), //     #525866  gray-600 (legendas; 7,1:1 sobre o fundo)
   marcador: rgb(0.478, 0.51, 0.569), // #7A8291  (marcador da marca pendente)
+  separador: rgb(0.463, 0.463, 0.463), // #767676 (separador do cabeçalho)
   azul: rgb(0, 0.2, 1), //              #0033FF  blue-500
   laranja: rgb(1, 0.541, 0.086), //     #FF8A16  orange-500
 };
+
+// ---------------------------------------------------------------------------
+// Zonas do fundo
+//
+// Medidas em 09/12/2026 sobre o próprio fundo.jpg (1491 × 1055 px; 1 px =
+// 841,89/1491 ≈ 0,565 pt), em pontos com a origem do pdf-lib. O papel do
+// fundo é quase branco (254); cada zona é o retângulo que envolve todos os
+// pixels de grafismo do canto, fora da faixa de 40 px da moldura, medido no
+// JPEG e no PNG de origem e arredondado para fora: os X fortes nos cantos
+// superior esquerdo e inferior direito e os X esmaecidos nos outros dois.
+// Grafismo é pixel com algum canal abaixo de 248, e não de 238 como na
+// primeira medição: os X se desfazem em degradê, e com 238 a ponta da perna
+// de baixo do X esmaecido da direita ficava de fora (canal 241–246 até
+// y ≈ 336, ainda visível no papel 254), então o nome largo encostava nela.
+// 248 é o limiar mais alto que ainda separa grafismo de papel; com 252 o
+// próprio papel já acende. INTERIOR é o que fica dentro daquela faixa (a
+// linha da moldura passa a ~11–14 pt das bordas). Entre as zonas sobram uma
+// coluna livre de cima a baixo (x 157–664) e uma faixa livre de ponta a ponta
+// (y 188–335). A coluna não é simétrica (o X esmaecido da direita avança
+// mais), então o que é centrado na página é medido pelo lado mais apertado.
+//
+// O teste de PDF trava o arquivo pelo SHA-256 (se o fundo mudar, ele falha
+// até as zonas serem medidas de novo; receita no README) e, com o poppler
+// instalado, renderiza o fundo e confere que fora das zonas só há papel.
+// ---------------------------------------------------------------------------
+const INTERIOR = Object.freeze({ x0: 22.6, y0: 22.6, x1: 819.3, y1: 572.7 });
+const ZONAS = Object.freeze([
+  Object.freeze({ canto: 'superior esquerdo', x0: 22, y0: 445, x1: 143, y1: 573 }),
+  Object.freeze({ canto: 'superior direito', x0: 664, y0: 335, x1: 820, y1: 564 }),
+  Object.freeze({ canto: 'inferior esquerdo', x0: 22, y0: 22, x1: 157, y1: 188 }),
+  Object.freeze({ canto: 'inferior direito', x0: 708, y0: 22, x1: 820, y1: 139 }),
+]);
+// Distância mínima entre qualquer texto e uma zona. Como as zonas já incluem
+// a franja clara do degradê e são retângulos em volta de diagonais, a folga
+// real até a tinta visível costuma ser bem maior que esta.
+const FOLGA_ZONA = 6;
+
+// Coluna livre já com a folga (x 163–658), e a largura máxima de uma linha
+// centrada na página que cabe nela (~474 pt, limitada pelo lado direito).
+// Uma linha que cabe aqui nunca toca zona, em qualquer altura da página; é a
+// medida de tudo, menos do nome (ver comporCorpo).
+const COLUNA = Object.freeze({
+  x0: Math.max(...ZONAS.filter((z) => z.x0 < CENTRO_X).map((z) => z.x1)) + FOLGA_ZONA,
+  x1: Math.min(...ZONAS.filter((z) => z.x0 >= CENTRO_X).map((z) => z.x0)) - FOLGA_ZONA,
+});
+const LARGURA_COLUNA = 2 * Math.min(CENTRO_X - COLUNA.x0, COLUNA.x1 - CENTRO_X);
+// O nome pode ir além da coluna, desde que cada linha fique inteira na faixa
+// livre (conferido linha a linha), mas não até a moldura: nas prévias, um
+// nome de ~690 pt quase encostava nos cantos e virava uma faixa mais larga
+// que todo o resto. Com 640 pt sobram ~78 pt até a linha da moldura de cada
+// lado; com 600 a hierarquia se invertia em nomes longos (um nome de ~94
+// caracteres saía em 25 pt, abaixo do título de 26, e o pior caso em 20 pt,
+// abaixo do mínimo de 22 do DESIGN §8).
+const LARGURA_NOME_LARGA = 640;
 
 // Limites combinados com o restante do sistema: nome 2–150 caracteres
 // (validação do servidor, DESIGN §4) e título de sessão curto o bastante para
@@ -85,8 +156,8 @@ const PARTICULAS = new Set([
 
 let cache = null;
 
-// Lê fontes e logos uma vez por instância: o worker gera até 25 PDFs por
-// rodada e reler ~1 MB de TTF a cada um seria desperdício.
+// Lê fontes, logos e fundo uma vez por instância: o worker gera até 25 PDFs
+// por rodada e reler ~1 MB de TTF a cada um seria desperdício.
 function carregarRecursos() {
   if (cache) return cache;
   const bytes = {
@@ -95,6 +166,7 @@ function carregarRecursos() {
     bold: fs.readFileSync(ARQUIVOS.bold),
     alun: fs.readFileSync(ARQUIVOS.alun),
     caixa: fs.existsSync(ARQUIVOS.caixa) ? fs.readFileSync(ARQUIVOS.caixa) : null,
+    fundo: fs.readFileSync(ARQUIVOS.fundo),
   };
   // Instâncias fontkit próprias só para medir e obter o kerning; o pdf-lib
   // cria as dele ao incorporar (e é por elas que o subconjunto é montado).
@@ -394,33 +466,71 @@ function quebrarGuloso(palavras, tamanho, largura) {
 }
 
 /**
+ * Quebra equilibrada para texto centrado: o mesmo número de linhas da quebra
+ * gulosa, na menor largura que ainda o mantém (como o text-wrap: balance do
+ * CSS). Centrado, um parágrafo com a última linha curta parece um degrau;
+ * equilibrado, as linhas ficam com larguras parecidas. A altura não muda,
+ * então dá para medir o bloco com a gulosa e equilibrar só no fim.
+ */
+function quebrarEquilibrado(palavras, tamanho, largura) {
+  let melhor = quebrarGuloso(palavras, tamanho, largura);
+  if (melhor.length < 2) return melhor;
+  let menor = largura * 0.5;
+  let maior = largura;
+  for (let i = 0; i < 12; i += 1) {
+    const meio = (menor + maior) / 2;
+    const linhas = quebrarGuloso(palavras, tamanho, meio);
+    if (linhas.length <= melhor.length) {
+      melhor = linhas;
+      maior = meio;
+    } else {
+      menor = meio;
+    }
+  }
+  return melhor;
+}
+
+/**
  * Melhor divisão do nome em duas linhas: a que deixa as duas com largura mais
  * parecida (fica mais equilibrado que a quebra gulosa), evitando terminar a
- * primeira linha numa partícula como "de" ou "da". null se não couber.
+ * primeira linha numa partícula como "de" ou "da". Com aceitarParticula =
+ * false, essas divisões nem entram. null se não couber.
  */
-function quebrarEmDuas(palavras, tamanho, largura) {
+function quebrarEmDuas(palavras, tamanho, largura, aceitarParticula = true) {
   let melhor = null;
   for (let i = 1; i < palavras.length; i += 1) {
     const a = palavras.slice(0, i);
     const b = palavras.slice(i).map((p, j) => (j === 0 ? { ...p, colado: false } : p));
+    const fim = a[a.length - 1].pecas.map((p) => p.t).join('').toLowerCase();
+    const particula = PARTICULAS.has(fim);
+    if (particula && !aceitarParticula) continue;
     const wa = larguraLinha(a, tamanho);
     const wb = larguraLinha(b, tamanho);
     if (wa > largura || wb > largura) continue;
-    const fim = a[a.length - 1].pecas.map((p) => p.t).join('').toLowerCase();
-    const custo = Math.max(wa, wb) + (PARTICULAS.has(fim) ? largura * 0.2 : 0);
+    const custo = Math.max(wa, wb) + (particula ? largura * 0.2 : 0);
     if (!melhor || custo < melhor.custo) melhor = { custo, linhas: [a, b] };
   }
   return melhor ? melhor.linhas : null;
 }
 
+// Quantos pontos de corpo vale a pena perder para a primeira linha do nome
+// não terminar numa partícula. A penalidade dentro de quebrarEmDuas só ordena
+// as divisões de um mesmo corpo; sem esta, o primeiro corpo em que só uma
+// divisão ruim cabe ganhava ("Albuquerque de / Sá" em 34 pt, quando
+// "Albuquerque / de Sá" cabia em 33).
+const PENALIDADE_PARTICULA = 3;
+
 /**
  * Tamanho e linhas do nome. Ordem de preferência:
- * 1) uma linha de 40 a 30 pt; 2) duas linhas equilibradas de 34 a 22 pt;
- * 3) uma linha de 29 a 22 pt (nome sem espaços); 4) fora do previsto (só com
- * entradas extremas): três linhas a 22 pt, encolhendo até 14 pt se preciso.
+ * 1) uma linha de 40 a 30 pt; 2) duas linhas equilibradas de 34 a 22 pt, sem
+ * terminar a primeira numa partícula se isso custar até PENALIDADE_PARTICULA
+ * pt; 3) uma linha de 29 a 22 pt (nome sem espaços); 4) fora do previsto (só
+ * com entradas extremas): três linhas a 22 pt, encolhendo até `minimo` (14
+ * pt; menos só no aperto de comporCorpo) se preciso, em quebra equilibrada
+ * (o nome é centrado; ver quebrarEquilibrado).
  * Nunca corta: o último recurso ainda fatia palavras gigantes por caractere.
  */
-function ajustarNome(nome, fonte, largura) {
+function ajustarNome(nome, fonte, largura, minimo = 14) {
   const palavras = paraPalavras([{ t: nome, f: fonte }]);
   const resultado = (tamanho, linhas, foraDoPadrao = false) => ({
     tamanho,
@@ -430,20 +540,30 @@ function ajustarNome(nome, fonte, largura) {
   for (let s = NOME_MAX; s >= NOME_MIN_UMA_LINHA; s -= 1) {
     if (larguraLinha(palavras, s) <= largura) return resultado(s, [palavras]);
   }
+  // Maior corpo em que alguma divisão cabe (pode terminar em partícula). A
+  // partir dele, desce até PENALIDADE_PARTICULA pt procurando uma divisão
+  // sem partícula; se não houver, fica com a do maior corpo.
+  let primeira = null;
   for (let s = NOME_MAX_DUAS_LINHAS; s >= NOME_MIN; s -= 1) {
-    const duas = quebrarEmDuas(palavras, s, largura);
-    if (duas) return resultado(s, duas);
+    if (primeira && primeira.tamanho - s > PENALIDADE_PARTICULA) break;
+    const semParticula = quebrarEmDuas(palavras, s, largura, false);
+    if (semParticula) return resultado(s, semParticula);
+    if (!primeira) {
+      const qualquer = quebrarEmDuas(palavras, s, largura);
+      if (qualquer) primeira = { tamanho: s, linhas: qualquer };
+    }
   }
+  if (primeira) return resultado(primeira.tamanho, primeira.linhas);
   for (let s = NOME_MIN_UMA_LINHA - 1; s >= NOME_MIN; s -= 1) {
     if (larguraLinha(palavras, s) <= largura) return resultado(s, [palavras]);
   }
-  for (let s = NOME_MIN; s >= 14; s -= 1) {
-    const linhas = quebrarGuloso(palavras, s, largura);
-    if (linhas.length <= 3 || s === 14) return resultado(s, linhas, true);
+  for (let s = NOME_MIN; s >= minimo; s -= 1) {
+    const linhas = quebrarEquilibrado(palavras, s, largura);
+    if (linhas.length <= 3 || s === minimo) return resultado(s, linhas, true);
   }
-  // Inalcançável (o laço acima sempre retorna em 14 pt); fica só para o
+  // Inalcançável (o laço acima sempre retorna no mínimo); fica só para o
   // contrato da função nunca devolver undefined se alguém mexer nos limites.
-  return resultado(14, quebrarGuloso(palavras, 14, largura), true);
+  return resultado(minimo, quebrarEquilibrado(palavras, minimo, largura), true);
 }
 
 // ---------------------------------------------------------------------------
@@ -483,9 +603,400 @@ function validarEntrada(dados) {
   };
 }
 
-// Métricas verticais da Inter em em: altura das maiúsculas e descendente.
+// Métricas verticais da Inter em em: altura das maiúsculas e descendente
+// (ritmo do bloco) e ascendente (caixa de cada linha contra as zonas).
 const CAP = 0.727;
 const DESC = 0.242;
+// Topo dos acentos sobre maiúsculas ("Á"); a cedilha fica dentro da DESC. É
+// o Ascent que o PDF declara para a fonte, então a caixa calculada aqui é a
+// mesma que os leitores de PDF usam para selecionar o texto.
+const ASC = 0.969;
+
+/** Largura e altura de um PNG pelo cabeçalho IHDR, sem decodificar a imagem. */
+function dimensoesPng(bytes) {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (b.length < 24 || b.readUInt32BE(0) !== 0x89504e47 || b.toString('latin1', 12, 16) !== 'IHDR') {
+    throw new Error('Logo do certificado não é um PNG válido.');
+  }
+  return { largura: b.readUInt32BE(16), altura: b.readUInt32BE(20) };
+}
+
+/** Linha pronta para desenhar: trechos [{t, f, cor}] com a base em (x, y). */
+function linhaEm(trechos, x, y, tamanho, papel, tracking = 0) {
+  const largura = trechos.reduce((s, tr) => s + medir(tr.f, tr.t, tamanho, tracking), 0);
+  return { trechos, x, y, tamanho, tracking, largura, papel };
+}
+
+function linhaCentrada(trechos, y, tamanho, papel, tracking = 0) {
+  const linha = linhaEm(trechos, 0, y, tamanho, papel, tracking);
+  linha.x = CENTRO_X - linha.largura / 2;
+  return linha;
+}
+
+const pintar = (trechos, cor) => trechos.map((tr) => ({ ...tr, cor }));
+
+/** Caixa ocupada por uma linha: da descendente ao topo dos acentos. */
+function caixaDaLinha(l) {
+  return { x0: l.x, x1: l.x + l.largura, y0: l.y - DESC * l.tamanho, y1: l.y + ASC * l.tamanho };
+}
+
+/**
+ * Problemas de uma caixa contra o fundo: fora do interior da moldura ou a
+ * menos de FOLGA_ZONA de um grafismo de canto. Lista vazia = lugar livre.
+ */
+function invasoes(c) {
+  const erros = [];
+  if (c.x0 < INTERIOR.x0 || c.x1 > INTERIOR.x1 || c.y0 < INTERIOR.y0 || c.y1 > INTERIOR.y1) {
+    erros.push('fora da moldura');
+  }
+  for (const z of ZONAS) {
+    if (c.x0 < z.x1 + FOLGA_ZONA && c.x1 > z.x0 - FOLGA_ZONA
+      && c.y0 < z.y1 + FOLGA_ZONA && c.y1 > z.y0 - FOLGA_ZONA) {
+      erros.push(`zona ${z.canto}`);
+    }
+  }
+  return erros;
+}
+
+const livre = (linhas) => linhas.every((l) => invasoes(caixaDaLinha(l)).length === 0);
+
+// ---------------------------------------------------------------------------
+// Cabeçalho: "Caixa | Alun Business"
+//
+// No lugar e no tamanho do conjunto que a primeira versão da arte trazia
+// (medido nela, com k = 841,89/1491): topo do Caixa a 45 pt do topo da
+// página, Caixa com 35 pt de altura, separador cinza fino da altura do Caixa
+// com ~29–31 pt de cada lado, Alun com 19,8 pt alinhado ao centro vertical do
+// Caixa, e o conjunto inteiro centrado na página. Com as proporções oficiais
+// o Caixa fica ~12 pt mais estreito e o Alun ~5 pt mais largo que na arte; o
+// conjunto continua centrado. O fundo deixa essa faixa toda em branco.
+// ---------------------------------------------------------------------------
+const CAB = Object.freeze({
+  topo: ALTURA - 45,
+  alturaCaixa: 35,
+  // Teto de largura só para PNG de outra proporção (os testes usam um); o
+  // oficial dá 147 pt com 35 de altura. O logo da arte ocupava 159 pt.
+  larguraMaxCaixa: 160,
+  respiro: 30,
+  espessuraSeparador: 1.2,
+  alturaAlun: 19.8,
+});
+// Proporção do arquivo oficial (1682 × 400 px; viewBox do SVG 105,12 × 25).
+// O marcador de marca pendente ocupa o lugar que o logo ocuparia, para o
+// conjunto ficar centrado igual com e sem aprovação.
+const PROPORCAO_CAIXA = 1682 / 400;
+
+function comporCabecalho(f, dimCaixa, dimAlun) {
+  const hC = CAB.alturaCaixa;
+  let wC = hC * PROPORCAO_CAIXA;
+  let hImg = hC;
+  if (dimCaixa) {
+    // Arquivo oficial: só reduz proporcionalmente, nunca recolore nem recorta.
+    const escala = Math.min(hC / dimCaixa.altura, CAB.larguraMaxCaixa / dimCaixa.largura);
+    wC = dimCaixa.largura * escala;
+    hImg = dimCaixa.altura * escala;
+  }
+  const wA = (dimAlun.largura / dimAlun.altura) * CAB.alturaAlun;
+  const x0 = CENTRO_X - (wC + 2 * CAB.respiro + CAB.espessuraSeparador + wA) / 2;
+  const meioY = CAB.topo - hC / 2;
+  const separador = { x: x0 + wC + CAB.respiro, y: CAB.topo - hC, largura: CAB.espessuraSeparador, altura: hC };
+  const alun = {
+    x: separador.x + separador.largura + CAB.respiro,
+    y: meioY - CAB.alturaAlun / 2,
+    largura: wA,
+    altura: CAB.alturaAlun,
+  };
+  const cab = { caixa: null, marcador: null, separador, alun, linhas: [], base: CAB.topo - hC };
+  if (dimCaixa) {
+    cab.caixa = { x: x0, y: meioY - hImg / 2, largura: wC, altura: hImg };
+    return cab;
+  }
+  // Marcador explícito de pendência: texto neutro em moldura tracejada, sem
+  // imitar o desenho do logo. Só serve para o envio de teste e para sessão
+  // de demonstração. Em sessão real, o certificado só sai com o envio
+  // ligado, e o envio só fica ligado com o item "Certificado configurado e
+  // testado" cumprido (marcaAprovada, arquivo oficial no deploy e envio de
+  // teste da configuração atual). O checklist confere isso ao abrir com o
+  // envio ligado. Com a sessão aberta ou encerrada, sessoes.salvar recusa
+  // ligar o envio sem o item, retirar a aprovação com ele ligado e mudar o
+  // conteúdo testado com ele ligado (A15, admin.js). Com o envio suspenso,
+  // a sessão real pode abrir sem marcaAprovada, e aí só o PDF de teste usa
+  // o marcador. Se o deploy perder o arquivo depois da abertura, o worker
+  // (envios.prepararMensagem) recusa gerar o PDF de sessão real com
+  // marcaAprovada.
+  cab.marcador = { x: x0, y: CAB.topo - hC, largura: wC, altura: hC };
+  const tR = 15;
+  const tL = 6.5;
+  const vao = 5;
+  const folga = (hC - (CAP * tR + vao + CAP * tL)) / 2;
+  const centro = x0 + wC / 2;
+  const rotulo = linhaEm([{ t: 'Caixa', f: f.bold, cor: CORES.marcador }], 0, CAB.topo - folga - CAP * tR, tR, 'marcador');
+  const legenda = linhaEm([{ t: 'marca oficial pendente', f: f.regular, cor: CORES.marcador }], 0, cab.marcador.y + folga, tL, 'marcador');
+  for (const l of [rotulo, legenda]) {
+    l.x = centro - l.largura / 2;
+    cab.linhas.push(l);
+  }
+  return cab;
+}
+
+// ---------------------------------------------------------------------------
+// Rodapé: signatário (se aprovado) e código, centrados na coluna livre
+//
+// Sem filete, sem "REALIZAÇÃO" e sem o logo Alun do layout anterior: a
+// moldura do fundo já fecha a página embaixo, e o Alun está no cabeçalho.
+// Os dois X de baixo ficam fora da coluna, então o rodapé centrado nunca os
+// alcança, nem com o signatário em duas linhas.
+// ---------------------------------------------------------------------------
+const ROD = Object.freeze({
+  // Base do código: ~17 pt acima da linha da moldura de baixo.
+  baseCodigo: 30,
+  // Base da última linha do signatário; o resto empilha para cima.
+  baseSignatario: 60,
+  tNome: 11,
+  tCargo: 9,
+  tMinimo: 7,
+});
+
+/**
+ * Texto curto numa linha só, centrado na coluna: reduz o corpo até caber e,
+ * se nem no mínimo couber (só com entrada extrema), quebra em mais linhas.
+ */
+function ajustarNaColuna(texto, fonte, tMax, tMin) {
+  const palavras = paraPalavras([{ t: texto, f: fonte }]);
+  for (let t = tMax; t >= tMin; t -= 0.5) {
+    if (larguraLinha(palavras, t) <= LARGURA_COLUNA) return { tamanho: t, linhas: [montarTrechos(palavras)] };
+  }
+  return { tamanho: tMin, linhas: quebrarEquilibrado(palavras, tMin, LARGURA_COLUNA).map(montarTrechos) };
+}
+
+function comporRodape(d, f) {
+  const linhas = [];
+  let topo = INTERIOR.y0;
+  if (d.codigo) {
+    // Rótulo e código numa linha só, pequena e discreta: o código serve ao
+    // suporte, não é informação para o participante ler de cara.
+    const rot = 'CÓDIGO';
+    const tR = 6.5;
+    const trk = 0.1;
+    const tC = 8;
+    const vao = 6;
+    const wR = medir(f.semibold, rot, tR, trk);
+    const wC = medir(f.semibold, d.codigo, tC);
+    const x0 = CENTRO_X - (wR + vao + wC) / 2;
+    linhas.push(linhaEm([{ t: rot, f: f.semibold, cor: CORES.apoio }], x0, ROD.baseCodigo, tR, 'codigo', trk));
+    linhas.push(linhaEm([{ t: d.codigo, f: f.semibold, cor: CORES.apoio }], x0 + wR + vao, ROD.baseCodigo, tC, 'codigo'));
+    topo = ROD.baseCodigo + ASC * tC;
+  }
+  if (d.signatario) {
+    const nome = ajustarNaColuna(d.signatario, f.semibold, ROD.tNome, ROD.tMinimo);
+    const cargo = d.signatarioCargo ? ajustarNaColuna(d.signatarioCargo, f.regular, ROD.tCargo, ROD.tMinimo) : null;
+    // Empilha de baixo para cima: a base do conjunto fica fixa e o código
+    // não muda de lugar com uma ou duas linhas.
+    const pilha = [];
+    let y = ROD.baseSignatario;
+    if (cargo) {
+      cargo.linhas.slice().reverse().forEach((trechos, i) => {
+        if (i > 0) y += cargo.tamanho * 1.3;
+        pilha.push(linhaCentrada(pintar(trechos, CORES.apoio), y, cargo.tamanho, 'signatario'));
+      });
+      y += CAP * nome.tamanho + 6; // da base do cargo à base do nome
+    }
+    nome.linhas.slice().reverse().forEach((trechos, i) => {
+      if (i > 0) y += nome.tamanho * 1.3;
+      pilha.push(linhaCentrada(pintar(trechos, CORES.tinta), y, nome.tamanho, 'signatario'));
+    });
+    linhas.push(...pilha.reverse());
+    topo = y + ASC * nome.tamanho;
+  }
+  return { linhas, topo };
+}
+
+// ---------------------------------------------------------------------------
+// Bloco central: filete, título, abertura, nome e texto do PRD RF-09, cada
+// linha centrada na página
+// ---------------------------------------------------------------------------
+const T_TITULO = 26;
+const T_ABERTURA = 14;
+const ENTRELINHA_NOME = 1.14;
+// Distância mínima do bloco ao cabeçalho e ao rodapé.
+const RESPIRO_CAB = 40;
+const RESPIRO_ROD = 36;
+// Filete azul e laranja acima do título, curto e centrado.
+const FILETE = Object.freeze({ azul: 28, laranja: 12, espessura: 3 });
+// Quanto o bloco pode sair do centro óptico para o nome largo caber na faixa
+// livre. Mais que isso desequilibra a página; aí vale o nome na coluna.
+const DESLOCAMENTO_MAX = 36;
+
+function comporCorpo(d, f, areaTopo, areaBase) {
+  // Texto do PRD RF-09, em sequência com a abertura e o nome acima.
+  const palavrasCorpo = paraPalavras([
+    { t: 'na palestra ', f: f.regular },
+    { t: d.titulo, f: f.semibold },
+    { t: ', realizada em ', f: f.regular },
+    { t: d.dataTexto, f: f.regular, inteiro: true },
+    {
+      t: ', em conjunto com a Caixa, contribuindo para a reflexão sobre o futuro '
+        + 'da educação corporativa e dos ecossistemas de aprendizagem.',
+      f: f.regular,
+    },
+  ]);
+  const areaAltura = areaTopo - areaBase;
+  // Duas versões do nome: a larga (vale só se cada linha ficar livre das
+  // zonas, o que na prática quer dizer dentro da faixa livre) e a da coluna
+  // (sempre livre). A larga vem primeiro: nome maior é o que o participante
+  // procura no certificado. Se as duas saem iguais (nome que cabe inteiro na
+  // coluna), a segunda não acrescenta nada.
+  const nomeLargo = ajustarNome(d.nome, f.bold, LARGURA_NOME_LARGA);
+  const nomeColuna = ajustarNome(d.nome, f.bold, LARGURA_COLUNA);
+  const texto = (n) => `${n.tamanho}|${n.linhas.map((l) => l.map((tr) => tr.t).join('')).join('\n')}`;
+  const nomes = texto(nomeLargo) === texto(nomeColuna) ? [nomeLargo] : [nomeLargo, nomeColuna];
+
+  // Mede o bloco para um nome, um corpo e um fator de respiro.
+  const medirBloco = (nome, tCorpo, respiro) => {
+    const linhasCorpo = quebrarGuloso(palavrasCorpo, tCorpo, LARGURA_COLUNA);
+    const g = {
+      fileteTitulo: 20 * respiro,
+      tituloAbertura: 24 * respiro,
+      aberturaNome: 18 * respiro,
+      nomeCorpo: 22 * respiro,
+    };
+    const lhCorpo = tCorpo * 1.55;
+    const lhNome = nome.tamanho * ENTRELINHA_NOME;
+    const altura = FILETE.espessura + g.fileteTitulo + CAP * T_TITULO + DESC * T_TITULO + g.tituloAbertura
+      + CAP * T_ABERTURA + DESC * T_ABERTURA + g.aberturaNome
+      + CAP * nome.tamanho + lhNome * (nome.linhas.length - 1) + DESC * nome.tamanho + g.nomeCorpo
+      + CAP * tCorpo + lhCorpo * (linhasCorpo.length - 1) + DESC * tCorpo;
+    return { nome, altura, linhasCorpo, g, lhCorpo, lhNome, tCorpo };
+  };
+
+  // Topo do bloco centrado no espaço livre com leve viés para cima (centro
+  // óptico).
+  const topoIdeal = (m) => areaTopo - (areaAltura - m.altura) * 0.42;
+  const posicionar = (m, topo = topoIdeal(m)) => {
+    const linhas = [];
+    let y = topo;
+    const filete = { x: CENTRO_X - (FILETE.azul + FILETE.laranja) / 2, y: y - FILETE.espessura };
+    y -= FILETE.espessura + m.g.fileteTitulo + CAP * T_TITULO;
+    linhas.push(linhaCentrada([{ t: 'Certificado de participação', f: f.semibold, cor: CORES.tinta }], y, T_TITULO, 'titulo'));
+    y -= DESC * T_TITULO + m.g.tituloAbertura + CAP * T_ABERTURA;
+    linhas.push(linhaCentrada([{ t: 'A Alun Business agradece a participação de', f: f.regular, cor: CORES.texto }], y, T_ABERTURA, 'abertura'));
+    y -= DESC * T_ABERTURA + m.g.aberturaNome + CAP * m.nome.tamanho;
+    m.nome.linhas.forEach((trechos, i) => {
+      if (i > 0) y -= m.lhNome;
+      linhas.push(linhaCentrada(pintar(trechos, CORES.tinta), y, m.nome.tamanho, 'nome'));
+    });
+    y -= DESC * m.nome.tamanho + m.g.nomeCorpo + CAP * m.tCorpo;
+    m.linhasCorpo.forEach((linha, i) => {
+      if (i > 0) y -= m.lhCorpo;
+      const trechos = montarTrechos(linha).map((tr) => ({ ...tr, cor: tr.f === f.semibold ? CORES.tinta : CORES.texto }));
+      linhas.push(linhaCentrada(trechos, y, m.tCorpo, 'corpo'));
+    });
+    return { linhas, filete, nome: m.nome, tCorpo: m.tCorpo };
+  };
+
+  // Primeiro arranjo livre das zonas: no centro óptico ou, se o nome largo
+  // esbarrar numa zona, com o bloco deslocado até DESLOCAMENTO_MAX para o
+  // nome assentar na faixa livre (mais perto do centro primeiro). Sem
+  // arranjo livre, null.
+  const arranjar = (m) => {
+    const ideal = topoIdeal(m);
+    const alto = Math.min(areaTopo, ideal + DESLOCAMENTO_MAX);
+    const baixo = Math.max(areaBase + m.altura, ideal - DESLOCAMENTO_MAX);
+    for (let passo = 0; passo <= DESLOCAMENTO_MAX; passo += 1) {
+      for (const topo of passo ? [ideal - passo, ideal + passo] : [ideal]) {
+        if (topo > alto || topo < baixo) continue;
+        const r = posicionar(m, topo);
+        if (livre(r.linhas)) return r;
+      }
+    }
+    return null;
+  };
+
+  // Reduz primeiro o corpo e depois os respiros até caber, sem nunca cortar,
+  // e só aceita o arranjo em que nenhuma linha toca uma zona. O nome largo
+  // passa pela grade inteira antes do da coluna: a hierarquia pesa mais que
+  // um ponto de corpo. Testando os dois nomes a cada passo da grade, um
+  // título de 180 caracteres derrubava o nome de duas linhas de 34 para 26 pt
+  // (igual ao título) e o pior caso de 22 para 16 pt, só para manter o corpo
+  // em 14; assim eles ficam em 34 e 22 pt, com o corpo em 12,5.
+  const tentar = (lista, respiros, corpos) => {
+    for (const nome of lista) {
+      for (const respiro of respiros) {
+        for (const tCorpo of corpos) {
+          const m = medirBloco(nome, tCorpo, respiro);
+          if (m.altura > areaAltura) continue;
+          // Mesma quantidade de linhas, então a altura medida continua valendo.
+          m.linhasCorpo = quebrarEquilibrado(palavrasCorpo, tCorpo, LARGURA_COLUNA);
+          const r = arranjar(m);
+          if (r) return r;
+        }
+      }
+    }
+    return null;
+  };
+  const normal = tentar(nomes, [1, 0.85, 0.7, 0.55], [14, 13.5, 13, 12.5, 12, 11.5, 11]);
+  if (normal) return normal;
+  // Fora do previsto. Texto comum dentro dos limites (inclusive o pior caso,
+  // nome de 150 e título de 180) cabe acima; aqui só chegam campos do admin
+  // no limite e cheios de símbolos largos ("⟷", "‱"), que o envio de teste
+  // mostraria. Continua encolhendo antes de desistir, por último também o
+  // nome (até 12 pt, na coluna).
+  const nomeMinimo = ajustarNome(d.nome, f.bold, LARGURA_COLUNA, 12);
+  const apertado = tentar([...nomes, nomeMinimo], [0.55, 0.4], [10.5, 10, 9.5, 9]);
+  if (apertado) return apertado;
+  // Último recurso, para não falhar o envio: tudo no menor tamanho, na coluna
+  // (que nunca toca zona), com o topo logo abaixo do cabeçalho para o título
+  // nunca subir sobre ele. O bloco pode descer sobre o rodapé; transbordou
+  // marca isso no plano. Só entradas absurdas chegam aqui (glifo de uso
+  // privado de 2,66 em em todos os campos, ou símbolos largos também nas
+  // duas linhas do signatário); o teste de zonas exercita a primeira.
+  const m = medirBloco(nomeMinimo, 9, 0.4);
+  return { ...posicionar(m, Math.min(topoIdeal(m), areaTopo)), transbordou: true };
+}
+
+// ---------------------------------------------------------------------------
+// Página
+// ---------------------------------------------------------------------------
+
+/**
+ * Logo Caixa a usar, ou null para o marcador. A regra da marca: o arquivo
+ * oficial só entra com dados.marcaAprovada === true e o arquivo disponível.
+ */
+function marcaDoCertificado(dados, opcoes, bytes) {
+  if (dados.marcaAprovada !== true) return null;
+  return opcoes.marcaCaixaPng || bytes.caixa || null;
+}
+
+/** Layout completo (posições de tudo), sem desenhar. */
+function comporLayout(d, f, marcaPng) {
+  const { bytes } = carregarRecursos();
+  const cabecalho = comporCabecalho(f, marcaPng ? dimensoesPng(marcaPng) : null, dimensoesPng(bytes.alun));
+  const rodape = comporRodape(d, f);
+  const corpo = comporCorpo(d, f, cabecalho.base - RESPIRO_CAB, rodape.topo + RESPIRO_ROD);
+  return {
+    cabecalho,
+    filete: corpo.filete,
+    nome: corpo.nome,
+    tCorpo: corpo.tCorpo,
+    transbordou: corpo.transbordou === true,
+    linhas: [...cabecalho.linhas, ...corpo.linhas, ...rodape.linhas],
+  };
+}
+
+/**
+ * Só para os testes: o mesmo layout de gerarCertificado, com as fontes de
+ * medida no lugar das incorporadas (as posições não mudam).
+ */
+function planejar(dados = {}, opcoes = {}) {
+  const d = validarEntrada(dados);
+  const { bytes, medidores } = carregarRecursos();
+  const f = {
+    regular: criarFonte(null, medidores.regular),
+    semibold: criarFonte(null, medidores.semibold),
+    bold: criarFonte(null, medidores.bold),
+  };
+  return comporLayout(d, f, marcaDoCertificado(dados, opcoes, bytes));
+}
 
 /**
  * Gera o certificado.
@@ -522,186 +1033,47 @@ async function gerarCertificado(dados = {}, opcoes = {}) {
     semibold: await incorporarFonte(doc, bytes.semibold, 'Inter-SemiBold', medidores.semibold),
     bold: await incorporarFonte(doc, bytes.bold, 'Inter-Bold', medidores.bold),
   };
+  const marcaPng = marcaDoCertificado(dados, opcoes, bytes);
+  const layout = comporLayout(d, f, marcaPng);
 
   const pagina = doc.addPage([LARGURA, ALTURA]);
 
-  // Fundo branco e moldura fina: sóbrio e imprime bem.
-  pagina.drawRectangle({ x: 0, y: 0, width: LARGURA, height: ALTURA, color: CORES.fundo });
-  pagina.drawRectangle({
-    x: 24, y: 24, width: LARGURA - 48, height: ALTURA - 48,
-    borderColor: CORES.moldura, borderWidth: 0.75,
-  });
-  // Planos diagonais no canto superior direito (azul e, no vértice, laranja),
-  // por cima do canto da moldura. Catetos de 104 pt: a hipotenusa passa a
-  // ~27 pt do rótulo "CÓDIGO", que nunca fica coberto.
-  const PLANO = 104;
-  pagina.drawSvgPath(`M 0 0 L ${PLANO} 0 L ${PLANO} ${PLANO} Z`, { x: LARGURA - PLANO, y: ALTURA, color: CORES.azul });
-  pagina.drawSvgPath(`M 0 0 L ${PLANO / 2} 0 L ${PLANO / 2} ${PLANO / 2} Z`, { x: LARGURA - PLANO / 2, y: ALTURA, color: CORES.laranja });
+  // Fundo cobrindo a página inteira, por baixo de tudo. O JPEG entra como
+  // veio (DCTDecode), sem recompressão.
+  const fundo = await doc.embedJpg(bytes.fundo);
+  pagina.drawImage(fundo, { x: 0, y: 0, width: LARGURA, height: ALTURA });
 
-  // --- Cabeçalho: Caixa à esquerda (lidera a identidade), código à direita.
-  const topoCab = ALTURA - 64;
-  const marcaPng = opcoes.marcaCaixaPng || bytes.caixa;
-  if (dados.marcaAprovada === true && marcaPng) {
-    // Arquivo oficial: só reduz proporcionalmente, nunca recolore nem recorta.
+  // Cabeçalho: logo Caixa (ou marcador), separador e logo Alun.
+  const cab = layout.cabecalho;
+  if (cab.caixa) {
     const img = await doc.embedPng(marcaPng);
-    const escala = Math.min(40 / img.height, 170 / img.width);
-    const w = img.width * escala;
-    const h = img.height * escala;
-    pagina.drawImage(img, { x: MARGEM, y: topoCab - h, width: w, height: h });
+    pagina.drawImage(img, { x: cab.caixa.x, y: cab.caixa.y, width: cab.caixa.largura, height: cab.caixa.altura });
   } else {
-    // Marcador explícito de pendência: texto neutro em moldura tracejada, sem
-    // imitar o desenho do logo. Só serve para o envio de teste e para sessão
-    // de demonstração. Em sessão real, o certificado só sai com o envio
-    // ligado, e o envio só fica ligado com o item "Certificado configurado e
-    // testado" cumprido (marcaAprovada, arquivo oficial no deploy e envio de
-    // teste da configuração atual). O checklist confere isso ao abrir com o
-    // envio ligado. Com a sessão aberta ou encerrada, sessoes.salvar recusa
-    // ligar o envio sem o item, retirar a aprovação com ele ligado e mudar o
-    // conteúdo testado com ele ligado (A15, admin.js). Com o envio suspenso,
-    // a sessão real pode abrir sem marcaAprovada, e aí só o PDF de teste usa
-    // o marcador. Se o deploy perder o arquivo depois da abertura, o worker
-    // (envios.prepararMensagem) recusa gerar o PDF de sessão real com
-    // marcaAprovada.
-    const w = 150;
-    const h = 46;
     pagina.drawRectangle({
-      x: MARGEM, y: topoCab - h, width: w, height: h,
+      x: cab.marcador.x, y: cab.marcador.y, width: cab.marcador.largura, height: cab.marcador.altura,
       borderColor: CORES.marcador, borderWidth: 0.8, borderDashArray: [3, 2.5],
     });
-    const rotulo = 'Caixa';
-    const tr = 18;
-    desenhar(pagina, f.bold, rotulo, MARGEM + (w - medir(f.bold, rotulo, tr)) / 2, topoCab - 25, tr, CORES.marcador);
-    const legenda = 'marca oficial pendente';
-    const tl = 7;
-    desenhar(pagina, f.regular, legenda, MARGEM + (w - medir(f.regular, legenda, tl)) / 2, topoCab - 37, tl, CORES.marcador);
   }
-
-  if (d.codigo) {
-    const direita = LARGURA - MARGEM;
-    const rot = 'CÓDIGO';
-    const tRot = 7;
-    const trk = 0.08;
-    desenhar(pagina, f.semibold, rot, direita - medir(f.semibold, rot, tRot, trk), topoCab - 12, tRot, CORES.apoio, trk);
-    const tCod = 10;
-    desenhar(pagina, f.semibold, d.codigo, direita - medir(f.semibold, d.codigo, tCod), topoCab - 27, tCod, CORES.texto);
-  }
-
-  // --- Rodapé: filete, signatário (se aprovado) e assinatura da realização.
-  const yFilete = 116;
-  pagina.drawLine({
-    start: { x: MARGEM, y: yFilete }, end: { x: LARGURA - MARGEM, y: yFilete },
-    thickness: 0.6, color: CORES.linha,
+  pagina.drawRectangle({
+    x: cab.separador.x, y: cab.separador.y, width: cab.separador.largura, height: cab.separador.altura,
+    color: CORES.separador,
   });
-  const baseRodape = 76;
-  if (d.signatario) {
-    const tN = 11;
-    desenhar(pagina, f.semibold, d.signatario, MARGEM, baseRodape + (d.signatarioCargo ? 14 : 4), tN, CORES.tinta);
-    if (d.signatarioCargo) {
-      desenhar(pagina, f.regular, d.signatarioCargo, MARGEM, baseRodape, 9, CORES.apoio);
+  const alun = await doc.embedPng(bytes.alun);
+  pagina.drawImage(alun, { x: cab.alun.x, y: cab.alun.y, width: cab.alun.largura, height: cab.alun.altura });
+
+  // Filete acima do título.
+  const { x: xf, y: yf } = layout.filete;
+  pagina.drawRectangle({ x: xf, y: yf, width: FILETE.azul, height: FILETE.espessura, color: CORES.azul });
+  pagina.drawRectangle({ x: xf + FILETE.azul, y: yf, width: FILETE.laranja, height: FILETE.espessura, color: CORES.laranja });
+
+  // Textos: marcador, bloco central e rodapé.
+  for (const l of layout.linhas) {
+    let x = l.x;
+    for (const tr of l.trechos) {
+      desenhar(pagina, tr.f, tr.t, x, l.y, l.tamanho, tr.cor, l.tracking);
+      x += medir(tr.f, tr.t, l.tamanho, l.tracking);
     }
   }
-  const logo = await doc.embedPng(bytes.alun);
-  const hLogo = 15;
-  const wLogo = (logo.width / logo.height) * hLogo;
-  const xLogo = LARGURA - MARGEM - wLogo;
-  pagina.drawImage(logo, { x: xLogo, y: baseRodape, width: wLogo, height: hLogo });
-  const realiz = 'REALIZAÇÃO';
-  const tR = 7;
-  const tkR = 0.08;
-  desenhar(pagina, f.semibold, realiz, xLogo - 12 - medir(f.semibold, realiz, tR, tkR), baseRodape + 4, tR, CORES.apoio, tkR);
-
-  // --- Bloco central: título, frase de abertura, nome e texto do PRD RF-09.
-  const nome = ajustarNome(d.nome, f.bold, LARGURA_UTIL);
-  // Texto do PRD RF-09, em sequência com a abertura e o nome acima.
-  const tokensCorpo = [
-    { t: 'na palestra ', f: f.regular },
-    { t: d.titulo, f: f.semibold },
-    { t: ', realizada em ', f: f.regular },
-    { t: d.dataTexto, f: f.regular, inteiro: true },
-    {
-      t: ', em conjunto com a Caixa, contribuindo para a reflexão sobre o futuro '
-        + 'da educação corporativa e dos ecossistemas de aprendizagem.',
-      f: f.regular,
-    },
-  ];
-  const palavrasCorpo = paraPalavras(tokensCorpo);
-  const larguraCorpo = 600;
-
-  const areaTopo = topoCab - 46 - 34; // abaixo do cabeçalho
-  const areaBase = yFilete + 34; // acima do rodapé
-  const areaAltura = areaTopo - areaBase;
-
-  const tTitulo = 26;
-  const tAbertura = 14;
-  const entrelinhaNome = 1.14;
-
-  // Mede o bloco para um tamanho de corpo e um fator de respiro; o laço abaixo
-  // reduz primeiro o corpo e depois os respiros até caber, sem nunca cortar.
-  const medirBloco = (tCorpo, respiro) => {
-    const linhasCorpo = quebrarGuloso(palavrasCorpo, tCorpo, larguraCorpo);
-    const g = {
-      filete: 3,
-      fileteTitulo: 20 * respiro,
-      tituloAbertura: 26 * respiro,
-      aberturaNome: 16 * respiro,
-      nomeCorpo: 20 * respiro,
-    };
-    const lhCorpo = tCorpo * 1.55;
-    const lhNome = nome.tamanho * entrelinhaNome;
-    const altura = g.filete + g.fileteTitulo + CAP * tTitulo + DESC * tTitulo + g.tituloAbertura
-      + CAP * tAbertura + DESC * tAbertura + g.aberturaNome
-      + CAP * nome.tamanho + lhNome * (nome.linhas.length - 1) + DESC * nome.tamanho + g.nomeCorpo
-      + CAP * tCorpo + lhCorpo * (linhasCorpo.length - 1) + DESC * tCorpo;
-    return { altura, linhasCorpo, g, lhCorpo, lhNome, tCorpo };
-  };
-
-  let bloco = null;
-  for (const respiro of [1, 0.85, 0.7, 0.55]) {
-    for (const tCorpo of [14, 13.5, 13, 12.5, 12, 11.5, 11]) {
-      const m = medirBloco(tCorpo, respiro);
-      if (m.altura <= areaAltura) {
-        bloco = m;
-        break;
-      }
-    }
-    if (bloco) break;
-  }
-  // Com os limites de LIMITE_NOME/LIMITE_TITULO o teste garante que sempre
-  // cabe; se um dia não couber, desenha no menor tamanho em vez de falhar o
-  // envio (o rodapé fica a 34 pt do bloco, que é a folga de segurança).
-  if (!bloco) bloco = medirBloco(11, 0.55);
-
-  // Centraliza no espaço livre com leve viés para cima (centro óptico).
-  const sobra = areaAltura - bloco.altura;
-  let y = areaTopo - sobra * 0.42;
-
-  pagina.drawRectangle({ x: MARGEM, y: y - bloco.g.filete, width: 28, height: bloco.g.filete, color: CORES.azul });
-  pagina.drawRectangle({ x: MARGEM + 28, y: y - bloco.g.filete, width: 12, height: bloco.g.filete, color: CORES.laranja });
-  y -= bloco.g.filete + bloco.g.fileteTitulo + CAP * tTitulo;
-  desenhar(pagina, f.semibold, 'Certificado de participação', MARGEM, y, tTitulo, CORES.tinta);
-
-  y -= DESC * tTitulo + bloco.g.tituloAbertura + CAP * tAbertura;
-  desenhar(pagina, f.regular, 'A Alun Business agradece a participação de', MARGEM, y, tAbertura, CORES.texto);
-
-  y -= DESC * tAbertura + bloco.g.aberturaNome + CAP * nome.tamanho;
-  nome.linhas.forEach((trechos, i) => {
-    if (i > 0) y -= bloco.lhNome;
-    let x = MARGEM;
-    for (const tr of trechos) {
-      desenhar(pagina, tr.f, tr.t, x, y, nome.tamanho, CORES.tinta);
-      x += medir(tr.f, tr.t, nome.tamanho);
-    }
-  });
-
-  y -= DESC * nome.tamanho + bloco.g.nomeCorpo + CAP * bloco.tCorpo;
-  bloco.linhasCorpo.forEach((linha, i) => {
-    if (i > 0) y -= bloco.lhCorpo;
-    let x = MARGEM;
-    for (const tr of montarTrechos(linha)) {
-      desenhar(pagina, tr.f, tr.t, x, y, bloco.tCorpo, tr.f === f.semibold ? CORES.tinta : CORES.texto);
-      x += medir(tr.f, tr.t, bloco.tCorpo);
-    }
-  });
 
   return doc.save({ useObjectStreams: true });
 }
@@ -718,5 +1090,27 @@ module.exports = {
   LIMITE_DATA,
   LIMITE_SIGNATARIO,
   // Expostos só para os testes de layout (não fazem parte do contrato).
-  _internos: { ajustarNome, carregarRecursos, medir, criarFonte, NOME_MIN, NOME_MAX },
+  _internos: {
+    ajustarNome,
+    carregarRecursos,
+    medir,
+    criarFonte,
+    planejar,
+    caixaDaLinha,
+    NOME_MIN,
+    NOME_MAX,
+    LARGURA,
+    ALTURA,
+    ARQUIVO_FUNDO: ARQUIVOS.fundo,
+    INTERIOR,
+    ZONAS,
+    FOLGA_ZONA,
+    COLUNA,
+    LARGURA_COLUNA,
+    LARGURA_NOME_LARGA,
+    CAB,
+    ROD,
+    FILETE,
+    PROPORCAO_CAIXA,
+  },
 };
