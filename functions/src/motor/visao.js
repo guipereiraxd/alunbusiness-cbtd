@@ -35,7 +35,7 @@ const AVISO_ROI_NUMERICO =
 
 const NOTAS_BENCHMARK = Object.freeze([
   "Brasil: distribuição de participantes do curso EduCorp Alura + FIAP; não é amostra nacional representativa de empresas.",
-  "Referência EUA*: números fornecidos, fonte não verificada (atribuídos no material a Josh Bersin Company, 2025).",
+  "Referência EUA*: números fornecidos, fonte não verificada (atribuídos, no material, à The Josh Bersin Company, 2025).",
   NOTA_MODELO,
   "Caixa: percepções de participantes desta sessão; cada pessoa é uma observação.",
   "Comparação contextual e exploratória entre instrumentos potencialmente distintos; diferenças em pontos percentuais, sem significância estatística nem relação causal.",
@@ -68,7 +68,7 @@ function notasMetodologia(limiteAmostra) {
     "Os benchmarks vêm de outras unidades, amostras e instrumentos; a comparação é contextual e exploratória.",
     "Referência EUA*: números fornecidos, fonte não verificada.",
     "Brasil: participantes do curso EduCorp Alura + FIAP, não amostra nacional representativa.",
-    `Toda escola com ao menos uma resposta completa tem seus resultados exibidos; em escolas com poucas respostas, os números podem refletir as percepções de uma única pessoa. Escolas com menos de ${limiteAmostra} respostas levam o selo "amostra limitada", que só pede cautela. Os totais da Caixa incluem todas as escolas com respostas.`,
+    `Toda escola com ao menos uma resposta completa tem seus resultados exibidos; em escolas com poucas respostas, os números podem refletir as percepções de uma única pessoa. Escolas com menos de ${limiteAmostra} respostas levam o selo “amostra limitada”, que só pede cautela. Os totais da Caixa incluem todas as escolas com respostas.`,
     "Média Caixa ponderada pelo número de respondentes (equivale à média de todas as respostas válidas); a média das escolas com peso igual, quando exibida, é rotulada à parte.",
     "Percentuais inteiros calculados pelo método dos maiores restos para somarem 100.",
   ];

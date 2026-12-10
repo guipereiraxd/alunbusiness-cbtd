@@ -225,6 +225,25 @@ function avaliarRitmo({ conclusoes, metaPublico }) {
  * e o ritmo; nunca na projeção nem na exportação: incluirAndamento:false)
  * opcoes.modo: força um modo (ex.: histórico do admin) sem alterar a sessão.
  */
+/**
+ * Versões que valem para mostrar a sessão. Em rascunho nada foi congelado:
+ * questionário, pontuação, práticas e recomendação são as versões atuais do
+ * código, as mesmas que a abertura congela (admin.versoesAtuais). Sem isso,
+ * um rascunho criado antes de uma versão nova (prat-v3, por exemplo)
+ * pré-visualizaria textos que a abertura não vai usar. Benchmarks e ROI
+ * ficam como gravados aqui; o ROI do rascunho tem regra própria em
+ * modeloRoiDaSessao. Depois de aberta, vale o congelado, sem exceção.
+ */
+function versoesPrevistas(sessao) {
+  const v = (sessao && sessao.versoes) || {};
+  if (!sessao || sessao.status !== "rascunho") return v;
+  const { QUESTIONARIO_ATUAL } = require("./conteudo/questionario");
+  const { PONTUACAO_ATUAL } = require("./motor/pontuacao");
+  const { PRATICAS_ATUAL } = require("./conteudo/praticas");
+  const { RECOMENDACAO_ATUAL } = require("./motor/recomendacoes");
+  return { ...v, questionario: QUESTIONARIO_ATUAL, pontuacao: PONTUACAO_ATUAL, praticas: PRATICAS_ATUAL, recomendacao: RECOMENDACAO_ATUAL };
+}
+
 async function construirVisao(sessao, { papel, modo, incluirAndamento } = {}) {
   const { montarVisao } = require("./motor/visao");
   const versoes = sessao.versoes || {};
@@ -239,7 +258,7 @@ async function construirVisao(sessao, { papel, modo, incluirAndamento } = {}) {
     operacional ? contarUltimoMinuto(sessao.id) : Promise.resolve(null),
   ]);
   return montarVisao({
-    sessao,
+    sessao: sessao.status === "rascunho" ? { ...sessao, versoes: versoesPrevistas(sessao) } : sessao,
     // modo explícito (histórico/exportação do admin) sem alterar a sessão;
     // o motor ainda exige nominalPermitido para honrar "nominal".
     modo: modo || undefined,
@@ -338,6 +357,7 @@ async function painel(request) {
 module.exports = {
   painel,
   construirVisao,
+  versoesPrevistas,
   avaliarRitmo,
   contarUltimoMinuto,
   obterAgregado,

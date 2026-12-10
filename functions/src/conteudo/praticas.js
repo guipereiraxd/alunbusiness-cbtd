@@ -3,10 +3,17 @@
 // Biblioteca de boas práticas e insumos do algoritmo de recomendação
 // (PRD §9 e §9.1).
 //
-// Por que versionado no código: a sessão congela "prat-v2" ao abrir, e as
-// recomendações exibidas no telão precisam ser reproduzíveis depois. Para
-// mudar um texto, uma dimensão ou um nível-alvo, crie "prat-v3" ao lado —
-// nunca altere a lista de uma versão já usada.
+// Por que versionado no código: a sessão congela a versão atual ao abrir, e
+// as recomendações exibidas no telão precisam ser reproduzíveis depois. Para
+// mudar um texto, uma dimensão ou um nível-alvo, crie a versão seguinte ao
+// lado — nunca altere a lista de uma versão já usada. As ações e os
+// indicadores sugeridos por dimensão (ACOES) seguem a mesma regra e são
+// versionados junto com o catálogo.
+//
+// prat-v3 (10/12/2026) só revisa texto, sem mudar dimensão, nível-alvo nem
+// salvaguarda: C02 troca "core-business" por "negócio principal", e os
+// indicadores percentuais passam a "% de …". A prat-v2 fica como estava,
+// para as sessões que já a congelaram.
 //
 // `dimensao` é a dimensão PRIMÁRIA (Q01–Q10) e `nivelAlvo` diz quando a
 // prática entra como passo de evolução; não é a "maturidade exclusiva" dela.
@@ -24,7 +31,7 @@ function congelar(obj) {
   return obj;
 }
 
-const PRATICAS_ATUAL = "prat-v2";
+const PRATICAS_ATUAL = "prat-v3";
 
 const CATEGORIAS = congelar([
   "Empoderamento",
@@ -134,8 +141,20 @@ function origemDa(id) {
   return Number(id.slice(1)) >= 19 ? "complementar-2026" : "complementar";
 }
 
-const PRATICAS = congelar({
-  "prat-v2": TABELA_V2.map(([id, categoria, dimensao, nivelAlvo, texto]) => ({
+// prat-v3: a tabela da v2 com os textos revisados (mesma ordem e mesmos ids).
+const TEXTOS_REVISADOS_V3 = Object.freeze({
+  C02: "Mapear competências do negócio principal e lacunas por processo.",
+});
+const TABELA_V3 = TABELA_V2.map(([id, categoria, dimensao, nivelAlvo, texto]) => [
+  id,
+  categoria,
+  dimensao,
+  nivelAlvo,
+  Object.prototype.hasOwnProperty.call(TEXTOS_REVISADOS_V3, id) ? TEXTOS_REVISADOS_V3[id] : texto,
+]);
+
+function daTabela(tabela) {
+  return tabela.map(([id, categoria, dimensao, nivelAlvo, texto]) => ({
     id,
     categoria,
     texto,
@@ -143,12 +162,18 @@ const PRATICAS = congelar({
     nivelAlvo,
     origem: origemDa(id),
     salvaguarda: COM_SALVAGUARDA.has(id),
-  })),
+  }));
+}
+
+const PRATICAS = congelar({
+  "prat-v2": daTabela(TABELA_V2),
+  "prat-v3": daTabela(TABELA_V3),
 });
 
 // Ação inicial e indicador sugeridos por dimensão (tabela do PRD §9.1).
 // São modelos determinísticos — o PRD proíbe gerar recomendação por IA.
-const ACOES = congelar({
+// Esta é a tabela da prat-v2; a da prat-v3 vem logo abaixo.
+const ACOES_V2 = congelar({
   Q01: {
     acao: "Pactuar prioridades e responsáveis com área de negócio.",
     indicador: "% prioridades educacionais ligadas a objetivo de negócio",
@@ -195,7 +220,7 @@ const ACOES = congelar({
 // saída no §9.1 (Q03 alvo 2 e Q10 alvo 3). Quando existe entrada aqui ela
 // vence a tabela geral, para que o exemplo documentado e o painel digam o
 // mesmo; nas demais combinações vale ACOES.
-const ACOES_POR_ALVO = congelar({
+const ACOES_POR_ALVO_V2 = congelar({
   "Q03:2": {
     acao: "Proteger bloco recorrente de aprendizagem e aplicar um conteúdo em tarefa real.",
     indicador: "% de equipes com tempo protegido e exemplos de aplicação",
@@ -205,6 +230,35 @@ const ACOES_POR_ALVO = congelar({
     indicador: "% de programas prioritários com indicadores definidos",
   },
 });
+
+// prat-v3: indicadores percentuais com "de" ("% de participantes…"), como os
+// que já estavam assim (Q09 e os exemplos por alvo). As ações não mudam.
+const INDICADORES_REVISADOS_V3 = Object.freeze({
+  Q01: "% de prioridades educacionais ligadas a objetivo de negócio",
+  Q03: "% de participantes com evidência de aplicação",
+  Q06: "% de líderes com acompanhamento de aplicação",
+  Q07: "% de pessoas com plano de desenvolvimento vinculado a competências",
+  Q10: "% de programas prioritários com indicadores e linha de base",
+});
+const ACOES_V3 = congelar(
+  Object.fromEntries(
+    Object.entries(ACOES_V2).map(([q, a]) => [
+      q,
+      Object.prototype.hasOwnProperty.call(INDICADORES_REVISADOS_V3, q) ? { acao: a.acao, indicador: INDICADORES_REVISADOS_V3[q] } : { ...a },
+    ])
+  )
+);
+
+// Ações e indicadores por versão do catálogo. `geral` vale por dimensão;
+// `porAlvo` (dimensão:nível-alvo) vence quando existe.
+const ACOES_POR_VERSAO = congelar({
+  "prat-v2": { geral: ACOES_V2, porAlvo: ACOES_POR_ALVO_V2 },
+  "prat-v3": { geral: ACOES_V3, porAlvo: ACOES_POR_ALVO_V2 },
+});
+
+// Atalhos da versão atual (sessões novas).
+const ACOES = ACOES_POR_VERSAO[PRATICAS_ATUAL].geral;
+const ACOES_POR_ALVO = ACOES_POR_VERSAO[PRATICAS_ATUAL].porAlvo;
 
 // Horizonte sugerido por nível-alvo, em dias (sugestão, não SLA).
 const HORIZONTE = congelar({ 2: 30, 3: 60, 4: 90 });
@@ -216,15 +270,21 @@ function obterPraticas(versaoId) {
   return Object.prototype.hasOwnProperty.call(PRATICAS, versaoId) ? PRATICAS[versaoId] : null;
 }
 
+function obterAcoes(versaoId) {
+  return Object.prototype.hasOwnProperty.call(ACOES_POR_VERSAO, versaoId) ? ACOES_POR_VERSAO[versaoId] : null;
+}
+
 module.exports = {
   PRATICAS_ATUAL,
   PRATICAS,
   ACOES,
   ACOES_POR_ALVO,
+  ACOES_POR_VERSAO,
   HORIZONTE,
   SALVAGUARDA,
   SALVAGUARDA_IA,
   COM_SALVAGUARDA,
   CATEGORIAS,
   obterPraticas,
+  obterAcoes,
 };

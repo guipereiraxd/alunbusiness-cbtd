@@ -116,8 +116,10 @@ primeira versão (que nunca coletou dados), Q01, Q02, Q04, Q05, Q07, Q08 e Q09
 foram revisadas; a antiga Q09 (reflexão, confiança e experimentação) passou
 para a Q05, e a nova Q09 trata de IA aplicada à aprendizagem. Pontuação
 `pont-v1`: média das 10 respostas, nível pelos pontos médios (1,5 / 2,5 /
-3,5). Práticas `prat-v2` (inclui as complementares C19–C28) e recomendações
-`rec-v1`, determinísticas, sem IA.
+3,5). Práticas `prat-v3` (inclui as complementares C19–C28) e recomendações
+`rec-v1`, determinísticas, sem IA. A `prat-v3` só revisa texto em relação à
+`prat-v2` (C02 e os indicadores percentuais, agora "% de …"); sessões que
+congelaram a `prat-v2` continuam com os textos dela.
 
 ### Benchmarks (modelo anterior)
 

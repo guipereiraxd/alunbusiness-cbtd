@@ -207,9 +207,9 @@ describe("conteúdo versionado", () => {
     assert.ok(Object.isFrozen(V2.perguntas[0].opcoes[0]));
   });
 
-  test("práticas v2: P01–P38 + C01–C28 com dimensão e nível-alvo válidos", () => {
-    assert.equal(PR.PRATICAS_ATUAL, "prat-v2");
-    assert.deepEqual(Object.keys(PR.PRATICAS), ["prat-v2"]);
+  test("práticas v3 (atual): P01–P38 + C01–C28 com dimensão e nível-alvo válidos", () => {
+    assert.equal(PR.PRATICAS_ATUAL, "prat-v3");
+    assert.deepEqual(Object.keys(PR.PRATICAS), ["prat-v2", "prat-v3"]);
     const lista = PR.PRATICAS[PR.PRATICAS_ATUAL];
     assert.equal(lista.filter((p) => p.origem === "lista38").length, 38);
     assert.equal(lista.filter((p) => p.origem === "complementar").length, 18);
@@ -241,7 +241,7 @@ describe("conteúdo versionado", () => {
     assert.equal(br.rotulo, "Brasil — amostra EduCorp (modelo anterior)");
     assert.equal(eua.rotulo, "Referência EUA* (modelo anterior)");
     assert.equal(br.modeloOrigem, "Nomenclatura anterior (2025)");
-    assert.equal(eua.modeloOrigem, "Nomenclatura anterior (Josh Bersin Company, 2025)");
+    assert.equal(eua.modeloOrigem, "Nomenclatura anterior (The Josh Bersin Company, 2025)");
     assert.equal(br.nota, "Não é amostra nacional representativa de empresas.");
     assert.equal(eua.nota, "Fonte primária, ano, universo e geografia não confirmados independentemente.");
     assert.equal(
@@ -837,7 +837,7 @@ describe("visão — modo anônimo e nominal", () => {
     assert.match(notas, /contextual e exploratória/);
     assert.match(notas, /ao menos uma resposta completa tem seus resultados exibidos/);
     assert.match(notas, /única pessoa/);
-    assert.match(notas, /menos de 3 respostas levam o selo "amostra limitada", que só pede cautela/);
+    assert.match(notas, /menos de 3 respostas levam o selo “amostra limitada”, que só pede cautela/);
     assert.doesNotMatch(notas, /menos de 10 respostas/);
     assert.doesNotMatch(notas, /Aguardando respostas suficientes|elegíve/);
     assert.ok(!("k" in v.sessao));
@@ -847,7 +847,7 @@ describe("visão — modo anônimo e nominal", () => {
     assert.equal(b.destaques.fortes.length, 2);
     assert.ok(b.destaques.fortes.every((c) => !b.destaques.frageis.includes(c)));
     assert.equal(v.pulso.mediaIgualitaria.escolas, 4);
-    assert.equal(v.versoes.praticas, "prat-v2");
+    assert.equal(v.versoes.praticas, "prat-v2", "a sessão congelou prat-v2; a visão não troca de versão");
   });
 });
 
@@ -1022,7 +1022,7 @@ describe("ROI", () => {
     for (const roiModelo of [ROI.SEMENTE_ROI, { ...publicado, status: "validado" }, null]) {
       const v = visaoDe(subs, {}, { roiModelo });
       assert.equal(v.roi.modelo.numerico, false);
-      assert.equal(v.roi.modelo.aviso, "Potencial qualitativo — estimativa financeira não validada");
+      assert.equal(v.roi.modelo.aviso, "Potencial qualitativo — estimativa financeira ainda não publicada");
       assert.ok(v.roi.estagios.every((e) => e.faixa === null));
       for (const r of Object.values(v.roi.porEscola)) {
         assert.equal(r.faixaAtual, null);
@@ -1417,6 +1417,91 @@ describe("práticas prat-v2", () => {
   });
 });
 
+// ---------------------------------------------------------------- prat-v3 (revisão de texto)
+
+describe("práticas prat-v3 — revisão de texto, prat-v2 intacta", () => {
+  const v2 = PR.PRATICAS["prat-v2"];
+  const v3 = PR.PRATICAS["prat-v3"];
+  const alto = (over) => ({ ...Object.fromEntries(Q.CODIGOS.map((c) => [c, 3.6])), ...over });
+  // Indicadores que a prat-v3 reescreveu, com o texto da prat-v2 e o novo.
+  const REVISADOS = {
+    Q01: ["% prioridades educacionais ligadas a objetivo de negócio", "% de prioridades educacionais ligadas a objetivo de negócio"],
+    Q03: ["% participantes com evidência de aplicação", "% de participantes com evidência de aplicação"],
+    Q06: ["% líderes com acompanhamento de aplicação", "% de líderes com acompanhamento de aplicação"],
+    Q07: ["% pessoas com plano de desenvolvimento vinculado a competências", "% de pessoas com plano de desenvolvimento vinculado a competências"],
+    Q10: ["% programas prioritários com indicadores e linha de base", "% de programas prioritários com indicadores e linha de base"],
+  };
+
+  test("mesma estrutura da prat-v2 (ids, ordem, dimensão, nível-alvo, origem, salvaguarda); só C02 muda de texto", () => {
+    const semTexto = (lista) => lista.map(({ texto, ...resto }) => resto);
+    assert.deepEqual(semTexto(v3), semTexto(v2));
+    assert.deepEqual(v3.filter((p, i) => p.texto !== v2[i].texto).map((p) => p.id), ["C02"]);
+    assert.equal(v3.find((p) => p.id === "C02").texto, "Mapear competências do negócio principal e lacunas por processo.");
+    assert.equal(v2.find((p) => p.id === "C02").texto, "Mapear competências do core-business e lacunas por processo.");
+    assert.ok(Object.isFrozen(v3) && Object.isFrozen(v3[0]));
+    assert.ok(!v3.some((p) => /core-business/.test(p.texto)));
+  });
+
+  test("ações por versão: prat-v2 como estava; prat-v3 com todo indicador percentual em \"% de …\"", () => {
+    assert.deepEqual(Object.keys(PR.ACOES_POR_VERSAO), ["prat-v2", "prat-v3"]);
+    const a2 = PR.obterAcoes("prat-v2");
+    const a3 = PR.obterAcoes("prat-v3");
+    assert.equal(PR.obterAcoes("prat-v1"), null);
+    assert.equal(PR.obterAcoes("toString"), null);
+    // Os atalhos ACOES/ACOES_POR_ALVO são os da versão atual.
+    assert.equal(PR.ACOES, a3.geral);
+    assert.equal(PR.ACOES_POR_ALVO, a3.porAlvo);
+    assert.deepEqual(Object.keys(a3.geral), Q.CODIGOS);
+    for (const q of Q.CODIGOS) {
+      assert.equal(a3.geral[q].acao, a2.geral[q].acao, q);
+      if (REVISADOS[q]) {
+        assert.equal(a2.geral[q].indicador, REVISADOS[q][0], q);
+        assert.equal(a3.geral[q].indicador, REVISADOS[q][1], q);
+      } else {
+        assert.deepEqual(a3.geral[q], a2.geral[q], q);
+      }
+    }
+    assert.deepEqual(a3.porAlvo, a2.porAlvo);
+    const percentuais = [...Object.values(a3.geral), ...Object.values(a3.porAlvo)].map((a) => a.indicador).filter((t) => t.startsWith("%"));
+    assert.ok(percentuais.length >= 8);
+    for (const t of percentuais) assert.match(t, /^% de /, t);
+    assert.ok(Object.isFrozen(a3.geral) && Object.isFrozen(a3.geral.Q03) && Object.isFrozen(PR.ACOES_POR_VERSAO["prat-v3"]));
+  });
+
+  test("recomendar usa os indicadores da versão de práticas congelada", () => {
+    for (const mediasQ of [alto({ Q01: 2.6, Q03: 2.7, Q06: 2.8 }), alto({ Q07: 2.6, Q10: 2.7 })]) {
+      const r2 = recomendar({ mediasQ, n: 10, praticasVersao: "prat-v2" });
+      const r3 = recomendar({ mediasQ, n: 10, praticasVersao: "prat-v3" });
+      assert.deepEqual(r3.versoes, { praticas: "prat-v3", recomendacao: "rec-v1" });
+      assert.deepEqual(r2.prioridades.map((p) => p.dimensao), r3.prioridades.map((p) => p.dimensao));
+      for (const [p2, p3] of r2.prioridades.map((p, i) => [p, r3.prioridades[i]])) {
+        assert.equal(p2.alvo, 4, p2.dimensao);
+        assert.equal(p2.indicador, REVISADOS[p2.dimensao][0], p2.dimensao);
+        assert.equal(p3.indicador, REVISADOS[p3.dimensao][1], p3.dimensao);
+        assert.equal(p3.acao, p2.acao, p2.dimensao);
+      }
+    }
+    // Sem versão explícita vale a atual.
+    const mediasQ = alto({ Q03: 2.7 });
+    assert.deepEqual(recomendar({ mediasQ, n: 10 }), recomendar({ mediasQ, n: 10, praticasVersao: "prat-v3" }));
+  });
+
+  test("a visão segue a versão da sessão: prat-v2 mantém os textos antigos, prat-v3 traz os revisados", () => {
+    const subs = repetir(6, GOVERNANCA, [4, 4, 3, 4, 4, 4, 4, 4, 4, 4]);
+    const versoes = { questionario: "q-caixa-v2", pontuacao: "pont-v1", recomendacao: "rec-v1", benchmarks: { br: "br-educorp-v1", eua: "eua-bersin-v1" }, roi: "roi-v1" };
+    const c02 = (v) => v.catalogo.find((p) => p.id === "C02").texto;
+    const ind = (v) => v.recomendacoes.caixa.prioridades.find((p) => p.dimensao === "Q03").indicador;
+    const antiga = visaoDe(subs, { versoes: { ...versoes, praticas: "prat-v2" } });
+    const nova = visaoDe(subs, { versoes: { ...versoes, praticas: "prat-v3" } });
+    assert.equal(antiga.versoes.praticas, "prat-v2");
+    assert.equal(nova.versoes.praticas, "prat-v3");
+    assert.equal(c02(antiga), "Mapear competências do core-business e lacunas por processo.");
+    assert.equal(c02(nova), "Mapear competências do negócio principal e lacunas por processo.");
+    assert.equal(ind(antiga), REVISADOS.Q03[0]);
+    assert.equal(ind(nova), REVISADOS.Q03[1]);
+  });
+});
+
 // ---------------------------------------------------------------- recomendações com prat-v2
 
 describe("recomendações — prat-v2", () => {
@@ -1642,12 +1727,17 @@ describe("visão — modelo 2026 e benchmarks do modelo anterior", () => {
       v.benchmark.series.map((s) => [s.id, s.modeloOrigem]),
       [
         ["br", "Nomenclatura anterior (2025)"],
-        ["eua", "Nomenclatura anterior (Josh Bersin Company, 2025)"],
+        ["eua", "Nomenclatura anterior (The Josh Bersin Company, 2025)"],
         ["caixa", null],
       ]
     );
     assert.equal(v.benchmark.notaModelo, NOTA_MODELO);
     assert.ok(v.benchmark.notas.includes(NOTA_MODELO));
+    // Texto aprovado da nota da referência EUA, escrito por extenso.
+    assert.ok(
+      v.benchmark.notas.includes("Referência EUA*: números fornecidos, fonte não verificada (atribuídos, no material, à The Josh Bersin Company, 2025).")
+    );
+    assert.ok(!v.benchmark.notas.some((n) => /a Josh Bersin Company/.test(n)));
   });
 
   test("documento-semente antigo ganha rótulo e origem do código; percentuais do documento", () => {
@@ -1657,7 +1747,7 @@ describe("visão — modelo 2026 e benchmarks do modelo anterior", () => {
     const [br, eua] = v.benchmark.series;
     assert.equal(br.rotulo, "Brasil — amostra EduCorp (modelo anterior)");
     assert.equal(eua.rotulo, "Referência EUA* (modelo anterior)");
-    assert.equal(eua.modeloOrigem, "Nomenclatura anterior (Josh Bersin Company, 2025)");
+    assert.equal(eua.modeloOrigem, "Nomenclatura anterior (The Josh Bersin Company, 2025)");
     assert.deepEqual(eua.percentuais, [15, 38, 35, 12]);
   });
 
@@ -1669,7 +1759,7 @@ describe("visão — modelo 2026 e benchmarks do modelo anterior", () => {
     assert.equal(v1.benchmark.series[1].modeloOrigem, "Modelo 2026");
     const v2 = visaoDe(subs, {}, { benchmarks: { br: SEMENTES[0], eua: semAsterisco } });
     assert.equal(v2.benchmark.series[1].rotulo, "Referência EUA* (modelo anterior)");
-    assert.equal(v2.benchmark.series[1].modeloOrigem, "Nomenclatura anterior (Josh Bersin Company, 2025)");
+    assert.equal(v2.benchmark.series[1].modeloOrigem, "Nomenclatura anterior (The Josh Bersin Company, 2025)");
   });
 
   test("A23: catálogo com salvaguarda (texto ou null); SALVAGUARDA_IA só em C19–C24, a mesma dos cartões da Q09", () => {

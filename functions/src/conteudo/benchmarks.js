@@ -48,7 +48,7 @@ const SEMENTES = congelar([
     ano: 2025,
     verificacao: "nao_verificado",
     nota: "Fonte primária, ano, universo e geografia não confirmados independentemente.",
-    modeloOrigem: "Nomenclatura anterior (Josh Bersin Company, 2025)",
+    modeloOrigem: "Nomenclatura anterior (The Josh Bersin Company, 2025)",
     publicacao: "publicado",
   },
 ]);

@@ -130,7 +130,7 @@ const SEMENTE_CALCULADORA = congelar({
 
 const SEMENTES_ROI = congelar([SEMENTE_ROI, SEMENTE_CALCULADORA]);
 
-const AVISO = "Potencial qualitativo — estimativa financeira não validada";
+const AVISO = "Potencial qualitativo — estimativa financeira ainda não publicada";
 
 // N4 não tem "N5": o próximo passo é consolidar.
 const PROXIMO_N4 = "Consolidar e renovar capacidades";

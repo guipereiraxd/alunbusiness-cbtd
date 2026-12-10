@@ -2524,7 +2524,7 @@
         (m.unidade ? "<dt>Unidade</dt><dd>" + esc(m.unidade) + "</dd>" : "") +
         (m.modeloOrigem ? "<dt>Níveis de origem</dt><dd>" + esc(m.modeloOrigem) + "</dd>" : "") + "</dl>" : "");
     } else {
-      h += '<p class="cxa-alerta cxa-alerta--aviso">' + esc(m.aviso || "Potencial qualitativo — estimativa financeira não validada") + "</p>";
+      h += '<p class="cxa-alerta cxa-alerta--aviso">' + esc(m.aviso || "Potencial qualitativo — estimativa financeira ainda não publicada") + "</p>";
     }
     var est = r.estagios || [];
     if (est.length) {

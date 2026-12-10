@@ -132,6 +132,9 @@ function sessaoParaSaida(s, cfg) {
   // O k e o limite do selo gravados em sessões antigas não valem mais nada;
   // não chegam ao admin.
   if (out.privacidade) out.privacidade = privacidadeSemLegado(out.privacidade);
+  // Rascunho: as versões de código previstas são as atuais (as que a
+  // abertura congela), não as gravadas na criação; ver painel.versoesPrevistas.
+  if (s.status === "rascunho") out.versoes = painel.versoesPrevistas(s);
   out.padrao = !!(cfg && cfg.sessaoPadrao === s.id);
   out.urlParticipante = s.slug ? `${URL_SITE}/caixa/?s=${encodeURIComponent(s.slug)}` : null;
   return out;

@@ -1345,19 +1345,48 @@ test("admin: benchmark novo aceita modelo de origem opcional e saneado; a listag
   });
 });
 
-test("admin: sessão nova congela q-caixa-v2 e prat-v2; sem publicado, o ROI é o qualitativo", async () => {
+test("admin: sessão nova congela q-caixa-v2 e prat-v3; sem publicado, o ROI é o qualitativo", async () => {
   await comMemDb({}, async () => {
     const v = await adminMod.versoesAtuais();
     assert.equal(v.questionario, "q-caixa-v2");
-    assert.equal(v.praticas, "prat-v2");
+    assert.equal(v.praticas, "prat-v3");
     assert.equal(v.roi, conteudoRoi.SEMENTE_ROI.id, "nada publicado: hipótese qualitativa, nunca a calculadora em validação");
     assert.deepEqual(v.benchmarks, { br: "br-educorp-v1", eua: "eua-bersin-v1" });
     const s = await chamarAdmin("sessoes.criar", { titulo: "Sessão da revisão", data: "2026-12-08", demo: true });
     assert.equal(s.versoes.questionario, "q-caixa-v2");
-    assert.equal(s.versoes.praticas, "prat-v2");
+    assert.equal(s.versoes.praticas, "prat-v3");
     await chamarAdmin("roi.publicar", { id: "roi-calculadora-v1", confirmacao: true });
     assert.equal((await adminMod.versoesAtuais()).roi, "roi-calculadora-v1");
   });
+});
+
+test("rascunho criado com prat-v2 mostra as versões que a abertura congela; aberta com prat-v2 continua nela", async () => {
+  await comMemDb(
+    {
+      "caixa_sessoes/ses_rascunhoaa": sessaoDeTeste("rascunho"),
+      "caixa_sessoes/ses_abertaaaaa": sessaoDeTeste("aberta"),
+    },
+    async (banco) => {
+      await chamarAdmin("sementes.garantir", {});
+      const c02 = (v) => v.catalogo.find((p) => p.id === "C02").texto;
+      // Rascunho gravado com prat-v2 (criado antes da prat-v3).
+      assert.equal(banco.ler("caixa_sessoes/ses_rascunhoaa").versoes.praticas, "prat-v2");
+      const lida = await chamarAdmin("sessoes.obter", { sessaoId: "ses_rascunhoaa" });
+      assert.equal(lida.versoes.praticas, "prat-v3", "a configuração mostra a versão prevista");
+      assert.deepEqual(lida.versoes.benchmarks, VERSOES_ABERTA.benchmarks, "benchmarks seguem como gravados");
+      assert.equal(banco.ler("caixa_sessoes/ses_rascunhoaa").versoes.praticas, "prat-v2", "ler não grava");
+      const vr = await painel.construirVisao(await util.lerSessao("ses_rascunhoaa"), { papel: "admin" });
+      assert.equal(vr.versoes.praticas, "prat-v3");
+      assert.equal(c02(vr), "Mapear competências do negócio principal e lacunas por processo.");
+      const ck = await chamarAdmin("sessoes.checklist", { sessaoId: "ses_rascunhoaa" });
+      assert.match(ck.find((i) => i.item === "Versão das práticas").detalhe, /prat-v3/);
+      // Aberta: o congelado vale, mesmo sendo a versão anterior.
+      assert.equal((await chamarAdmin("sessoes.obter", { sessaoId: "ses_abertaaaaa" })).versoes.praticas, "prat-v2");
+      const va = await painel.construirVisao(await util.lerSessao("ses_abertaaaaa"), { papel: "admin" });
+      assert.equal(va.versoes.praticas, "prat-v2");
+      assert.equal(c02(va), "Mapear competências do core-business e lacunas por processo.");
+    }
+  );
 });
 
 test("painel: rascunho mostra o ROI publicado atual; aberta mostra o congelado até sessoes.atualizarRoi", async () => {

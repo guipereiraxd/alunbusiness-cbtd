@@ -306,7 +306,7 @@ await passo("abrir: checklist ok, códigos sorteados, versões congeladas, sess�
   const s = r.sessao;
   assert.deepEqual(s.escolas.map((e) => e.codigo).sort(), ["A", "B", "C", "D", "E", "F"]);
   assert.equal(s.versoes.questionario, "q-caixa-v2");
-  assert.equal(s.versoes.praticas, "prat-v2");
+  assert.equal(s.versoes.praticas, "prat-v3");
   assert.equal(s.versoes.pontuacao, "pont-v1");
   assert.deepEqual(s.versoes.benchmarks, { br: "br-educorp-v1", eua: "eua-bersin-v1" }, "a versão em rascunho não entra");
   assert.equal(s.versoes.roi, "roi-v1", "sem modelo publicado, congela o qualitativo");

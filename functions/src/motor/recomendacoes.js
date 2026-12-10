@@ -11,8 +11,7 @@ const { obter, QUESTIONARIO_ATUAL } = require("../conteudo/questionario");
 const {
   PRATICAS_ATUAL,
   obterPraticas,
-  ACOES,
-  ACOES_POR_ALVO,
+  obterAcoes,
   HORIZONTE,
   SALVAGUARDA,
   SALVAGUARDA_IA,
@@ -109,6 +108,9 @@ function recomendar({ mediasQ, n, praticasVersao, media, questionarioVersao, cat
   const versaoPraticas = praticasVersao || PRATICAS_ATUAL;
   const lista = Array.isArray(catalogo) ? catalogo : obterPraticas(versaoPraticas);
   if (!lista) throw new Error(`Versão de práticas desconhecida: ${versaoPraticas}`);
+  // Ações e indicadores da mesma versão do catálogo; um catálogo avulso
+  // (`catalogo`) com versão sem tabela própria usa a da versão atual.
+  const acoes = obterAcoes(versaoPraticas) || obterAcoes(PRATICAS_ATUAL);
 
   const q = obter(questionarioVersao) || obter(QUESTIONARIO_ATUAL);
   const titulos = Object.fromEntries(q.perguntas.map((p) => [p.codigo, p.titulo]));
@@ -133,7 +135,7 @@ function recomendar({ mediasQ, n, praticasVersao, media, questionarioVersao, cat
   const prioridades = escolhidas.map((d) => {
     const { praticas, recuo } = escolherPraticas(lista, d.codigo, d.alvo, usadas);
     for (const p of praticas) usadas.add(p.id);
-    const modelo = ACOES_POR_ALVO[`${d.codigo}:${d.alvo}`] || ACOES[d.codigo] || { acao: null, indicador: null };
+    const modelo = acoes.porAlvo[`${d.codigo}:${d.alvo}`] || acoes.geral[d.codigo] || { acao: null, indicador: null };
     return {
       dimensao: d.codigo,
       titulo: titulos[d.codigo] || d.codigo,

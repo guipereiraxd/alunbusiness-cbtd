@@ -1266,7 +1266,7 @@
     if (!m.numerico && m.rotulo) partes.push(m.rotulo);
     if (m.fonte && !semFonte) partes.push("Fonte: " + m.fonte + (m.numerico && m.modeloOrigem ? " (níveis da calculadora: nomenclatura anterior)" : ""));
     return h("div", { cls: "tl-aviso-roi", attrs: { role: "note" } }, [
-      h("strong", { text: m.aviso || "Potencial qualitativo — estimativa financeira não validada" }),
+      h("strong", { text: m.aviso || "Potencial qualitativo — estimativa financeira ainda não publicada" }),
       partes.length ? h("span", { text: partes.join(" · ") }) : null
     ]);
   }
