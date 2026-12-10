@@ -62,6 +62,7 @@ const PERMISSOES = {
   "escolas.salvar": ["admin"],
   "escolas.importarPrevia": ["admin"],
   "escolas.importarConfirmar": ["admin"],
+  "escolas.retirarFicticias": ["admin"],
   "benchmarks.listar": ["admin"],
   "benchmarks.criarVersao": ["admin"],
   "roi.listar": ["admin"],

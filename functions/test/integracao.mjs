@@ -898,6 +898,96 @@ await passo("demonstração sem a trava do certificado (09/12/2026): abre com o 
   assert.equal((await jobs()).length, 0);
 });
 
+await passo("escolas fictícias: retirar tira do catálogo as de demonstração, rascunho e real arquivada do rascunho, só desativa a de sessão real que abriu; a demonstração aberta segue no cadastro e no painel", async () => {
+  const pontos = [2, 2, 2, 2, 2, 2, 2, 2, 2, 2];
+  const MOTIVO_R = "limpeza das escolas de teste";
+  const padraoAntes = (await adm("config.obter", {}, T.admin)).sessaoPadrao;
+  const imp = await adm("escolas.importarConfirmar", { csv: "nome\nTeste Fictícia Um\nTeste Fictícia Dois\nTeste Fictícia Três\n", ficticia: true }, T.admin);
+  assert.equal(imp.criadas.length, 3);
+  const [f1, f2, f3] = imp.criadas.map((x) => x.id);
+
+  // Demonstração aberta com f1 (uma resposta nela) e f3, que uma real segura.
+  const SLUG_DEMO = "integracao-demo-ficticia";
+  const demo = await adm("sessoes.criar", { titulo: "Integração — demo com fictícia", slug: SLUG_DEMO, data: "2026-12-12", demo: true }, T.admin);
+  await adm("sessoes.salvar", { sessaoId: demo.id, escolas: [f1, f3, "esc_outras"] }, T.admin);
+  await adm("sessoes.transicionar", { sessaoId: demo.id, transicao: "abrir" }, T.admin);
+  await participar(demo.id, f1, { nome: "Pessoa Ficticia Um", email: "ficticia-um@example.com", pontos });
+  // Rascunho real com f2 (o checklist barra abrir assim).
+  const SLUG_RASC = "integracao-rascunho-ficticia";
+  const rasc = await adm("sessoes.criar", { titulo: "Integração — rascunho com fictícia", slug: SLUG_RASC, data: "2026-12-12", demo: false }, T.admin);
+  await adm("sessoes.salvar", { sessaoId: rasc.id, escolas: [f2, "esc_cored"] }, T.admin);
+  // Sessão real que já saiu do rascunho com fictícia: o checklist impede
+  // hoje, então entra direto no banco (sessão antiga).
+  const SID_PRESA = "ses_inttestfic1";
+  await fsdb.collection("caixa_sessoes").doc(SID_PRESA).set({
+    titulo: "Integração — real antiga com fictícia", status: "encerrada", demo: false, slug: "integracao-real-antiga", abertaEm: new Date(),
+    escolas: [{ id: f3, rotulo: "Teste Fictícia Três", codigo: "A", ordem: 3 }], escolaIds: [f3],
+  });
+  // Real arquivada direto do rascunho (nunca abriu) com f2: não segura.
+  const SID_ARQ = "ses_inttestfic2";
+  await fsdb.collection("caixa_sessoes").doc(SID_ARQ).set({
+    titulo: "Integração — real arquivada do rascunho", status: "arquivada", demo: false, slug: "integracao-real-arquivada", abertaEm: null,
+    escolas: [{ id: f2, rotulo: "Teste Fictícia Dois", codigo: null, ordem: 2 }], escolaIds: [f2],
+  });
+
+  // Remover do catálogo, uma a uma: a presa recusa.
+  await falha("caixaAdmin", { acao: "escolas.salvar", dados: { escola: { id: f3 }, remover: true, motivo: MOTIVO_R } }, T.admin, "FAILED_PRECONDITION");
+  // Retirar todas: exige confirmação.
+  await falha("caixaAdmin", { acao: "escolas.retirarFicticias", dados: { motivo: MOTIVO_R } }, T.admin, "FAILED_PRECONDITION");
+  const r = await adm("escolas.retirarFicticias", { confirmacao: true, motivo: MOTIVO_R }, T.admin);
+  assert.deepEqual(r.removidas.map((x) => x.id).sort(), [f1, f2].sort());
+  assert.deepEqual(r.desativadas, [{ id: f3, nome: "Teste Fictícia Três", presaPor: [{ id: SID_PRESA, titulo: "Integração — real antiga com fictícia" }] }]);
+  assert.deepEqual(r.rascunhos, [{ id: rasc.id, titulo: "Integração — rascunho com fictícia" }]);
+  assert.deepEqual(r.jaInativas, []);
+  // De novo: nada muda, e a resposta diz quem segura a que ficou.
+  const r2 = await adm("escolas.retirarFicticias", { confirmacao: true, motivo: MOTIVO_R }, T.admin);
+  assert.deepEqual([r2.removidas, r2.desativadas], [[], []]);
+  assert.deepEqual(r2.jaInativas, [{ id: f3, nome: "Teste Fictícia Três", presaPor: [{ id: SID_PRESA, titulo: "Integração — real antiga com fictícia" }] }]);
+  const cat = await adm("escolas.listar", {}, T.admin);
+  assert.equal(cat.some((e) => e.id === f1 || e.id === f2), false);
+  assert.equal(cat.find((e) => e.id === f3).ativo, false);
+  assert.equal(cat.filter((e) => e.ficticia === true).length, 1, "só a presa fica, inativa");
+
+  // A demonstração aberta segue: o cadastro lista a escola congelada e aceita
+  // resposta nela; o painel conta as duas.
+  const pub = await ok("caixaSessaoPublica", { slug: SLUG_DEMO });
+  assert.deepEqual(pub.escolas, [{ id: f3, rotulo: "Teste Fictícia Três" }, { id: f1, rotulo: "Teste Fictícia Um" }, { id: "esc_outras", rotulo: "Outras" }]);
+  await participar(demo.id, f1, { nome: "Pessoa Ficticia Dois", email: "ficticia-dois@example.com", pontos });
+  const v = await ok("caixaPainel", { sessaoId: demo.id }, T.admin);
+  assert.equal(v.escolas.length, 3);
+  assert.deepEqual(v.escolas.map((e) => e.n || 0).sort(), [0, 0, 2]);
+
+  // Duplicar a demonstração não leva a escola retirada (f1); a desativada (f3) vai.
+  const dup = await adm("sessoes.duplicar", { sessaoId: demo.id, slug: "integracao-demo-ficticia-copia" }, T.admin);
+  assert.deepEqual(dup.escolas.map((e) => e.id), [f3, "esc_outras"]);
+
+  // O rascunho perdeu a escola: o checklist mostra; salvar sem ela resolve.
+  const item = async () => (await adm("sessoes.checklist", { sessaoId: rasc.id }, T.admin)).find((i) => i.item === "Escolas existentes e ativas");
+  assert.equal((await item()).ok, false);
+  await adm("sessoes.salvar", { sessaoId: rasc.id, escolas: ["esc_cored"] }, T.admin);
+  assert.equal((await item()).ok, true);
+
+  // Auditoria: uma entrada por escola, com o motivo.
+  const aud = (await adm("auditoria.listar", { limite: 200 }, T.admin)).filter((x) => x.acao === "escolas.retirarFicticias");
+  assert.deepEqual(aud.map((x) => x.entidade.id).sort(), [f1, f2, f3].sort());
+  assert.ok(aud.every((x) => x.motivo === MOTIVO_R));
+
+  // Limpeza: os passos acima não deixam nada para trás.
+  await adm("sessoes.transicionar", { sessaoId: demo.id, transicao: "encerrar" }, T.admin);
+  for (const [sid, slug] of [[demo.id, SLUG_DEMO], [rasc.id, SLUG_RASC], [dup.id, "integracao-demo-ficticia-copia"]]) {
+    let ex;
+    let voltas = 0;
+    do {
+      ex = await adm("sessoes.excluir", { sessaoId: sid, confirmacao: true, motivo: "limpeza do passo das fictícias", confirmarSlug: slug }, T.admin);
+      voltas++;
+    } while (ex.haMais === true && voltas < 10);
+    assert.equal(ex.concluida, true, JSON.stringify(ex));
+  }
+  await fsdb.collection("caixa_sessoes").doc(SID_PRESA).delete();
+  await fsdb.collection("caixa_sessoes").doc(SID_ARQ).delete();
+  if (padraoAntes) await adm("config.salvar", { sessaoPadrao: padraoAntes }, T.admin);
+});
+
 await passo("duplicar e histórico entre sessões compatíveis (A22)", async () => {
   // Sessão criada antes de 09/12/2026 tem o limite do selo gravado (10 era o
   // padrão). Simula isso na origem: o CSV não muda e a cópia não o leva.

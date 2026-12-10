@@ -452,8 +452,23 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   facilitador. Rascunhos criados antes da lista mantêm as escolas que
   tinham: troque na página da sessão. As fictícias antigas ("Escola 1" a
   "Escola 10") não são mais criadas; se existirem, aparecem depois das reais
-  no catálogo e no seletor da sessão, e podem ser desativadas ou removidas na
-  aba Escolas. "Outras" também fica por último na invalidação por período.
+  no catálogo e no seletor da sessão. O botão "Retirar escolas fictícias"
+  da aba Escolas (ação `escolas.retirarFicticias`, só admin, com motivo)
+  tira todas de uma vez. Escola fictícia sai do catálogo mesmo se usada em
+  sessão de demonstração, em rascunho ou em sessão real arquivada direto do
+  rascunho, porque o checklist barra abrir sessão real com fictícia e a
+  sessão aberta guarda os rótulos congelados. Só sessão real que chegou a
+  abrir (`abertaEm`) segura a escola; nesse caso ela é apenas desativada, e
+  a resposta diz quais sessões a seguram (`presaPor`, em `desativadas`; nas
+  rodadas seguintes, em `jaInativas`). Para tirá-la de vez, exclua antes a
+  sessão que a segura, se for de teste. A resposta também
+  lista os rascunhos que usavam escola removida; na página do rascunho, um
+  aviso nomeia as escolas que saíram do catálogo, e o próximo salvar as
+  tira. Duplicar uma sessão não copia escola que saiu do catálogo. No
+  Histórico, a escola retirada continua na comparação por escola, marcada
+  "(fora do catálogo)". A mesma regra vale para "Remover do catálogo" de
+  uma fictícia; escola real continua sem remoção quando alguma sessão a
+  usa. "Outras" também fica por último na invalidação por período.
 - **Excluir sessão** (para limpar sessões de teste): ação `sessoes.excluir`
   (só admin), no fim da página da sessão. A sessão precisa estar em rascunho,
   encerrada ou arquivada; aberta, o servidor recusa. Primeiro a simulação

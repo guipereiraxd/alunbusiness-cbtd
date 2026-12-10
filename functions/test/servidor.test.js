@@ -447,14 +447,14 @@ test("permissões: regras do DESIGN §4/§6.3", () => {
   // palestrante: painel, modo, projeção; nada de envios, exportação, PII
   assert.equal(seg.permitido("painel.modo", "palestrante"), true);
   assert.equal(seg.permitido("apresentacao.criar", "palestrante"), true);
-  for (const a of ["envios.resumo", "suporte.buscar", "exportar.csv", "sessoes.transicionar", "titulares.excluir", "sessoes.excluir"]) {
+  for (const a of ["envios.resumo", "suporte.buscar", "exportar.csv", "sessoes.transicionar", "titulares.excluir", "sessoes.excluir", "escolas.salvar", "escolas.retirarFicticias"]) {
     assert.equal(seg.permitido(a, "palestrante"), false, a);
   }
   // suporte: envios.* exceto pausa (e teste/statusMail, que são do admin), suporte.*
   for (const a of ["envios.resumo", "envios.cancelar", "envios.reenviar", "suporte.buscar", "suporte.corrigirContato"]) {
     assert.equal(seg.permitido(a, "suporte"), true, a);
   }
-  for (const a of ["envios.pausa", "painel.modo", "exportar.csv", "submissoes.invalidar", "sessoes.salvar", "sessoes.excluir"]) {
+  for (const a of ["envios.pausa", "painel.modo", "exportar.csv", "submissoes.invalidar", "sessoes.salvar", "sessoes.excluir", "escolas.salvar", "escolas.retirarFicticias"]) {
     assert.equal(seg.permitido(a, "suporte"), false, a);
   }
 });
@@ -1281,6 +1281,199 @@ test("escolas oficiais: banco com outras escolas ganha a lista; fictícias ficam
     const real = await chamarAdmin("sessoes.criar", { titulo: "Real sem escolas", slug: "real-sem-escolas", data: "2026-12-10", demo: false });
     assert.deepEqual(real.escolas, []);
   });
+});
+
+test("escolas fictícias: só sessão real que chegou a abrir segura a fictícia; escola real continua presa a qualquer sessão", () => {
+  const segura = adminMod.sessaoSeguraEscola;
+  const fic = { ficticia: true };
+  const real = { ficticia: false };
+  const ABERTA_EM = { seconds: 1, nanoseconds: 0 };
+  for (const status of ["rascunho", "aberta", "encerrada", "arquivada", "excluindo"]) {
+    assert.equal(segura({ demo: true, status }, fic), false, `demo ${status}`);
+    assert.equal(segura({ demo: true, status, abertaEm: ABERTA_EM }, fic), false, `demo aberta antes, ${status}`);
+    assert.equal(segura({ demo: true, status }, real), true, `real em demo ${status}`);
+    assert.equal(segura({ demo: false, status }, real), true, `real em real ${status}`);
+    assert.equal(segura({ demo: false, status, abertaEm: ABERTA_EM }, fic), true, `real que abriu, ${status}`);
+  }
+  assert.equal(segura({ demo: false, status: "rascunho", abertaEm: null }, fic), false);
+  assert.equal(segura({ demo: false, status: "arquivada", abertaEm: null }, fic), false, "arquivada direto do rascunho não segura");
+  assert.equal(segura({ demo: false, status: "excluindo", abertaEm: null }, fic), false);
+  for (const status of ["aberta", "encerrada"]) assert.equal(segura({ demo: false, status, abertaEm: null }, fic), true, `${status} sem abertaEm`);
+  assert.equal(segura({ status: "aberta" }, fic), true, "sem o campo demo, conta como real");
+  assert.equal(segura({ demo: true, status: "aberta" }, {}), true, "sem o campo ficticia, conta como real");
+});
+
+test("escolas fictícias: retirarFicticias remove as soltas e as de demonstração/rascunho, desativa as presas e lista os rascunhos", async () => {
+  const fict = (i, extra = {}) => ({ nome: `Escola ${i}`, aliases: [], ativo: true, ordem: i, ficticia: true, historicoRotulos: [], ...extra });
+  const usando = (ids, extra) => ({
+    ...sessaoDeTeste(extra.status, extra),
+    escolas: ids.map((id, i) => ({ id, rotulo: `Rótulo ${id}`, codigo: extra.status === "rascunho" ? null : String.fromCharCode(65 + i), ordem: i + 1 })),
+    escolaIds: ids,
+  });
+  await comMemDb(
+    {
+      "caixa_escolas/esc_ficticia01": fict(1),
+      "caixa_escolas/esc_ficticia02": fict(2),
+      "caixa_escolas/esc_ficticia03": fict(3),
+      "caixa_escolas/esc_ficticia04": fict(4),
+      "caixa_escolas/esc_ficticia05": fict(5),
+      "caixa_escolas/esc_ficticia06": fict(6, { ativo: false }),
+      "caixa_escolas/esc_ficticia07": fict(7, { ativo: false }),
+      "caixa_escolas/esc_ficticia08": fict(8),
+      "caixa_escolas/esc_ficticia09": fict(9),
+      "caixa_escolas/esc_cored": { nome: "CORED", aliases: [], ativo: true, ordem: 1, ficticia: false, historicoRotulos: [] },
+      // A 08 está numa demonstração (id antes na ordem) E numa real que abriu: a real segura.
+      "caixa_sessoes/ses_aaaademo01": usando(["esc_ficticia08"], { status: "encerrada", demo: true, titulo: "Demo antiga" }),
+      "caixa_sessoes/ses_zzzzreal01": usando(["esc_ficticia08"], { status: "arquivada", demo: false, titulo: "Real arquivada depois de aberta", abertaEm: { seconds: 1, nanoseconds: 0 } }),
+      // A 10 tem a ordem invertida: a real que abriu vem antes da demonstração.
+      "caixa_escolas/esc_ficticia10": fict(10),
+      "caixa_sessoes/ses_aaaareal02": usando(["esc_ficticia10"], { status: "encerrada", demo: false, titulo: "Real que abriu antes", abertaEm: { seconds: 1, nanoseconds: 0 } }),
+      "caixa_sessoes/ses_zzzzdemo02": usando(["esc_ficticia10"], { status: "aberta", demo: true, titulo: "Demo depois" }),
+      // A 09 só está numa real arquivada direto do rascunho (nunca abriu): não segura.
+      "caixa_sessoes/ses_arqrasc01": usando(["esc_ficticia09"], { status: "arquivada", demo: false, titulo: "Real arquivada do rascunho", abertaEm: null }),
+      "caixa_sessoes/ses_demoaberta": usando(["esc_ficticia01", "esc_cored"], { status: "aberta", demo: true, titulo: "Demo aberta" }),
+      "caixa_sessoes/ses_rascdemo01": usando(["esc_ficticia02"], { status: "rascunho", demo: true, titulo: "Rascunho demo" }),
+      "caixa_sessoes/ses_rascreal01": usando(["esc_ficticia03", "esc_cored"], { status: "rascunho", demo: false, titulo: "Rascunho real" }),
+      "caixa_sessoes/ses_encerrada1": usando(["esc_ficticia04", "esc_ficticia07"], { status: "encerrada", demo: false, titulo: "Real encerrada" }),
+    },
+    async (banco) => {
+      await assert.rejects(chamarAdmin("escolas.retirarFicticias", { motivo: "Limpeza das escolas de teste" }), recusa("confirmacao"));
+      await assert.rejects(chamarAdmin("escolas.retirarFicticias", { confirmacao: true }), (e) => e.code === "invalid-argument");
+      assert.equal(banco.listar("caixa_escolas").length, 11, "recusa não apaga nada");
+
+      const r = await chamarAdmin("escolas.retirarFicticias", { confirmacao: true, motivo: "Limpeza das escolas de teste" });
+      assert.deepEqual(r.removidas.map((x) => x.id).sort(), ["esc_ficticia01", "esc_ficticia02", "esc_ficticia03", "esc_ficticia05", "esc_ficticia06", "esc_ficticia09"]);
+      assert.deepEqual(
+        r.desativadas,
+        [
+          { id: "esc_ficticia04", nome: "Escola 4", presaPor: [{ id: "ses_encerrada1", titulo: "Real encerrada" }] },
+          { id: "esc_ficticia08", nome: "Escola 8", presaPor: [{ id: "ses_zzzzreal01", titulo: "Real arquivada depois de aberta" }] },
+          { id: "esc_ficticia10", nome: "Escola 10", presaPor: [{ id: "ses_aaaareal02", titulo: "Real que abriu antes" }] },
+        ]
+      );
+      assert.deepEqual(r.jaInativas, [{ id: "esc_ficticia07", nome: "Escola 7", presaPor: [{ id: "ses_encerrada1", titulo: "Real encerrada" }] }], "a 07 já estava inativa: nada muda, mas a resposta diz quem a segura");
+      assert.deepEqual(r.rascunhos.map((x) => x.id).sort(), ["ses_rascdemo01", "ses_rascreal01"]);
+      assert.equal(r.rascunhos.find((x) => x.id === "ses_rascreal01").titulo, "Rascunho real");
+
+      for (const id of ["01", "02", "03", "05", "06", "09"]) assert.equal(banco.ler(`caixa_escolas/esc_ficticia${id}`), undefined, id);
+      assert.equal(banco.ler("caixa_escolas/esc_ficticia04").ativo, false);
+      assert.equal(banco.ler("caixa_escolas/esc_ficticia08").ativo, false, "a demonstração não libera a que a real segura");
+      assert.equal(banco.ler("caixa_escolas/esc_ficticia10").ativo, false, "nem com a ordem invertida");
+      assert.deepEqual(banco.ler("caixa_escolas/esc_ficticia07"), fict(7, { ativo: false }), "inativa e presa: intocada");
+      assert.equal(banco.ler("caixa_escolas/esc_cored").ativo, true, "escola real não é tocada");
+      // As sessões guardam os rótulos congelados; nada nelas muda.
+      assert.deepEqual(banco.ler("caixa_sessoes/ses_demoaberta").escolas[0], { id: "esc_ficticia01", rotulo: "Rótulo esc_ficticia01", codigo: "A", ordem: 1 });
+      assert.deepEqual(banco.ler("caixa_sessoes/ses_rascreal01").escolaIds, ["esc_ficticia03", "esc_cored"]);
+
+      const aud = auditoriaDe(banco).filter((a) => a.acao === "escolas.retirarFicticias");
+      assert.equal(aud.length, 9, "uma entrada por escola que mudou");
+      assert.ok(aud.every((a) => a.motivo === "Limpeza das escolas de teste" && a.entidade.tipo === "escola"));
+      assert.equal(aud.filter((a) => a.detalhes.removida === true).length, 6);
+
+      // O rascunho real perdeu a escola: o checklist mostra, e salvar sem ela resolve.
+      const ck = await chamarAdmin("sessoes.checklist", { sessaoId: "ses_rascreal01" });
+      assert.equal(ck.find((i) => i.item === "Escolas existentes e ativas").ok, false);
+
+      const de_novo = await chamarAdmin("escolas.retirarFicticias", { confirmacao: true, motivo: "Limpeza das escolas de teste" });
+      assert.deepEqual(de_novo.removidas, [], "idempotente");
+      assert.deepEqual(de_novo.desativadas, []);
+      assert.deepEqual(de_novo.rascunhos, []);
+      assert.deepEqual(de_novo.jaInativas.map((x) => x.id), ["esc_ficticia04", "esc_ficticia07", "esc_ficticia08", "esc_ficticia10"], "a segunda vez diz quem segura as que ficaram");
+      assert.equal(auditoriaDe(banco).filter((a) => a.acao === "escolas.retirarFicticias").length, 9);
+
+      // Duplicar a demonstração não leva a escola que saiu do catálogo.
+      const dup = await chamarAdmin("sessoes.duplicar", { sessaoId: "ses_demoaberta", slug: "demo-aberta-copia" });
+      assert.deepEqual(banco.ler(`caixa_sessoes/${dup.id}`).escolaIds, ["esc_cored"]);
+      assert.deepEqual(dup.escolas.map((e) => e.id), ["esc_cored"]);
+    }
+  );
+});
+
+test("escolas fictícias: retirarFicticias sem fictícias não grava nada; com muitas, passa de um lote", async () => {
+  await comMemDb({ "caixa_escolas/esc_cored": { nome: "CORED", aliases: [], ativo: true, ordem: 1, ficticia: false, historicoRotulos: [] } }, async (banco) => {
+    assert.deepEqual(await chamarAdmin("escolas.retirarFicticias", { confirmacao: true, motivo: "Nada a retirar" }), { removidas: [], desativadas: [], jaInativas: [], rascunhos: [] });
+    assert.equal(auditoriaDe(banco).filter((a) => a.acao === "escolas.retirarFicticias").length, 0);
+  });
+  const muitas = {};
+  for (let i = 1; i <= 160; i++) muitas[`caixa_escolas/esc_fic${String(i).padStart(4, "0")}`] = { nome: `Teste ${i}`, aliases: [], ativo: true, ordem: i, ficticia: true, historicoRotulos: [] };
+  await comMemDb(muitas, async (banco) => {
+    const orig = banco.runTransaction;
+    let transacoes = 0;
+    banco.runTransaction = (fn) => (transacoes++, orig(fn));
+    const r = await chamarAdmin("escolas.retirarFicticias", { confirmacao: true, motivo: "Limpeza em massa" });
+    assert.equal(r.removidas.length, 160);
+    assert.equal(transacoes, 2, "lotes de 150: a transação do Firestore aceita 500 escritas");
+    assert.equal(banco.listar("caixa_escolas").length, 0);
+  });
+  // Corrida: entre o plano e o 2º lote, outra chamada marca a 160 como real
+  // e apaga a 159. A 160 fica; a 159 não conta como removida por esta chamada.
+  await comMemDb(muitas, async (banco) => {
+    banco.aoGravar(() => {
+      banco.aoGravar(null);
+      banco._dados.set("caixa_escolas/esc_fic0160", { ...banco.ler("caixa_escolas/esc_fic0160"), ficticia: false });
+      banco._dados.delete("caixa_escolas/esc_fic0159");
+    });
+    const r = await chamarAdmin("escolas.retirarFicticias", { confirmacao: true, motivo: "Limpeza em massa" });
+    assert.equal(r.removidas.length, 158);
+    assert.equal(r.removidas.some((x) => x.id === "esc_fic0159" || x.id === "esc_fic0160"), false);
+    assert.equal(banco.ler("caixa_escolas/esc_fic0160").nome, "Teste 160", "virou real: a regra das fictícias não vale mais para ela");
+    assert.equal(auditoriaDe(banco).filter((a) => a.acao === "escolas.retirarFicticias").length, 158);
+  });
+});
+
+test("escolas fictícias: Remover do catálogo aceita fictícia de demonstração ou rascunho, recusa a presa e mantém a regra da escola real", async () => {
+  const fict = (i) => ({ nome: `Escola ${i}`, aliases: [], ativo: true, ordem: i, ficticia: true, historicoRotulos: [] });
+  const usando = (id, extra) => ({ ...sessaoDeTeste(extra.status, extra), escolas: [{ id, rotulo: id, codigo: null, ordem: 1 }], escolaIds: [id] });
+  await comMemDb(
+    {
+      "caixa_escolas/esc_ficticia01": fict(1),
+      "caixa_escolas/esc_ficticia02": fict(2),
+      "caixa_escolas/esc_ficticia03": fict(3),
+      "caixa_escolas/esc_ficticia04": fict(4),
+      "caixa_escolas/esc_ficticia05": fict(5),
+      "caixa_escolas/esc_ficticia06": fict(6),
+      "caixa_escolas/esc_cored": { nome: "CORED", aliases: [], ativo: true, ordem: 1, ficticia: false, historicoRotulos: [] },
+      // 04: demonstração (id antes) E real que abriu; 05: real arquivada direto do rascunho.
+      "caixa_sessoes/ses_aaaademo01": usando("esc_ficticia04", { status: "aberta", demo: true }),
+      "caixa_sessoes/ses_zzzzreal01": usando("esc_ficticia04", { status: "arquivada", demo: false, abertaEm: { seconds: 1, nanoseconds: 0 } }),
+      "caixa_sessoes/ses_arqrasc01": usando("esc_ficticia05", { status: "arquivada", demo: false, abertaEm: null }),
+      "caixa_sessoes/ses_rascdemo06": usando("esc_ficticia06", { status: "rascunho", demo: true }),
+      // 07: ordem invertida (a real que abriu vem antes da demonstração).
+      "caixa_escolas/esc_ficticia07": fict(7),
+      "caixa_sessoes/ses_aaaareal02": usando("esc_ficticia07", { status: "encerrada", demo: false, abertaEm: { seconds: 1, nanoseconds: 0 } }),
+      "caixa_sessoes/ses_zzzzdemo02": usando("esc_ficticia07", { status: "aberta", demo: true }),
+      "caixa_sessoes/ses_demoaberta": usando("esc_ficticia01", { status: "encerrada", demo: true }),
+      "caixa_sessoes/ses_rascreal01": usando("esc_ficticia02", { status: "rascunho", demo: false }),
+      "caixa_sessoes/ses_realabert1": usando("esc_ficticia03", { status: "aberta", demo: false }),
+      "caixa_sessoes/ses_demoreal01": usando("esc_cored", { status: "rascunho", demo: true }),
+    },
+    async (banco) => {
+      const rem = (id) => chamarAdmin("escolas.salvar", { escola: { id }, remover: true, motivo: "Limpeza das escolas de teste" });
+      assert.deepEqual(await rem("esc_ficticia01"), { id: "esc_ficticia01", removida: true });
+      assert.deepEqual(await rem("esc_ficticia02"), { id: "esc_ficticia02", removida: true });
+      await assert.rejects(rem("esc_ficticia03"), recusa("em_uso"));
+      await assert.rejects(rem("esc_ficticia04"), recusa("em_uso"), "a demonstração não libera a que a real segura");
+      await assert.rejects(rem("esc_ficticia07"), recusa("em_uso"), "nem com a ordem invertida");
+      assert.deepEqual(await rem("esc_ficticia05"), { id: "esc_ficticia05", removida: true }, "arquivada direto do rascunho não segura");
+      await assert.rejects(rem("esc_cored"), recusa("em_uso"), "escola real em rascunho de demonstração continua presa");
+      // Corrida: a escola deixa de ser fictícia entre a checagem de uso e a transação.
+      const orig = banco.runTransaction;
+      banco.runTransaction = (fn) => {
+        banco.runTransaction = orig;
+        banco._dados.set("caixa_escolas/esc_ficticia06", { ...banco.ler("caixa_escolas/esc_ficticia06"), ficticia: false });
+        return orig(fn);
+      };
+      await assert.rejects(rem("esc_ficticia06"), (e) => e.code === "aborted" && e.details && e.details.motivo === "mudou");
+      assert.ok(banco.ler("caixa_escolas/esc_ficticia06"), "nada apagado");
+      await assert.rejects(rem("esc_naoexiste"), (e) => e.code === "not-found");
+      assert.equal(banco.ler("caixa_escolas/esc_ficticia01"), undefined);
+      assert.equal(banco.ler("caixa_escolas/esc_ficticia02"), undefined);
+      assert.ok(banco.ler("caixa_escolas/esc_ficticia03"));
+      assert.ok(banco.ler("caixa_escolas/esc_cored"));
+      const aud = auditoriaDe(banco).filter((a) => a.acao === "escolas.salvar" && a.detalhes && a.detalhes.removida);
+      assert.deepEqual(aud.map((a) => a.detalhes.ficticia), [true, true, true]);
+    }
+  );
 });
 
 test("escolas oficiais: escola criada ou importada sem ordem entra antes de Outras", async () => {

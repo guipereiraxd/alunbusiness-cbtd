@@ -992,7 +992,12 @@ async function sessoesDuplicar(ctx, d) {
   const versoes = await versoesAtuais();
   const id = novoId("ses");
   const agora = agoraTs();
-  const escolas = (orig.escolas || []).map((e) => ({ id: e.id, rotulo: e.rotulo, codigo: null, ordem: e.ordem ?? null }));
+  // Escola que saiu do catálogo (fictícia retirada) não vai para a cópia: ela
+  // não aparece na escolha de escolas do rascunho e só travaria o checklist.
+  const noCatalogo = await escolasPorIds((orig.escolas || []).map((e) => e.id));
+  const escolas = (orig.escolas || [])
+    .filter((e) => noCatalogo[e.id])
+    .map((e) => ({ id: e.id, rotulo: e.rotulo, codigo: null, ordem: e.ordem ?? null }));
   // Do certificado de origem fica a configuração (título da palestra,
   // signatário, aprovação, atraso). A data por extenso acompanha a data nova
   // (senão a edição nova sairia com a data da anterior), e o teste refaz-se.
@@ -1565,6 +1570,91 @@ async function escolasListar() {
   return ordenarEscolas(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
 }
 
+/**
+ * A sessão impede que a escola saia do catálogo? Escola real: qualquer sessão
+ * que a use (o id precisa continuar existindo para corrigir o nome depois).
+ * Escola fictícia: só sessão real que chegou a abrir (abertaEm, gravado na
+ * abertura e nunca apagado; "aberta"/"encerrada" valem mesmo sem ele). O
+ * checklist barra abrir sessão real com fictícia, então na prática ela só está
+ * em sessão de demonstração, em rascunho ou em sessão real arquivada direto do
+ * rascunho; essas sessões guardam o rótulo congelado e não leem o catálogo
+ * depois de abertas (o rascunho perde a escola no próximo salvar, já que a
+ * escolha de escolas só mostra o que está no catálogo).
+ */
+function sessaoSeguraEscola(sessao, escola) {
+  if (!escola || escola.ficticia !== true) return true;
+  if (sessao.demo === true) return false;
+  return !!sessao.abertaEm || sessao.status === "aberta" || sessao.status === "encerrada";
+}
+
+// Por transação: cada escola grava até 2 documentos (escola + auditoria), e a
+// transação do Firestore aceita 500 escritas.
+const LOTE_RETIRAR = 150;
+
+/**
+ * Retira do catálogo todas as escolas fictícias (as antigas "Escola 1".."Escola
+ * 10" da semente e as importadas como fictícias). Remove as que nenhuma sessão
+ * segura (sessaoSeguraEscola) e só desativa as demais. Devolve também os
+ * rascunhos que usavam escola removida, para o admin rever as escolas deles.
+ */
+async function escolasRetirarFicticias(ctx, d) {
+  exigirConfirmacao(d);
+  const motivo = exigirMotivo(d.motivo);
+  const ficticias = (await escolasListar()).filter((e) => e.ficticia === true);
+  // jaInativas: presas (sessaoSeguraEscola) que já estavam inativas; nada muda
+  // nelas, mas a resposta diz quem as segura (senão o botão parece não agir).
+  const out = { removidas: [], desativadas: [], jaInativas: [], rascunhos: [] };
+  if (!ficticias.length) return out;
+
+  const sessoes = (await col("sessoes").select("escolaIds", "demo", "status", "abertaEm", "titulo").get()).docs.map((s) => ({ id: s.id, ...s.data() }));
+  const usosDe = (id) => sessoes.filter((s) => Array.isArray(s.escolaIds) && s.escolaIds.includes(id));
+  const plano = ficticias.map((e) => {
+    const presaPor = usosDe(e.id).filter((s) => sessaoSeguraEscola(s, e)).map((s) => ({ id: s.id, titulo: s.titulo || s.id }));
+    return { id: e.id, nome: e.nome, remover: presaPor.length === 0, presaPor };
+  });
+
+  const agora = agoraTs();
+  for (let i = 0; i < plano.length; i += LOTE_RETIRAR) {
+    const lote = plano.slice(i, i + LOTE_RETIRAR);
+    const feitos = await db().runTransaction(async (tx) => {
+      const snaps = [];
+      for (const p of lote) snaps.push(await tx.get(col("escolas").doc(p.id)));
+      const r = [];
+      const inativas = [];
+      for (let j = 0; j < lote.length; j++) {
+        const p = lote[j];
+        const s = snaps[j];
+        // Sumiu ou deixou de ser fictícia desde a leitura: fica como está.
+        if (!s.exists || s.get("ficticia") !== true) continue;
+        if (p.remover) {
+          tx.delete(s.ref);
+        } else if (s.get("ativo") !== false) {
+          tx.update(s.ref, { ativo: false, atualizadoEm: agora });
+        } else {
+          inativas.push(p);
+          continue;
+        }
+        r.push(p);
+      }
+      for (const p of r) {
+        await auditar(ctx, { entidade: { tipo: "escola", id: p.id }, motivo, detalhes: p.remover ? { removida: true, ficticia: true } : { campos: ["ativo"], ficticia: true } }, tx);
+      }
+      return { r, inativas };
+    });
+    for (const p of feitos.r) {
+      if (p.remover) out.removidas.push({ id: p.id, nome: p.nome });
+      else out.desativadas.push({ id: p.id, nome: p.nome, presaPor: p.presaPor });
+    }
+    for (const p of feitos.inativas) out.jaInativas.push({ id: p.id, nome: p.nome, presaPor: p.presaPor });
+  }
+
+  const removidas = new Set(out.removidas.map((p) => p.id));
+  out.rascunhos = sessoes
+    .filter((s) => s.status === "rascunho" && (s.escolaIds || []).some((id) => removidas.has(id)))
+    .map((s) => ({ id: s.id, titulo: s.titulo || s.id }));
+  return out;
+}
+
 function limparAliases(v) {
   if (!Array.isArray(v)) return [];
   return [...new Set(v.map((a) => textoLimpo(a, 150)).filter((a) => a.length >= 2))].slice(0, 20);
@@ -1604,17 +1694,27 @@ async function escolasSalvar(ctx, d) {
   const ref = col("escolas").doc(e.id);
 
   if (d.remover === true || e.remover === true) {
-    // Remoção só se nenhuma sessão usa a escola: com submissão, o id precisa
-    // continuar existindo (desative em vez de remover).
-    const usos = await col("sessoes").where("escolaIds", "array-contains", e.id).limit(1).get();
-    if (!usos.empty) {
+    // Remoção só se nenhuma sessão segura a escola (sessaoSeguraEscola): com
+    // submissão real, o id precisa continuar existindo (desative em vez de
+    // remover). Escola fictícia só é segurada por sessão real já aberta.
+    const pre = await ref.get();
+    if (!pre.exists) throw erro("not-found", "Escola não encontrada.");
+    const ficticia = pre.get("ficticia") === true;
+    const usos = ficticia
+      ? await col("sessoes").where("escolaIds", "array-contains", e.id).select("demo", "status", "abertaEm").get()
+      : await col("sessoes").where("escolaIds", "array-contains", e.id).limit(1).get();
+    if (usos.docs.some((s) => sessaoSeguraEscola(s.data(), { ficticia }))) {
       throw erro("failed-precondition", "Escola usada em sessão não pode ser removida. Desative-a.", { motivo: "em_uso" });
     }
     await db().runTransaction(async (tx) => {
       const s = await tx.get(ref);
       if (!s.exists) throw erro("not-found", "Escola não encontrada.");
+      // A regra de uso acima dependeu de a escola ser (ou não) fictícia.
+      if ((s.get("ficticia") === true) !== ficticia) {
+        throw erro("aborted", "A escola mudou enquanto era removida. Tente de novo.", { motivo: "mudou" });
+      }
       tx.delete(ref);
-      await auditar(ctx, { entidade: { tipo: "escola", id: e.id }, motivo: textoLimpo(d.motivo, 500) || null, detalhes: { removida: true } }, tx);
+      await auditar(ctx, { entidade: { tipo: "escola", id: e.id }, motivo: textoLimpo(d.motivo, 500) || null, detalhes: { removida: true, ficticia } }, tx);
     });
     return { id: e.id, removida: true };
   }
@@ -2743,6 +2843,7 @@ const ACOES = {
   "escolas.salvar": escolasSalvar,
   "escolas.importarPrevia": escolasImportarPrevia,
   "escolas.importarConfirmar": escolasImportarConfirmar,
+  "escolas.retirarFicticias": escolasRetirarFicticias,
   "benchmarks.listar": benchmarksListar,
   "benchmarks.criarVersao": benchmarksCriarVersao,
   "roi.listar": roiListar,
@@ -2793,6 +2894,7 @@ async function admin(request) {
 module.exports = {
   admin,
   ACOES,
+  sessaoSeguraEscola,
   garantirSementes,
   garantirEscolasOficiais,
   versoesAtuais,

@@ -1308,7 +1308,14 @@
     if (!vis.length) {
       return htmlVazio("Nenhuma escola cadastrada. Cadastre na aba Escolas ou use “Preparar referências e escolas” na lista de sessões.");
     }
-    return '<p class="cxa-nota">Marque as escolas que aparecem no cadastro do participante. A ordem do dropdown é alfabética, com “Outras” por último; os códigos anônimos são sorteados ao abrir.</p>' +
+    // Escola da sessão que saiu do catálogo (fictícia retirada) não tem caixa
+    // para marcar: o aviso diz quais são, e o próximo salvar as tira.
+    var idsCat = cat.map(function (e) { return e.id; });
+    var fora = (s.escolas || []).filter(function (e) { return idsCat.indexOf(e.id) < 0; });
+    return (fora.length ? '<p class="cxa-alerta cxa-alerta--aviso">' + (fora.length === 1 ? "Esta escola saiu" : "Estas escolas saíram") +
+        " do catálogo e " + (fora.length === 1 ? "sai" : "saem") + " da sessão ao salvar: " +
+        esc(fora.map(function (e) { return e.rotulo || e.id; }).join(", ")) + ".</p>" : "") +
+      '<p class="cxa-nota">Marque as escolas que aparecem no cadastro do participante. A ordem do dropdown é alfabética, com “Outras” por último; os códigos anônimos são sorteados ao abrir.</p>' +
       '<p class="cxa-barra">' + btn("escolasTodas", "Marcar todas") + btn("escolasNenhuma", "Desmarcar todas") + "</p>" +
       '<div class="cxa-escolas-sel" role="group" aria-label="Escolas da sessão">' + vis.map(function (e) {
         return '<label class="cxa-check"><input type="checkbox" class="cf-escola" value="' + esc(e.id) + '"' +
@@ -2968,9 +2975,9 @@
      Aba Escolas
      --------------------------------------------------------------------- */
   RENDER.escolas = function (vista, id, g) {
-    vista.innerHTML = cabecalho("Escolas", "Catálogo de escolas temáticas. O ID nunca muda; corrigir o nome oficial exige motivo e fica no histórico. Escola com respostas não é removida: desative.") +
+    vista.innerHTML = cabecalho("Escolas", "Catálogo de escolas temáticas. O ID nunca muda; corrigir o nome oficial exige motivo e fica no histórico. Escola usada em sessão não é removida: desative. Fictícias saem todas de uma vez com “Retirar escolas fictícias”.") +
       '<div class="cxa-barra">' + btn("novaEscola", "Nova escola", "pri") + btn("recarregar", "Atualizar") + "</div>" +
-      '<div id="es-form"></div><div id="es-lista">' + htmlCarregando("Carregando escolas…") + "</div>" +
+      '<div id="es-form"></div><div id="es-retirada"></div><div id="es-lista">' + htmlCarregando("Carregando escolas…") + "</div>" +
       '<section class="cxa-sec" aria-labelledby="h-imp"><h2 id="h-imp">Importar CSV</h2>' +
         '<p class="cxa-nota">Uma escola por linha, separador “;” ou “,”. Primeira coluna: nome oficial (linha de cabeçalho opcional). A prévia separa novas, duplicadas (comparação sem acento e sem maiúsculas) e inválidas antes de gravar.</p>' +
         '<form class="cxa-form" data-form="importarPrevia" onsubmit="return false" novalidate><div class="cxa-grade">' +
@@ -2993,7 +3000,11 @@
   function desenharEscolas() {
     var l = ST.escolasLista;
     if (!l.length) { $("es-lista").innerHTML = htmlVazio("Nenhuma escola cadastrada. Crie uma, importe um CSV ou use “Preparar referências e escolas” na aba Sessões."); return; }
-    var h = '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab"><caption class="vh">Escolas cadastradas</caption><thead><tr>' +
+    var nFic = l.filter(function (e) { return e.ficticia === true; }).length;
+    var h = (nFic ? '<div class="cxa-alerta cxa-alerta--aviso"><p>' + nFic + (nFic === 1 ? " escola fictícia" : " escolas fictícias") +
+        " no catálogo (de teste: não entram em sessão real). A semente não cria mais fictícias; agora elas só entram por importação de CSV marcada como fictícia. O botão tira todas de uma vez; a que estiver em sessão real que chegou a abrir só fica desativada, e a resposta diz qual sessão a segura.</p>" +
+        '<p class="cxa-barra">' + btn("retirarFicticias", "Retirar escolas fictícias", "perigo", { n: nFic }) + "</p></div>" : "") +
+      '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab"><caption class="vh">Escolas cadastradas</caption><thead><tr>' +
       '<th scope="col">Ordem</th><th scope="col">Nome oficial</th><th scope="col">ID</th><th scope="col">Situação</th>' +
       '<th scope="col">Aliases</th><th scope="col">Correções de nome</th><th scope="col"><span class="vh">Ações</span></th></tr></thead><tbody>';
     l.forEach(function (e) {
@@ -3022,7 +3033,9 @@
       (nova ? "" : campo({ id: "es-motivo", rotulo: "Motivo da correção (obrigatório se o nome mudar)", tipo: "textarea", max: 400, largo: true })) +
       '</div><div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">' + (nova ? "Criar escola" : "Salvar") + "</button>" +
       btn("fecharEscola", "Cancelar") + (nova ? "" : btn("removerEscola", "Remover do catálogo", "perigo", { id: e.id })) + "</div>" +
-      (nova ? "" : '<p class="cxa-nota">Remover só funciona para escola que nenhuma sessão usa. Com sessão ou respostas, desmarque “Ativa”.</p>') + "</form>";
+      (nova ? "" : '<p class="cxa-nota">' + (e.ficticia
+        ? "Escola fictícia pode ser removida mesmo se usada em sessão de demonstração ou em rascunho; só sessão real já aberta impede (aí desmarque “Ativa”)."
+        : "Remover só funciona para escola que nenhuma sessão usa. Com sessão ou respostas, desmarque “Ativa”.") + "</p>") + "</form>";
     $("es-nome").focus();
   }
   ACOES.novaEscola = function () { formEscola(null); };
@@ -3035,13 +3048,54 @@
     var id = el.getAttribute("data-id"), e = ST.escolaEditando; if (!id || !e) return;
     dialogo({
       titulo: "Remover “" + (e.nome || id) + "” do catálogo?",
-      texto: ["Só é possível se nenhuma sessão usa esta escola; caso contrário o servidor recusa e o caminho é desativar.", "A remoção não pode ser desfeita."],
+      texto: [e.ficticia
+                ? "Escola fictícia: sai do catálogo mesmo se usada em sessão de demonstração ou em rascunho. Só sessão real já aberta impede; aí o caminho é desativar."
+                : "Só é possível se nenhuma sessão usa esta escola; caso contrário o servidor recusa e o caminho é desativar.",
+              "A remoção não pode ser desfeita."],
       campos: [MOTIVO], rotuloOk: "Remover escola", perigo: true,
       executar: function (v) { return admin("escolas.salvar", { escola: { id: id }, remover: true, motivo: v.motivo }); }
     }).then(function (x) {
       if (!x) return;
       ST.escolaEditando = null; $("es-form").innerHTML = "";
       anunciar("Escola removida do catálogo.");
+      carregarEscolas(ST.geracao);
+    });
+  };
+  ACOES.retirarFicticias = function () {
+    var fic = (ST.escolasLista || []).filter(function (e) { return e.ficticia === true; });
+    if (!fic.length) return;
+    dialogo({
+      titulo: "Retirar " + (fic.length === 1 ? "a escola fictícia" : "as " + fic.length + " escolas fictícias") + " do catálogo?",
+      texto: [fic.map(function (e) { return e.nome || e.id; }).join(", ") + ".",
+              "Elas saem do catálogo e da escolha de escolas das sessões. Sessões de demonstração já abertas ou encerradas guardam os nomes que tinham.",
+              "Se alguma estiver em sessão real que chegou a abrir, ela só é desativada.",
+              "A remoção não pode ser desfeita. Para ter escolas de teste de novo, importe um CSV marcado como fictício."],
+      campos: [MOTIVO], rotuloOk: "Retirar escolas", perigo: true,
+      executar: function (v) { return admin("escolas.retirarFicticias", { confirmacao: true, motivo: v.motivo }); }
+    }).then(function (x) {
+      if (!x) return;
+      var r = x.resposta || {};
+      var rem = lista(r.removidas, []), des = lista(r.desativadas, []), ina = lista(r.jaInativas, []), ras = lista(r.rascunhos, []);
+      // O formulário aberto de uma fictícia pode ser de uma escola que saiu
+      // (ou que, salvo com "Ativa" marcado, voltaria a ficar ativa). O de
+      // escola real ou nova fica como está.
+      if (ST.escolaEditando && ST.escolaEditando.ficticia === true) { ST.escolaEditando = null; $("es-form").innerHTML = ""; }
+      var linkSessao = function (y) {
+        return '<a class="cxa-lk" href="#/sessoes/' + encodeURIComponent(y.id) + '">' + esc(y.titulo || y.id) + "</a>";
+      };
+      var partes = [];
+      if (rem.length) partes.push(rem.length + (rem.length === 1 ? " removida" : " removidas"));
+      if (des.length) partes.push(des.length + (des.length === 1 ? " desativada (usada em sessão real que chegou a abrir)" : " desativadas (usadas em sessão real que chegou a abrir)"));
+      if (ina.length) partes.push(ina.length + (ina.length === 1 ? " já estava inativa e continua (usada em sessão real que chegou a abrir)" : " já estavam inativas e continuam (usadas em sessão real que chegou a abrir)"));
+      var resumo = partes.length ? "Escolas fictícias: " + partes.join("; ") + "." : "Nenhuma escola fictícia mudou.";
+      var presas = des.concat(ina);
+      $("es-retirada").innerHTML = '<div class="cxa-alerta cxa-alerta--ok"><p>' + esc(resumo) + "</p>" +
+        (presas.length ? "<p>Para tirar estas do catálogo, exclua antes a sessão que as segura (se for de teste):</p><ul>" + presas.map(function (d) {
+          return "<li>" + esc(d.nome || d.id) + ": segura por " + lista(d.presaPor, []).map(linkSessao).join(", ") + "</li>";
+        }).join("") + "</ul>" : "") +
+        (ras.length ? "<p>" + (ras.length === 1 ? "Este rascunho usava" : "Estes rascunhos usavam") +
+          " escola removida; revise as escolas antes de abrir: " + ras.map(linkSessao).join(", ") + ".</p>" : "") + "</div>";
+      anunciar(resumo);
       carregarEscolas(ST.geracao);
     });
   };
@@ -3558,6 +3612,7 @@
       if (!vivo(g)) return;
       ST.historico = lista(rs[0], ["sessoes", "resumos", "itens"]).map(function (x) { if (!x.sessaoId && x.id) x.sessaoId = x.id; return x; });
       ST.escolasLista = lista(rs[1], ["escolas", "itens"]);
+      ST.catalogoHistoricoOk = Array.isArray(rs[1]) || !!(rs[1] && (Array.isArray(rs[1].escolas) || Array.isArray(rs[1].itens)));
       desenharHistorico();
     }).catch(function (e) { if (vivo(g)) $("hi-lista").innerHTML = htmlErro(e, "recarregar"); });
   };
@@ -3587,8 +3642,25 @@
       campo({ id: "hi-a", rotulo: "Edição A", tipo: "select", opcoes: ops, valor: ops[1] ? ops[1][0] : ops[0][0] }) +
       campo({ id: "hi-b", rotulo: "Edição B", tipo: "select", opcoes: ops, valor: ops[0][0] }) +
       campo({ id: "hi-escola", rotulo: "Escola (mesmo ID nas duas edições)", tipo: "select", valor: "",
-              opcoes: [["", "Caixa (todas as escolas)"]].concat((ST.escolasLista || []).map(function (e) { return [e.id, e.nome || e.id]; })) }) +
+              opcoes: [["", "Caixa (todas as escolas)"]].concat(opcoesEscolaHistorico(l)) }) +
       '</div><div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Comparar</button></div></form>';
+  }
+  /* Escolas para comparar: o catálogo e, depois, as que só existem nas
+     edições (fictícia retirada do catálogo continua nas demonstrações). */
+  function opcoesEscolaHistorico(l) {
+    var ops = (ST.escolasLista || []).map(function (e) { return [e.id, e.nome || e.id]; });
+    var vistos = {}, extras = [];
+    ops.forEach(function (o) { vistos[o[0]] = true; });
+    (l || []).forEach(function (x) {
+      Object.keys(x.escolas || {}).forEach(function (id) {
+        if (vistos[id]) return;
+        vistos[id] = true;
+        // Sem o catálogo (falhou ao carregar), não dá para dizer o que saiu dele.
+        extras.push([id, String((x.escolas[id] && x.escolas[id].rotulo) || id) + (ST.catalogoHistoricoOk ? " (fora do catálogo)" : "")]);
+      });
+    });
+    extras.sort(function (a, b) { return a[1].localeCompare(b[1], "pt-BR", { numeric: true, sensitivity: "base" }); });
+    return ops.concat(extras);
   }
   var STATUS_PONTO = { elegivel: "com respostas", sem_respostas: "sem respostas", ausente: "escola fora desta edição" };
   /* Forma de compararSessoes(): compatível → pontos + variações; senão "lado" sem variação. */
