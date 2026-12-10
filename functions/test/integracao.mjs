@@ -206,12 +206,19 @@ await passo("acesso: sem login e sem papel são barrados (A23)", async () => {
   await falha("caixaAdmin", { acao: "acao.que.nao.existe", dados: {} }, T.admin, "INVALID_ARGUMENT");
 });
 
-await passo("sementes: benchmarks (modelo anterior), os dois modelos de ROI e Escola 1…10 fictícias", async () => {
+await passo("sementes: benchmarks (modelo anterior), os dois modelos de ROI e a lista oficial de escolas (14 + Outras)", async () => {
   const r = await adm("sementes.garantir", {}, T.admin);
   assert.equal(r.benchmarks.length, 2);
   assert.deepEqual([...r.roi].sort(), ["roi-calculadora-v1", "roi-v1"]);
   assert.deepEqual(r.benchmarksAtualizados, []);
-  assert.equal(r.escolas, 10);
+  assert.equal(r.escolas, 15);
+  const oficiais = await adm("escolas.listar", {}, T.admin);
+  assert.deepEqual(
+    oficiais.map((e) => e.nome),
+    ["CORED", "DIAUD", "DIJUR", "VIART", "VICOR", "VIFIC", "VIGOV", "VIHAB", "VISOL", "VIMAR", "VINAT", "VIPES", "VISUC", "VIVAR", "Outras"]
+  );
+  assert.ok(oficiais.every((e) => e.ativo === true && e.ficticia === false));
+  assert.equal(oficiais.find((e) => e.nome === "Outras").id, "esc_outras");
   const r2 = await adm("sementes.garantir", {}, T.admin);
   assert.equal(r2.escolas, 0, "idempotente");
   assert.deepEqual(r2.roi, []);
@@ -236,16 +243,19 @@ await passo("sementes: benchmarks (modelo anterior), os dois modelos de ROI e Es
 });
 
 await passo("escolas: importação CSV com prévia (novas/duplicadas/inválidas) e confirmação", async () => {
-  const csv = "nome;apelido\nEscola de Negócios Alfa;Alfa\nEscola de Tecnologia Beta\nEscola de Gestão Gama\nEscola de Varejo Delta\nEscola de Crédito Épsilon\nEscola de Habitação Zeta\nescola de negocios alfa\nESCOLA 1\nX\n";
+  const csv = "nome;apelido\nEscola de Negócios Alfa;Alfa\nEscola de Tecnologia Beta\nEscola de Gestão Gama\nEscola de Varejo Delta\nEscola de Crédito Épsilon\nEscola de Habitação Zeta\nescola de negocios alfa\ncored\nX\n";
   const p = await adm("escolas.importarPrevia", { csv }, T.admin);
   assert.equal(p.novas.length, 6);
-  assert.equal(p.duplicadas.length, 2, "repetida no arquivo + 'Escola 1' já existente");
+  assert.equal(p.duplicadas.length, 2, "repetida no arquivo + 'CORED' já existente");
   assert.equal(p.invalidas.length, 1);
   const c = await adm("escolas.importarConfirmar", { csv }, T.admin);
   assert.equal(c.criadas.length, 6);
   T.escolasReais = c.criadas; // [{id, nome}]
   const lista = await adm("escolas.listar", {}, T.admin);
-  assert.equal(lista.length, 16);
+  assert.equal(lista.length, 21);
+  // As importadas entram depois das oficiais e antes de "Outras".
+  assert.deepEqual(lista.slice(14).map((e) => e.nome), ["Escola de Negócios Alfa", "Escola de Tecnologia Beta", "Escola de Gestão Gama", "Escola de Varejo Delta", "Escola de Crédito Épsilon", "Escola de Habitação Zeta", "Outras"]);
+  assert.deepEqual(lista.slice(14, 20).map((e) => e.ordem), [15, 16, 17, 18, 19, 20]);
 });
 
 await passo("sessão real: criar, checklist barra abertura sem marca/teste", async () => {
@@ -253,7 +263,8 @@ await passo("sessão real: criar, checklist barra abertura sem marca/teste", asy
   T.sid = s.id;
   assert.match(s.id, /^ses_/);
   assert.equal(s.status, "rascunho");
-  assert.equal(s.escolas.length, 6, "sessão real começa só com escolas não fictícias");
+  assert.equal(s.escolas.length, 21, "sessão real nasce com a lista oficial e as importadas");
+  assert.ok(s.escolas.some((e) => e.id === "esc_outras"), "com a opção Outras");
   assert.equal(s.certificado.atrasoMinutos, 30);
   // Sem número mínimo por escola (09/12/2026): a sessão nasce sem k.
   assert.equal("k" in s.privacidade, false);
@@ -304,7 +315,7 @@ await passo("abrir: checklist ok, códigos sorteados, versões congeladas, sess�
   const r = await adm("sessoes.transicionar", { sessaoId: T.sid, transicao: "abrir" }, T.admin);
   assert.equal(r.status, "aberta");
   const s = r.sessao;
-  assert.deepEqual(s.escolas.map((e) => e.codigo).sort(), ["A", "B", "C", "D", "E", "F"]);
+  assert.deepEqual(s.escolas.map((e) => e.codigo).sort(), "ABCDEFGHIJKLMNOPQRSTU".split(""));
   assert.equal(s.versoes.questionario, "q-caixa-v2");
   assert.equal(s.versoes.praticas, "prat-v3");
   assert.equal(s.versoes.pontuacao, "pont-v1");
@@ -324,7 +335,14 @@ await passo("público: landing da sessão padrão e por slug, sem pontos nem pó
   for (const r of [a, b]) {
     assert.equal(r.disponivel, true);
     assert.equal(r.sessao.id, T.sid);
-    assert.equal(r.escolas.length, 6);
+    assert.equal(r.escolas.length, 21);
+    assert.deepEqual(
+      r.escolas.map((e) => e.rotulo),
+      ["CORED", "DIAUD", "DIJUR", "Escola de Crédito Épsilon", "Escola de Gestão Gama", "Escola de Habitação Zeta", "Escola de Negócios Alfa", "Escola de Tecnologia Beta", "Escola de Varejo Delta",
+        "VIART", "VICOR", "VIFIC", "VIGOV", "VIHAB", "VIMAR", "VINAT", "VIPES", "VISOL", "VISUC", "VIVAR", "Outras"],
+      "ordem alfabética, Outras por último"
+    );
+    assert.deepEqual(r.escolas[r.escolas.length - 1], { id: "esc_outras", rotulo: "Outras" });
     assert.equal(r.questionario.perguntas.length, 10);
     for (const p of r.questionario.perguntas) for (const o of p.opcoes) assert.deepEqual(Object.keys(o).sort(), ["id", "texto"]);
     const json = JSON.stringify(r).toLowerCase();
@@ -473,8 +491,13 @@ await passo("carga do roteiro: escola A com 6, escola B com 4, escola C com 1", 
 });
 
 function semNomesReais(json) {
-  for (const e of T.escolasReais) assert.equal(json.includes(e.nome), false, `nome real "${e.nome}" exposto`);
-  for (const e of T.escolasReais) assert.equal(json.includes(e.id), false, `escolaId real ${e.id} exposto`);
+  // Todas as escolas da sessão real, inclusive as oficiais que recebem as
+  // respostas do roteiro. "Outras" só pelo id: o texto aparece em avisos.
+  const nomes = [...T.escolasReais.map((e) => e.nome), ...(T.escolas || []).filter((e) => e.id !== "esc_outras").map((e) => e.rotulo)];
+  const ids = [...T.escolasReais, ...(T.escolas || [])].map((e) => e.id);
+  assert.ok(ids.includes("esc_cored") && ids.includes("esc_outras"), "a guarda cobre as oficiais");
+  for (const n of new Set(nomes)) assert.equal(json.includes(n), false, `nome real "${n}" exposto`);
+  for (const id of new Set(ids)) assert.equal(json.includes(id), false, `escolaId real ${id} exposto`);
   for (const w of ["@x.com", "Pessoa A", "João", "Dupla"]) assert.equal(json.includes(w), false, `PII "${w}" exposta`);
 }
 
@@ -488,11 +511,11 @@ await passo("painel (admin): toda escola com respostas aparece, total Caixa com 
   semNomesReais(json);
   assert.equal(v.sessao.modo, "anonimo");
   assert.equal("k" in v.sessao, false);
-  assert.equal(v.escolas.length, 6);
+  assert.equal(v.escolas.length, 21);
   const porStatus = (s) => v.escolas.filter((e) => e.status === s);
   assert.equal(porStatus("elegivel").length, 3, "A com 6, B com 4 e C com 1");
   assert.equal(porStatus("aguardando").length, 0);
-  assert.equal(porStatus("sem_respostas").length, 3);
+  assert.equal(porStatus("sem_respostas").length, 18);
   const [a, b, c] = [0, 1, 2].map((i) => escolaDoCodigo(v, i));
   assert.equal(a.n, 6);
   // Médias da escola A: (22+30+20+15+40+25)/60 = 152/60
@@ -803,7 +826,7 @@ await passo("encerrar: landing avisa, novas conclusões bloqueadas, jobs seguem 
 await passo("sessão demo: só destinatários de teste geram envio; nominal com autorização", async () => {
   const s = await adm("sessoes.criar", { titulo: "Integração — demo", slug: "integracao-demo", data: "2026-12-09", demo: true }, T.admin);
   T.sidDemo = s.id;
-  assert.equal(s.escolas.length, 16, "demo aceita fictícias");
+  assert.equal(s.escolas.length, 21, "demo também nasce com a lista oficial e as importadas");
   await adm("sessoes.salvar", { sessaoId: s.id, privacidade: { nominalPermitido: true }, certificado: { marcaAprovada: true } }, T.admin);
   await adm("sessoes.testeDestinatarios", { sessaoId: s.id, emails: ["autorizado@example.com"] }, T.admin);
   await falha("caixaAdmin", { acao: "sessoes.testeDestinatarios", dados: { sessaoId: T.sid, emails: ["x@y.com"] } }, T.admin, "FAILED_PRECONDITION");

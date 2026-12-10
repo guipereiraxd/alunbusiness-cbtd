@@ -15,7 +15,7 @@ layout: none
        ("Refused to execute inline script ... 'sha256-...'"). connect-src:
        funções (*.cloudfunctions.net; o id do projeto fica fora do repositório)
        e o emulador local (127.0.0.1:5001, só com ?emu=1 em localhost). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-mDdtBVce7j5/dnjOKmfnq/opF7Fa2zRXnjBPfRzQZb0='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-MWtSri8ZFqt/DzQQa2rKUDdztEynN8Qz3sTtjFnd1XU='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Diagnóstico · Caixa × Alun Business</title>
   <meta name="description" content="Dez perguntas sobre a realidade atual da sua escola temática.">
@@ -470,6 +470,12 @@ layout: none
         o.value = e.id; o.textContent = e.rotulo;
         sel.appendChild(o);
       });
+      // A ordem vem do servidor (alfabética, "Outras" por último). Com a
+      // opção "Outras" na sessão, a dica aponta para ela.
+      var outras = E.escolaPorId.esc_outras;
+      $("cad-escola-dica").textContent = outras ?
+        "Não encontrou sua escola? Escolha “" + outras.rotulo + "”." :
+        "Não encontrou sua escola? Procure o facilitador.";
     }
 
     // Monta o aviso curto e transforma "aviso de privacidade" em link (nova

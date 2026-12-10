@@ -30,6 +30,7 @@ const config = require("../src/config");
 const prontidao = require("../src/prontidao");
 const conteudoQ = require("../src/conteudo/questionario");
 const { AVISO_PRIVACIDADE } = require("../src/conteudo/aviso");
+const { ESCOLAS_OFICIAIS, SIGLAS, ESCOLA_OUTRAS_ID, proximaOrdem, outrasPorUltimo } = require("../src/conteudo/escolas");
 
 // ---------------------------------------------------------------------------
 // Firestore falso mínimo (só leitura de documentos por caminho).
@@ -769,7 +770,9 @@ test("público: caixaSessaoPublica não expõe pontos nem nada da etapa pós-env
     status: "aberta",
     demo: false,
     escolas: [
+      { id: "esc_outras", rotulo: "Outras", codigo: "C", ordem: 99 },
       { id: "esc_bbbbbb", rotulo: "Escola 10", codigo: "A", ordem: 2 },
+      { id: "esc_viart", rotulo: "VIART", codigo: "D", ordem: 3 },
       { id: "esc_aaaaaa", rotulo: "Escola 2", codigo: "B", ordem: 1 },
     ],
     versoes: { questionario: VERSAO_Q, pontuacao: "pont-v1", praticas: "prat-v2", roi: "roi-calculadora-v1" },
@@ -791,7 +794,7 @@ test("público: caixaSessaoPublica não expõe pontos nem nada da etapa pós-env
     assert.equal(r.disponivel, true);
     assert.deepEqual(Object.keys(r).sort(), ["aviso", "disponivel", "escolas", "questionario", "sessao"]);
     assert.deepEqual(Object.keys(r.sessao).sort(), ["id", "slug", "titulo"]);
-    assert.deepEqual(r.escolas.map((e) => e.rotulo), ["Escola 2", "Escola 10"], "ordem alfabética natural");
+    assert.deepEqual(r.escolas.map((e) => e.rotulo), ["Escola 2", "Escola 10", "VIART", "Outras"], "ordem alfabética natural, Outras por último");
     assert.deepEqual(Object.keys(r.escolas[0]).sort(), ["id", "rotulo"], "sem código anônimo nem ordem");
     assert.equal(r.questionario.versao, "q-caixa-v2");
     assert.equal(r.questionario.perguntas.length, 10);
@@ -953,7 +956,7 @@ test("admin: sementes gravam os dois modelos de ROI e corrigem só rótulo, nota
       assert.deepEqual([...r.roi].sort(), ["roi-calculadora-v1", "roi-v1"]);
       assert.deepEqual(r.benchmarks, []);
       assert.deepEqual(r.benchmarksAtualizados, ["br-educorp-v1"]);
-      assert.equal(r.escolas, 10);
+      assert.equal(r.escolas, ESCOLAS_OFICIAIS.length);
 
       const docBr = banco.ler("caixa_benchmarks/br-educorp-v1");
       assert.equal(docBr.rotulo, br.rotulo);
@@ -1185,6 +1188,239 @@ test("admin: checklist sem item de k; sessão sem k, com privacidade vazia ou co
       assert.deepEqual(itens.ses_privvazia1, itens.ses_semprivac1);
       assert.deepEqual(itens.ses_klegado001, itens.ses_semprivac1);
       assert.deepEqual(itens.ses_klegado050, itens.ses_semprivac1);
+    }
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Escolas oficiais (lista recebida em 10/12/2026) e a opção "Outras"
+// ---------------------------------------------------------------------------
+
+const NOMES_OFICIAIS = ["CORED", "DIAUD", "DIJUR", "VIART", "VICOR", "VIFIC", "VIGOV", "VIHAB", "VISOL", "VIMAR", "VINAT", "VIPES", "VISUC", "VIVAR", "Outras"];
+
+test("escolas oficiais: 14 siglas na ordem recebida, mais Outras por último, com ids fixos", () => {
+  assert.deepEqual(ESCOLAS_OFICIAIS.map((e) => e.nome), NOMES_OFICIAIS);
+  assert.equal(SIGLAS.length, 14);
+  assert.deepEqual(ESCOLAS_OFICIAIS.map((e) => e.ordem), [...Array.from({ length: 14 }, (_, i) => i + 1), 99]);
+  assert.equal(ESCOLAS_OFICIAIS[14].id, ESCOLA_OUTRAS_ID);
+  assert.equal(ESCOLAS_OFICIAIS[0].id, "esc_cored");
+  assert.equal(new Set(ESCOLAS_OFICIAIS.map((e) => e.id)).size, 15);
+  // O id precisa passar na validação de escolas.salvar (corrigir nome, desativar).
+  for (const e of ESCOLAS_OFICIAIS) assert.match(e.id, /^esc_[a-z0-9]{4,24}$/);
+  assert.ok(Object.isFrozen(ESCOLAS_OFICIAIS) && Object.isFrozen(ESCOLAS_OFICIAIS[0]));
+  assert.equal(proximaOrdem(ESCOLAS_OFICIAIS), 15, "Outras (99) não empurra as escolas novas");
+  assert.equal(proximaOrdem([]), 1);
+  assert.equal(proximaOrdem([{ id: ESCOLA_OUTRAS_ID, ordem: 99 }]), 1);
+  assert.equal(outrasPorUltimo({ id: ESCOLA_OUTRAS_ID }, { id: "esc_cored" }), 1);
+  assert.equal(outrasPorUltimo({ id: "esc_cored" }, { id: "esc_vivar" }), 0);
+});
+
+test("escolas oficiais: sessoes.criar grava a lista sozinha num banco vazio e a sessão nasce com ela", async () => {
+  await comMemDb({}, async (banco) => {
+    const real = await chamarAdmin("sessoes.criar", { titulo: "Edição real", slug: "edicao-real", data: "2026-12-10", demo: false });
+    assert.deepEqual(real.escolas.map((e) => e.rotulo), NOMES_OFICIAIS, "ordem do catálogo, Outras por último");
+    assert.equal(banco.listar("caixa_escolas").length, 15);
+    const cored = banco.ler("caixa_escolas/esc_cored");
+    assert.equal(cored.nome, "CORED");
+    assert.equal(cored.ativo, true);
+    assert.equal(cored.ficticia, false);
+    assert.deepEqual(cored.aliases, []);
+    assert.deepEqual(cored.historicoRotulos, []);
+    const demo = await chamarAdmin("sessoes.criar", { titulo: "Edição demo", slug: "edicao-demo", data: "2026-12-10", demo: true });
+    assert.deepEqual(demo.escolas.map((e) => e.id), real.escolas.map((e) => e.id), "a demonstração também nasce com a lista oficial");
+    const ck = await chamarAdmin("sessoes.checklist", { sessaoId: real.id });
+    for (const item of ["Ao menos uma escola", "Escolas existentes e ativas", "Sem escolas fictícias em sessão real"]) {
+      assert.equal(ck.find((i) => i.item === item).ok, true, item);
+    }
+  });
+});
+
+test("escolas oficiais: a semente automática não altera escola gravada nem traz de volta a removida; o botão completa", async () => {
+  await comMemDb({}, async (banco) => {
+    const catalogo = await chamarAdmin("escolas.listar", {});
+    assert.deepEqual(catalogo.map((e) => e.nome), NOMES_OFICIAIS, "a aba Escolas já mostra a lista");
+    await chamarAdmin("escolas.salvar", { escola: { id: "esc_dijur", nome: "DIJUR — Jurídico" }, motivo: "Nome completo enviado pela Caixa" });
+    await chamarAdmin("escolas.salvar", { escola: { id: "esc_vivar", ativo: false } });
+    await chamarAdmin("escolas.salvar", { escola: { id: "esc_visuc" }, remover: true, motivo: "Escola que não participa" });
+    assert.equal(banco.ler("caixa_escolas/esc_visuc"), undefined);
+
+    const s = await chamarAdmin("sessoes.criar", { titulo: "Edição de dezembro", slug: "edicao-dezembro", data: "2026-12-10", demo: false });
+    assert.equal(banco.ler("caixa_escolas/esc_visuc"), undefined, "removida não volta sozinha");
+    assert.equal(banco.ler("caixa_escolas/esc_dijur").nome, "DIJUR — Jurídico", "nome corrigido fica");
+    assert.equal(banco.ler("caixa_escolas/esc_vivar").ativo, false, "inativa fica inativa");
+    const ids = s.escolas.map((e) => e.id);
+    assert.equal(ids.includes("esc_visuc") || ids.includes("esc_vivar"), false);
+    assert.equal(s.escolas.find((e) => e.id === "esc_dijur").rotulo, "DIJUR — Jurídico");
+
+    const r = await chamarAdmin("sementes.garantir", {});
+    assert.equal(r.escolas, 1, "o botão cria só a que falta");
+    assert.equal(banco.ler("caixa_escolas/esc_visuc").nome, "VISUC");
+    assert.equal(banco.ler("caixa_escolas/esc_dijur").nome, "DIJUR — Jurídico");
+    assert.equal(banco.ler("caixa_escolas/esc_vivar").ativo, false);
+    assert.equal((await chamarAdmin("sementes.garantir", {})).escolas, 0, "idempotente");
+  });
+});
+
+test("escolas oficiais: banco com outras escolas ganha a lista; fictícias ficam fora do padrão, inclusive na demonstração", async () => {
+  const fict = (i) => ({ nome: `Escola ${i}`, aliases: [], ativo: true, ordem: i, ficticia: true, historicoRotulos: [] });
+  await comMemDb({ "caixa_escolas/esc_ficticia01": fict(1), "caixa_escolas/esc_ficticia02": fict(2) }, async (banco) => {
+    const demo = await chamarAdmin("sessoes.criar", { titulo: "Demo com fictícias", slug: "demo-ficticias", data: "2026-12-10", demo: true });
+    assert.deepEqual(demo.escolas.map((e) => e.rotulo), NOMES_OFICIAIS);
+    assert.equal(banco.listar("caixa_escolas").length, 17, "as fictícias continuam no catálogo");
+    const catalogo = await chamarAdmin("escolas.listar", {});
+    assert.deepEqual(catalogo.map((e) => e.nome), [...NOMES_OFICIAIS, "Escola 1", "Escola 2"], "fictícias depois das reais, sem intercalar pela ordem");
+    // Fictícias seguem disponíveis à mão no rascunho da demonstração.
+    const salvo = await chamarAdmin("sessoes.salvar", { sessaoId: demo.id, escolas: ["esc_ficticia01", "esc_outras"] });
+    assert.deepEqual(salvo.escolas.map((e) => e.id), ["esc_ficticia01", "esc_outras"]);
+  });
+  // Sem nenhuma escola ativa que não seja fictícia, a demonstração cai nas fictícias e a real fica vazia.
+  const inativas = Object.fromEntries(ESCOLAS_OFICIAIS.map((e) => [`caixa_escolas/${e.id}`, { nome: e.nome, aliases: [], ativo: false, ordem: e.ordem, ficticia: false, historicoRotulos: [] }]));
+  await comMemDb({ ...inativas, "caixa_escolas/esc_ficticia01": fict(1) }, async () => {
+    const demo = await chamarAdmin("sessoes.criar", { titulo: "Demo só fictícias", slug: "demo-so-ficticias", data: "2026-12-10", demo: true });
+    assert.deepEqual(demo.escolas.map((e) => e.id), ["esc_ficticia01"]);
+    const real = await chamarAdmin("sessoes.criar", { titulo: "Real sem escolas", slug: "real-sem-escolas", data: "2026-12-10", demo: false });
+    assert.deepEqual(real.escolas, []);
+  });
+});
+
+test("escolas oficiais: escola criada ou importada sem ordem entra antes de Outras", async () => {
+  await comMemDb({}, async () => {
+    await chamarAdmin("sementes.garantir", {});
+    const nova = await chamarAdmin("escolas.salvar", { escola: { nome: "Escola Nova" } });
+    assert.equal(nova.ordem, 15);
+    const imp = await chamarAdmin("escolas.importarConfirmar", { csv: "nome\nEscola Importada Um\nEscola Importada Dois\n" });
+    assert.equal(imp.criadas.length, 2);
+    const lista = await chamarAdmin("escolas.listar", {});
+    assert.deepEqual(lista.slice(-4).map((e) => [e.nome, e.ordem]), [["Escola Nova", 15], ["Escola Importada Um", 16], ["Escola Importada Dois", 17], ["Outras", 99]]);
+  });
+});
+
+test("escolas oficiais: outra chamada que grava a lista no meio do lote não vira erro, e o lote é tudo ou nada", async () => {
+  await comMemDb({}, async (banco) => {
+    banco.aoGravar((ops) => {
+      // O marcador é a ÚLTIMA operação do lote: se ele falha, nenhuma das 15 escolas antes dele pode ficar.
+      if (ops.length && ops[ops.length - 1].ref.path === "caixa_config/sementeEscolas") {
+        banco.aoGravar(null);
+        banco._dados.set("caixa_config/sementeEscolas", { lista: "escolas-2026-12-10", criadoPor: "outra chamada" });
+      }
+    });
+    assert.deepEqual(await adminMod.garantirEscolasOficiais(), { criadas: 0, jaCadastradas: [] });
+    assert.deepEqual(banco.listar("caixa_escolas"), [], "o lote é tudo ou nada");
+    assert.equal(banco.ler("caixa_config/sementeEscolas").criadoPor, "outra chamada");
+    assert.equal((await adminMod.garantirEscolasOficiais()).criadas, 0, "com o marcador gravado, a semente automática não age");
+  });
+});
+
+test("escolas oficiais: removidas todas, nenhuma volta sozinha; o botão recria", async () => {
+  await comMemDb({}, async (banco) => {
+    assert.equal((await chamarAdmin("escolas.listar", {})).length, 15);
+    assert.equal(banco.ler("caixa_config/sementeEscolas").lista, "escolas-2026-12-10");
+    for (const e of ESCOLAS_OFICIAIS) await chamarAdmin("escolas.salvar", { escola: { id: e.id }, remover: true, motivo: "Troca por nomes completos" });
+    assert.deepEqual(await chamarAdmin("escolas.listar", {}), [], "a recarga da aba Escolas não traz a lista de volta");
+    await chamarAdmin("escolas.importarConfirmar", { csv: "nome\nEscola Completa A\n" });
+    const s = await chamarAdmin("sessoes.criar", { titulo: "Só nomes completos", slug: "so-nomes-completos", data: "2026-12-10", demo: false });
+    assert.deepEqual(s.escolas.map((e) => e.rotulo), ["Escola Completa A"]);
+    assert.equal(banco.listar("caixa_escolas").length, 1);
+    const r = await chamarAdmin("sementes.garantir", {});
+    assert.equal(r.escolas, 15, "o botão recria as que faltam");
+    assert.equal(banco.listar("caixa_escolas").length, 16);
+  });
+});
+
+test("escolas oficiais: nome já cadastrado com outro id (nome ou apelido) não é duplicado", async () => {
+  const manual = (nome, aliases = []) => ({ nome, aliases, ativo: true, ordem: 1, ficticia: false, historicoRotulos: [] });
+  await comMemDb(
+    { "caixa_escolas/esc_manual01": manual("cored"), "caixa_escolas/esc_manual02": manual("Escola de Outros Assuntos", ["Outras"]) },
+    async (banco) => {
+      const s = await chamarAdmin("sessoes.criar", { titulo: "Com manuais", slug: "com-manuais", data: "2026-12-10", demo: false });
+      assert.equal(banco.ler("caixa_escolas/esc_cored"), undefined);
+      assert.equal(banco.ler("caixa_escolas/esc_outras"), undefined);
+      assert.equal(banco.listar("caixa_escolas").length, 15, "2 manuais + 13 oficiais");
+      const rotulos = s.escolas.map((e) => e.rotulo.toUpperCase());
+      assert.equal(rotulos.filter((r) => r === "CORED").length, 1, "um CORED só");
+      const r = await chamarAdmin("sementes.garantir", {});
+      assert.equal(r.escolas, 0);
+      assert.deepEqual(r.escolasJaCadastradas, ["CORED", "Outras"], "o botão diz o que ficou de fora");
+    }
+  );
+});
+
+test("escolas oficiais: nome de escola inativa ou fictícia com outro id também não é duplicado", async () => {
+  const m = (nome, extra) => ({ nome, aliases: [], ativo: true, ordem: 1, ficticia: false, historicoRotulos: [], ...extra });
+  await comMemDb(
+    { "caixa_escolas/esc_manual01": m("CORED", { ativo: false }), "caixa_escolas/esc_manual02": m("VIART", { ficticia: true }) },
+    async (banco) => {
+      await chamarAdmin("escolas.listar", {});
+      assert.equal(banco.ler("caixa_escolas/esc_cored"), undefined, "inativa conta, como em escolas.salvar");
+      assert.equal(banco.ler("caixa_escolas/esc_viart"), undefined, "fictícia conta, como em escolas.salvar");
+      const r = await chamarAdmin("sementes.garantir", {});
+      assert.deepEqual(r.escolasJaCadastradas, ["CORED", "VIART"]);
+    }
+  );
+});
+
+test("escolas oficiais: o botão não recria oficial cujo nome virou apelido de outra oficial", async () => {
+  await comMemDb({}, async (banco) => {
+    await chamarAdmin("escolas.listar", {});
+    await chamarAdmin("escolas.salvar", { escola: { id: "esc_visol" }, remover: true, motivo: "Fundida na VIHAB" });
+    await chamarAdmin("escolas.salvar", { escola: { id: "esc_vihab", aliases: ["VISOL"] } });
+    await assert.rejects(chamarAdmin("escolas.salvar", { escola: { nome: "VISOL" } }), recusa(null, "already-exists"), "a regra de escolas.salvar");
+    const r = await chamarAdmin("sementes.garantir", {});
+    assert.equal(r.escolas, 0);
+    assert.deepEqual(r.escolasJaCadastradas, ["VISOL"]);
+    assert.equal(banco.ler("caixa_escolas/esc_visol"), undefined);
+  });
+});
+
+test("escolas oficiais: o botão grava o marcador; removida depois dele não volta sozinha", async () => {
+  await comMemDb({}, async (banco) => {
+    await chamarAdmin("sementes.garantir", {});
+    assert.equal(banco.ler("caixa_config/sementeEscolas").lista, "escolas-2026-12-10", "o botão grava o marcador");
+    await chamarAdmin("escolas.salvar", { escola: { id: "esc_visuc" }, remover: true, motivo: "Escola que não participa" });
+    await chamarAdmin("escolas.listar", {});
+    assert.equal(banco.ler("caixa_escolas/esc_visuc"), undefined, "removida depois do botão não volta sozinha");
+  });
+});
+
+test("escolas oficiais: falha ao gravar as escolas não deixa o marcador para trás", async () => {
+  await comMemDb({}, async (banco) => {
+    banco.aoGravar((ops) => {
+      if (ops.some((o) => o.ref.path.startsWith("caixa_escolas/"))) {
+        banco.aoGravar(null);
+        const e = new Error("DEADLINE_EXCEEDED");
+        e.code = 4;
+        throw e;
+      }
+    });
+    await assert.rejects(adminMod.garantirEscolasOficiais(), (e) => e.code === 4);
+    assert.equal(banco.ler("caixa_config/sementeEscolas"), undefined, "sem marcador, a próxima chamada tenta de novo");
+    assert.deepEqual(banco.listar("caixa_escolas"), []);
+    assert.equal((await adminMod.garantirEscolasOficiais()).criadas, 15);
+    assert.ok(banco.ler("caixa_config/sementeEscolas"));
+  });
+});
+
+test("invalidarJanela (simulação): contagem por escola em ordem alfabética, com Outras por último", async () => {
+  const sid = "ses_outrasaaaa";
+  const T0 = Date.parse("2026-12-08T14:00:00Z");
+  const resp = Object.fromEntries(conteudoQ.CODIGOS.map((c) => [c, { opcao: "x", pontos: 3 }]));
+  const sub = (escolaId, minutos) => ({ escolaId, participanteId: null, respostas: resp, total: 30, nivel: 3, valida: true, motivoInvalidacao: null, enviadoEm: util.ts(T0 + minutos * MIN), atualizadoEm: util.ts(T0 + minutos * MIN) });
+  const escolas = [
+    { id: "esc_outras", rotulo: "Outras", codigo: "A", ordem: 99 },
+    { id: "esc_viart", rotulo: "VIART", codigo: "B", ordem: 4 },
+    { id: "esc_cored", rotulo: "CORED", codigo: "C", ordem: 1 },
+  ];
+  const base = `caixa_sessoes/${sid}/submissoes`;
+  await comMemDb(
+    {
+      [`caixa_sessoes/${sid}`]: sessaoDeTeste("aberta", { escolas, escolaIds: escolas.map((e) => e.id) }),
+      [`${base}/sub_outras001`]: sub("esc_outras", 1),
+      [`${base}/sub_viart0001`]: sub("esc_viart", 2),
+      [`${base}/sub_cored0001`]: sub("esc_cored", 3),
+    },
+    async () => {
+      const sim = await chamarAdmin("submissoes.invalidarJanela", { sessaoId: sid, de: "2026-12-08T14:00:00Z", ate: "2026-12-08T14:10:00Z", simular: true });
+      assert.deepEqual(sim.porEscola.map((e) => e.rotulo), ["CORED", "VIART", "Outras"]);
     }
   );
 });

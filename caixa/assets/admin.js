@@ -670,7 +670,7 @@
             return '<option value="' + o[0] + '"' + (ST.filtroSessoes === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
           }).join("") + "</select></div>" +
         btn("recarregar", "Atualizar") +
-        (adm ? btn("sementes", "Preparar referências e escolas de teste") : "") +
+        (adm ? btn("sementes", "Preparar referências e escolas") : "") +
       '</div><div id="sementes-res"></div>' +
       // Aviso de uma exclusão recém-concluída: mostrado uma vez e zerado, para
       // não reaparecer na próxima visita à lista.
@@ -716,10 +716,10 @@
 
   ACOES.sementes = function (el) {
     dialogo({
-      titulo: "Preparar referências e escolas de teste?",
-      texto: ["Cria o que ainda não existir: os benchmarks iniciais (Brasil e Referência EUA*, do modelo anterior), os modelos de ROI e as escolas fictícias “Escola 1” a “Escola 10”.",
+      titulo: "Preparar referências e escolas?",
+      texto: ["Cria o que ainda não existir: os benchmarks iniciais (Brasil e Referência EUA*, do modelo anterior), os modelos de ROI e a lista oficial das Escolas de Negócios da Caixa (14 siglas e a opção “Outras”).",
               "Nos benchmarks iniciais já gravados, só rótulo, nota e modelo de origem são atualizados; os percentuais nunca mudam. Os modelos de ROI entram sem publicação: o potencial segue qualitativo até alguém publicar um modelo na aba Referências.",
-              "Escolas fictícias servem só para sessões de demonstração: o checklist impede abrir uma sessão real com elas."],
+              "Escola oficial já cadastrada não muda (nome corrigido, inativa ou com outra ordem). Escola oficial removida volta por aqui."],
       rotuloOk: "Preparar",
       executar: function () { return admin("sementes.garantir", {}, { timeoutMs: 30000 }); }
     }).then(function (r) {
@@ -1284,18 +1284,31 @@
     if (op) h += '<div class="cxa-acoes-form"><button type="submit" class="cxa-bt cxa-bt--pri">Salvar configuração</button></div>';
     return h + "</form></section>";
   }
+  /* Ordem do catálogo de escolas: reais antes das fictícias (as antigas
+     "Escola 1".."Escola 10" têm ordem 1..10 e se misturariam com a lista
+     oficial), depois ordem e nome. Igual a ordenarEscolas no servidor. */
+  function compararCatalogo(a, b) {
+    return (a.ficticia === true) - (b.ficticia === true) || (a.ordem || 0) - (b.ordem || 0) ||
+      String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR");
+  }
+  /* Escolas de uma sessão pelo nome, com "Outras" por último, como no
+     cadastro do participante. */
+  function compararPorRotulo(a, b) {
+    return (a.id === "esc_outras") - (b.id === "esc_outras") ||
+      String(a.rotulo || a.id).localeCompare(String(b.rotulo || b.id), "pt-BR", { numeric: true, sensitivity: "base" });
+  }
   function htmlEscolasDaSessao(s, rasc) {
     var atuais = (s.escolas || []).map(function (e) { return e.id; });
     if (!rasc) {
       return '<p class="cxa-nota">' + (s.escolas || []).length + " escola(s) congelada(s) nesta sessão. Correção de nome oficial é feita na aba Escolas, com motivo.</p>";
     }
-    var cat = (ST.catalogoEscolas || []).slice().sort(function (a, b) { return (a.ordem || 0) - (b.ordem || 0) || String(a.nome).localeCompare(String(b.nome), "pt-BR"); });
+    var cat = (ST.catalogoEscolas || []).slice().sort(compararCatalogo);
     // escola já ligada à sessão mas inativa no catálogo continua aparecendo, para não sumir sem querer
     var vis = cat.filter(function (e) { return e.ativo !== false || atuais.indexOf(e.id) >= 0; });
     if (!vis.length) {
-      return htmlVazio("Nenhuma escola cadastrada. Cadastre na aba Escolas ou use “Preparar referências e escolas de teste” na lista de sessões.");
+      return htmlVazio("Nenhuma escola cadastrada. Cadastre na aba Escolas ou use “Preparar referências e escolas” na lista de sessões.");
     }
-    return '<p class="cxa-nota">Marque as escolas que aparecem no cadastro do participante. A ordem do dropdown é alfabética; os códigos anônimos são sorteados ao abrir.</p>' +
+    return '<p class="cxa-nota">Marque as escolas que aparecem no cadastro do participante. A ordem do dropdown é alfabética, com “Outras” por último; os códigos anônimos são sorteados ao abrir.</p>' +
       '<p class="cxa-barra">' + btn("escolasTodas", "Marcar todas") + btn("escolasNenhuma", "Desmarcar todas") + "</p>" +
       '<div class="cxa-escolas-sel" role="group" aria-label="Escolas da sessão">' + vis.map(function (e) {
         return '<label class="cxa-check"><input type="checkbox" class="cf-escola" value="' + esc(e.id) + '"' +
@@ -1754,9 +1767,7 @@
     return new Date(t + (fim ? 59999 : 0)).toISOString();
   }
   function secaoInvalidarJanela(s) {
-    var escolas = (s.escolas || []).slice().sort(function (a, b) {
-      return String(a.rotulo || a.id).localeCompare(String(b.rotulo || b.id), "pt-BR", { numeric: true, sensitivity: "base" });
-    });
+    var escolas = (s.escolas || []).slice().sort(compararPorRotulo);
     var ops = [["", "Todas as escolas da sessão"]].concat(escolas.map(function (e) { return [e.id, e.rotulo || e.id]; }));
     IJ.chave = "";
     return '<section class="cxa-sec" aria-labelledby="h-ij"><h2 id="h-ij">Invalidar respostas por período</h2>' +
@@ -2975,15 +2986,13 @@
   function carregarEscolas(g) {
     admin("escolas.listar", {}).then(function (r) {
       if (!vivo(g)) return;
-      ST.escolasLista = lista(r, ["escolas", "itens"]).slice().sort(function (a, b) {
-        return (a.ordem || 0) - (b.ordem || 0) || String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR");
-      });
+      ST.escolasLista = lista(r, ["escolas", "itens"]).slice().sort(compararCatalogo);
       desenharEscolas();
     }).catch(function (e) { if (vivo(g)) $("es-lista").innerHTML = htmlErro(e, "recarregar"); });
   }
   function desenharEscolas() {
     var l = ST.escolasLista;
-    if (!l.length) { $("es-lista").innerHTML = htmlVazio("Nenhuma escola cadastrada. Crie uma, importe um CSV ou prepare as escolas de teste na aba Sessões."); return; }
+    if (!l.length) { $("es-lista").innerHTML = htmlVazio("Nenhuma escola cadastrada. Crie uma, importe um CSV ou use “Preparar referências e escolas” na aba Sessões."); return; }
     var h = '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab"><caption class="vh">Escolas cadastradas</caption><thead><tr>' +
       '<th scope="col">Ordem</th><th scope="col">Nome oficial</th><th scope="col">ID</th><th scope="col">Situação</th>' +
       '<th scope="col">Aliases</th><th scope="col">Correções de nome</th><th scope="col"><span class="vh">Ações</span></th></tr></thead><tbody>';
@@ -3130,7 +3139,7 @@
   var NOTA_MODELO = "Benchmarks levantados com a nomenclatura anterior do modelo (2025). Não há equivalência estatística comprovada entre os modelos; a comparação por nível é contextual.";
   RENDER.referencias = function (vista, id, g) {
     vista.innerHTML = cabecalho("Referências", "Benchmarks e modelos de ROI são versionados: nada é editado, cada mudança vira uma versão nova. A sessão congela as versões escolhidas ao abrir.") +
-      '<div class="cxa-barra">' + btn("sementes", "Preparar referências e escolas de teste") + btn("recarregar", "Atualizar") + '</div><div id="sementes-res"></div>' +
+      '<div class="cxa-barra">' + btn("sementes", "Preparar referências e escolas") + btn("recarregar", "Atualizar") + '</div><div id="sementes-res"></div>' +
       '<section class="cxa-sec" aria-labelledby="h-bm"><h2 id="h-bm">Benchmarks</h2><div id="rf-bm">' + htmlCarregando("Carregando benchmarks…") + "</div>" +
         '<details class="cxa-det" id="rf-det-bm"><summary>Nova versão de benchmark</summary>' + formBenchmark() + "</details></section>" +
       '<section class="cxa-sec" aria-labelledby="h-roi"><h2 id="h-roi">Modelos de ROI</h2>' +
@@ -3156,7 +3165,7 @@
     var l = (ST.benchmarks || []).slice().sort(function (a, b) {
       return String(a.grupo).localeCompare(String(b.grupo)) || (b.versao || 0) - (a.versao || 0);
     });
-    if (!l.length) { $("rf-bm").innerHTML = htmlVazio("Nenhum benchmark cadastrado. Use “Preparar referências e escolas de teste”."); return; }
+    if (!l.length) { $("rf-bm").innerHTML = htmlVazio("Nenhum benchmark cadastrado. Use “Preparar referências e escolas”."); return; }
     // Documento sem modeloOrigem é anterior ao campo, logo do modelo antigo.
     var anterior = l.some(function (b) { return !b.modeloOrigem || /anterior/i.test(b.modeloOrigem); });
     $("rf-bm").innerHTML = (anterior ? '<p class="cxa-alerta cxa-alerta--aviso">' + esc(ST.notaModelo || NOTA_MODELO) + "</p>" : "") +
@@ -3288,7 +3297,7 @@
     var l = (ST.roiModelos || []).slice().sort(function (a, b) {
       return pos(a) - pos(b) || (b.versao || 0) - (a.versao || 0) || String(a.id).localeCompare(String(b.id));
     });
-    if (!l.length) { $("rf-roi").innerHTML = htmlVazio("Nenhum modelo de ROI cadastrado. Use “Preparar referências e escolas de teste”."); return; }
+    if (!l.length) { $("rf-roi").innerHTML = htmlVazio("Nenhum modelo de ROI cadastrado. Use “Preparar referências e escolas”."); return; }
     var pub = l.filter(function (m) { return m.status === "publicado"; });
     var h = pub.length
       ? '<p class="cxa-alerta cxa-alerta--ok">Publicado agora: <b>' + esc(rotuloRoi(pub[0])) + "</b>." +

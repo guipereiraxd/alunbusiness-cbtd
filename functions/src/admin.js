@@ -53,6 +53,7 @@ const conteudoQ = require("./conteudo/questionario");
 const { PRATICAS_ATUAL, obterPraticas } = require("./conteudo/praticas");
 const { SEMENTES, validarPercentuais } = require("./conteudo/benchmarks");
 const { SEMENTE_ROI, SEMENTES_ROI, roiNumericoDisponivel } = require("./conteudo/roi");
+const { ESCOLAS_OFICIAIS, VERSAO_LISTA, proximaOrdem, outrasPorUltimo } = require("./conteudo/escolas");
 const { PONTUACAO_ATUAL } = require("./motor/pontuacao");
 const { RECOMENDACAO_ATUAL } = require("./motor/recomendacoes");
 
@@ -177,9 +178,12 @@ async function escolasPorIds(ids) {
   return out;
 }
 
+// Catálogo: reais antes das fictícias (as antigas "Escola 1".."Escola 10"
+// têm ordem 1..10 e se misturariam com a lista oficial), depois ordem e nome.
 function ordenarEscolas(lista) {
   return lista.sort(
     (a, b) =>
+      Number(a.ficticia === true) - Number(b.ficticia === true) ||
       (Number.isFinite(a.ordem) ? a.ordem : 1e9) - (Number.isFinite(b.ordem) ? b.ordem : 1e9) ||
       String(a.nome || a.rotulo).localeCompare(String(b.nome || b.rotulo), "pt-BR", { numeric: true, sensitivity: "base" })
   );
@@ -260,26 +264,72 @@ async function garantirSementes({ escolas = true } = {}) {
     atualizadoPor: "semente",
   });
   if (escolas) {
-    const algum = await col("escolas").limit(1).get();
-    if (algum.empty) {
-      // Ids determinísticos: duas chamadas simultâneas não duplicam a lista.
-      for (let i = 1; i <= 10; i++) {
-        const id = `esc_ficticia${String(i).padStart(2, "0")}`;
-        const ok = await criarSeAusente(col("escolas").doc(id), {
-          nome: `Escola ${i}`,
-          aliases: [],
-          ativo: true,
-          ordem: i,
-          ficticia: true,
-          historicoRotulos: [],
-          criadoEm: agora,
-          atualizadoEm: agora,
-        });
-        if (ok) criados.escolas++;
-      }
-    }
+    const r = await garantirEscolasOficiais({ completar: true });
+    criados.escolas = r.criadas;
+    if (r.jaCadastradas.length) criados.escolasJaCadastradas = r.jaCadastradas;
   }
   return criados;
+}
+
+function docEscolaOficial(e, agora) {
+  return { nome: e.nome, aliases: [], ativo: true, ordem: e.ordem, ficticia: false, historicoRotulos: [], criadoEm: agora, atualizadoEm: agora };
+}
+
+/**
+ * Grava a lista oficial de escolas (conteudo/escolas.js).
+ * → { criadas: número, jaCadastradas: nomes oficiais que já existem no
+ *     catálogo com outro id (nome ou apelido igual) e por isso não entraram }
+ *
+ * - Automático (sem `completar`): roda sempre que o admin lista o catálogo
+ *   (aba Escolas, página da sessão, Histórico) e ao criar sessão, mas grava
+ *   UMA vez só: o lote leva junto o marcador caixa_config/sementeEscolas, e
+ *   com o marcador gravado nada mais acontece. Assim a lista aparece sozinha
+ *   depois do deploy, e escola oficial removida (mesmo todas) não volta sem
+ *   ninguém pedir.
+ * - completar: true (botão "Preparar referências e escolas") cria cada
+ *   escola oficial que faltar, uma a uma, e grava o marcador se faltar.
+ *
+ * Nunca altera escola que já existe (nome corrigido, inativa, ordem) e não
+ * duplica nome: oficial cujo nome já está no catálogo com outro id, como
+ * nome ou apelido, fica de fora (mesma regra de escolas.salvar).
+ */
+async function garantirEscolasOficiais({ completar = false } = {}) {
+  const marcador = col("config").doc("sementeEscolas");
+  if (!completar && (await marcador.get()).exists) return { criadas: 0, jaCadastradas: [] };
+  const agora = agoraTs();
+  const todas = await escolasListar();
+  const ids = new Set(todas.map((e) => e.id));
+  // O catálogo inteiro conta (oficiais, inativas e fictícias inclusive),
+  // como em escolas.salvar.
+  const chaves = new Set();
+  for (const e of todas) {
+    for (const n of [e.nome, ...(e.aliases || [])]) chaves.add(chaveComparacao(n));
+  }
+  const ausentes = ESCOLAS_OFICIAIS.filter((e) => !ids.has(e.id));
+  const jaCadastradas = ausentes.filter((e) => chaves.has(chaveComparacao(e.nome))).map((e) => e.nome);
+  const faltam = ausentes.filter((e) => !jaCadastradas.includes(e.nome));
+  const docMarcador = { lista: VERSAO_LISTA, criadoEm: agora, criadoPor: "semente" };
+
+  if (completar) {
+    let criadas = 0;
+    for (const e of faltam) {
+      if (await criarSeAusente(col("escolas").doc(e.id), docEscolaOficial(e, agora))) criadas++;
+    }
+    await criarSeAusente(marcador, docMarcador);
+    return { criadas, jaCadastradas };
+  }
+  // Tudo num lote: ou entram a lista e o marcador, ou nada.
+  const lote = db().batch();
+  for (const e of faltam) lote.create(col("escolas").doc(e.id), docEscolaOficial(e, agora));
+  lote.create(marcador, docMarcador);
+  try {
+    await lote.commit();
+  } catch (e) {
+    // Outra chamada gravou a lista (e o marcador) entre a leitura e o lote.
+    if (e.code === JA_EXISTE) return { criadas: 0, jaCadastradas: [] };
+    throw e;
+  }
+  return { criadas: faltam.length, jaCadastradas };
 }
 
 function maiorVersao(docs, filtro) {
@@ -360,9 +410,15 @@ function emailPadrao() {
   return { assunto: ASSUNTO_PADRAO, assinatura: "Guilherme\nAlun Business", remetenteNome: "Alun Business", from: null, replyTo: null };
 }
 
+// Escolas com que uma sessão nova nasce: as ativas que não são fictícias. A
+// demonstração também nasce com elas; só cai nas fictícias se não houver
+// nenhuma outra ativa. Fictícias continuam podendo ser marcadas à mão no
+// rascunho de uma demonstração.
 async function escolasPadrao(demo) {
   const snap = await col("escolas").where("ativo", "==", true).get();
-  const lista = ordenarEscolas(snap.docs.map((d) => ({ id: d.id, ...d.data() }))).filter((e) => demo || e.ficticia !== true);
+  const ativas = ordenarEscolas(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  const reais = ativas.filter((e) => e.ficticia !== true);
+  const lista = demo && !reais.length ? ativas : reais;
   return lista.map((e) => ({ id: e.id, rotulo: e.nome, codigo: null, ordem: e.ordem ?? null }));
 }
 
@@ -385,6 +441,7 @@ async function sessoesCriar(ctx, d) {
   const descricao = textoLimpo(d.descricao, 500, { multilinha: true });
 
   const versoes = await versoesAtuais();
+  await garantirEscolasOficiais();
   const escolas = await escolasPadrao(demo);
   const id = novoId("ses");
   const agora = agoraTs();
@@ -1525,7 +1582,7 @@ async function escolasSalvar(ctx, d) {
       throw erro("already-exists", "Já existe uma escola com este nome (ou apelido).", { campo: "nome" });
     }
     const id = novoId("esc");
-    const ordem = Number.isFinite(Number(e.ordem)) && e.ordem !== null && e.ordem !== "" ? Number(e.ordem) : Math.max(0, ...todas.map((x) => Number(x.ordem) || 0)) + 1;
+    const ordem = Number.isFinite(Number(e.ordem)) && e.ordem !== null && e.ordem !== "" ? Number(e.ordem) : proximaOrdem(todas);
     const doc = {
       nome,
       aliases: limparAliases(e.aliases),
@@ -1659,7 +1716,7 @@ async function escolasImportarConfirmar(ctx, d) {
   const p = previaImportacao(lerTextoCsv(d), existentes);
   if (p.total > 500) throw erro("invalid-argument", "No máximo 500 linhas por importação.", { campo: "csv" });
   const ficticia = d.ficticia === true;
-  let ordem = Math.max(0, ...existentes.map((x) => Number(x.ordem) || 0));
+  let ordem = proximaOrdem(existentes) - 1;
   const agora = agoraTs();
   const criadas = [];
   const lote = db().batch();
@@ -2469,7 +2526,7 @@ async function submissoesInvalidarJanela(ctx, d) {
     validas.forEach((x) => contagem.set(x.get("escolaId"), (contagem.get(x.get("escolaId")) || 0) + 1));
     const porEscola = [...contagem.entries()]
       .map(([id, n]) => ({ escolaId: id, rotulo: (porId.get(id) && porId.get(id).rotulo) || id, codigo: (porId.get(id) && porId.get(id).codigo) || null, n }))
-      .sort((a, b) => String(a.rotulo).localeCompare(String(b.rotulo), "pt-BR", { numeric: true, sensitivity: "base" }));
+      .sort((a, b) => outrasPorUltimo({ id: a.escolaId }, { id: b.escolaId }) || String(a.rotulo).localeCompare(String(b.rotulo), "pt-BR", { numeric: true, sensitivity: "base" }));
     await auditar(ctx, { entidade: { tipo: "sessao", id: s.id }, detalhes: { leitura: "submissoes.invalidarJanela", simulacao: true, janela, escolaId, total: validas.length } });
     return {
       simulacao: true,
@@ -2679,7 +2736,10 @@ const ACOES = {
   "sessoes.testeDestinatarios": sessoesTesteDestinatarios,
   "sessoes.atualizarRoi": sessoesAtualizarRoi,
   "sessoes.excluir": sessoesExcluir,
-  "escolas.listar": escolasListar,
+  "escolas.listar": async () => {
+    await garantirEscolasOficiais();
+    return escolasListar();
+  },
   "escolas.salvar": escolasSalvar,
   "escolas.importarPrevia": escolasImportarPrevia,
   "escolas.importarConfirmar": escolasImportarConfirmar,
@@ -2734,6 +2794,7 @@ module.exports = {
   admin,
   ACOES,
   garantirSementes,
+  garantirEscolasOficiais,
   versoesAtuais,
   calcularChecklist,
   pendenciasCertificado,

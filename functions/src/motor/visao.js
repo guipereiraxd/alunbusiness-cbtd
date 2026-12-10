@@ -25,6 +25,7 @@ const { MATRIZ, SEMENTE_ROI, AVISO, PROXIMO_N4, roiNumericoDisponivel } = requir
 const { mediaIgualitaria } = require("./agregacao");
 const { recomendar, salvaguardasDa } = require("./recomendacoes");
 const { protegerAgregado } = require("./protecao");
+const { outrasPorUltimo } = require("../conteudo/escolas");
 
 // A série EUA sempre leva o asterisco: os números foram fornecidos e a fonte
 // não foi verificada (PRD §3.2).
@@ -110,7 +111,7 @@ function identificarEscolas(itens, modo, statusSessao) {
       provisorios: false,
       itens: itens
         .map((x) => ({ ...x, chave: x.escola.id, rotulo: String(x.escola.rotulo || x.escola.id) }))
-        .sort((a, b) => colador.compare(a.rotulo, b.rotulo) || (a.chave < b.chave ? -1 : a.chave > b.chave ? 1 : 0)),
+        .sort((a, b) => outrasPorUltimo(a.escola, b.escola) || colador.compare(a.rotulo, b.rotulo) || (a.chave < b.chave ? -1 : a.chave > b.chave ? 1 : 0)),
     };
   }
 

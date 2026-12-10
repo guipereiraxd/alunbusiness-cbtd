@@ -788,6 +788,22 @@ describe("visão — modo anônimo e nominal", () => {
     assert.deepEqual(v.escolas.map((e) => e.rotulo), ["Escola 1", "Escola 2", "Escola 10"]);
   });
 
+  test("ordem nominal: Outras por último; no anônimo Outras é só mais um código", () => {
+    const escolas = [
+      { id: "esc_outras", rotulo: "Outras", codigo: "A", ordem: 99 },
+      { id: "esc_viart", rotulo: "VIART", codigo: "B", ordem: 4 },
+      { id: "esc_cored", rotulo: "CORED", codigo: "C", ordem: 1 },
+    ];
+    const nom = montarVisao({
+      sessao: sessaoBase({ escolas, privacidade: { modo: "nominal", nominalPermitido: true } }),
+      agregado: null,
+      agora: AGORA,
+    });
+    assert.deepEqual(nom.escolas.map((e) => e.rotulo), ["CORED", "VIART", "Outras"]);
+    const anon = montarVisao({ sessao: sessaoBase({ escolas }), agregado: null, agora: AGORA });
+    assert.deepEqual(anon.escolas.map((e) => e.rotulo), ["Escola A", "Escola B", "Escola C"]);
+  });
+
   test("sessão aberta sem códigos não monta o anônimo; rascunho usa códigos provisórios", () => {
     const semCodigo = ESCOLAS.map(({ codigo, ...e }) => e);
     assert.throws(() => montarVisao({ sessao: sessaoBase({ escolas: semCodigo }), agregado: null, agora: AGORA }));

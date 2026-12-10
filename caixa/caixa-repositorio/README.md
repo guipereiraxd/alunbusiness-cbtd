@@ -369,8 +369,10 @@ fica no repositório (o `.firebaserc` é ignorado pelo git).
    (contas criadas no console) e a extensão Trigger Email instalada,
    observando a coleção `mail`. Confira o limite diário da conta SMTP (ver
    Operação).
-7. No admin, **Preparar referências e escolas de teste** grava os benchmarks
-   e os modelos de ROI que faltarem.
+7. No admin, **Preparar referências e escolas** grava os benchmarks, os
+   modelos de ROI e as escolas oficiais que faltarem. A lista oficial de
+   escolas também é gravada sozinha, uma vez, na primeira vez que o admin
+   lista o catálogo ou cria uma sessão (ver Operação, Escolas).
 8. **No primeiro deploy**, abra `/caixa/` e `/caixa/diagnostico/` com o
    console do navegador aberto (Chrome, Safari no iOS e Android). As chamadas
    precisam ir para `https://southamerica-east1-<projectId>.cloudfunctions.net/…`
@@ -428,6 +430,30 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   Reabrir uma sessão encerrada só vale dentro do prazo de retenção (90 dias
   após o encerramento, ver Retenção automática); depois disso o servidor
   recusa e o caminho é duplicar a sessão.
+- **Escolas**: a lista oficial das Escolas de Negócios da Caixa (recebida
+  em 10/12/2026) está em `functions/src/conteudo/escolas.js`: CORED, DIAUD,
+  DIJUR, VIART, VICOR, VIFIC, VIGOV, VIHAB, VISOL, VIMAR, VINAT, VIPES,
+  VISUC e VIVAR, mais a opção "Outras", com ids fixos (`esc_cored`…
+  `esc_outras`). Ela é gravada sozinha UMA vez: na primeira vez que o admin
+  lista o catálogo (aba Escolas, página da sessão, Histórico) ou cria uma
+  sessão, junto com o marcador `caixa_config/sementeEscolas`. Com o marcador
+  gravado, a gravação automática não roda mais, então escola oficial
+  removida (mesmo todas) não volta sozinha; o botão "Preparar referências e
+  escolas" recria as que faltarem. A semente nunca altera escola já gravada
+  (nome corrigido, inativa, ordem) e não duplica nome: oficial cujo nome já
+  está no catálogo com outro id, como nome ou apelido, fica de fora (o botão
+  lista essas em `escolasJaCadastradas`). Sessão nova, real ou de
+  demonstração, nasce com todas as escolas ativas que não são fictícias; a
+  demonstração só cai nas fictícias se não houver outra ativa. "Outras" fica
+  sempre por último no cadastro do participante e na visão nominal (as
+  listas por nome); no modo anônimo recebe um código sorteado como qualquer
+  escola, e quem a escolhe é contado junto, num grupo só. Com "Outras" na
+  sessão, a dica do cadastro diz para escolhê-la em vez de procurar o
+  facilitador. Rascunhos criados antes da lista mantêm as escolas que
+  tinham: troque na página da sessão. As fictícias antigas ("Escola 1" a
+  "Escola 10") não são mais criadas; se existirem, aparecem depois das reais
+  no catálogo e no seletor da sessão, e podem ser desativadas ou removidas na
+  aba Escolas. "Outras" também fica por último na invalidação por período.
 - **Excluir sessão** (para limpar sessões de teste): ação `sessoes.excluir`
   (só admin), no fim da página da sessão. A sessão precisa estar em rascunho,
   encerrada ou arquivada; aberta, o servidor recusa. Primeiro a simulação
@@ -690,8 +716,6 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   resolução maior (1400 px ou mais de largura, mesma arte e mesma proporção
   8,615). Os SVG de `/setorpublico/` não servem: o preto tem outra
   proporção (8,39) e o de proporção igual é branco (recolorir não vale).
-- **Lista oficial de escolas**: "Escola 1" a "Escola 10" são fictícias e só
-  servem para demonstração; sessão real exige a lista recebida da Caixa.
 - **Remetente institucional**: domínio com SPF, DKIM e DMARC configurados,
   remetente autorizado, cota diária compatível com o público (ver Operação)
   e envio de teste aprovado antes do go-live.

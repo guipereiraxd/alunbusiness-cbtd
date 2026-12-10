@@ -14,6 +14,7 @@
 
 const logger = require("firebase-functions/logger");
 const { COL, POLITICA, marcaCaixaDisponivel } = require("./config");
+const { outrasPorUltimo } = require("./conteudo/escolas");
 const {
   db,
   erro,
@@ -176,9 +177,10 @@ async function lerSessaoPublica(slug, chave) {
       logger.error("Sessão aberta com questionário desconhecido", { sessaoId: sessao.id, versao });
       valor = indisponivel;
     } else {
+      // Ordem alfabética, com "Outras" sempre por último.
       const escolas = (sessao.escolas || [])
         .map((e) => ({ id: e.id, rotulo: e.rotulo }))
-        .sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR", { sensitivity: "base", numeric: true }));
+        .sort((a, b) => outrasPorUltimo(a, b) || a.rotulo.localeCompare(b.rotulo, "pt-BR", { sensitivity: "base", numeric: true }));
       valor = {
         disponivel: true,
         sessao: { id: sessao.id, slug: sessao.slug, titulo: sessao.titulo },
