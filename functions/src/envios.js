@@ -293,7 +293,6 @@ function dadosCertificado(sessao, { nome, codigo }) {
     titulo: c.titulo || sessao.titulo,
     dataTexto: c.dataTexto || dataPorExtenso(sessao.data),
     codigo,
-    signatario: c.signatario || null,
     marcaAprovada: c.marcaAprovada === true,
   };
 }

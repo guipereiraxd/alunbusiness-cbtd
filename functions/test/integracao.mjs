@@ -288,7 +288,8 @@ await passo("sessão real: criar, checklist barra abertura sem marca/teste", asy
 });
 
 await passo("envio de teste: gera PDF, grava mail/caixa_teste_* e marca testeEnviadoEm", async () => {
-  await adm("sessoes.salvar", { sessaoId: T.sid, certificado: { marcaAprovada: true, signatario: "Guilherme" } }, T.admin);
+  // Como o formulário desde 10/12/2026: sem signatário (a assinatura vem na arte).
+  await adm("sessoes.salvar", { sessaoId: T.sid, certificado: { marcaAprovada: true } }, T.admin);
   const r = await adm("envios.teste", { sessaoId: T.sid, nome: "Pessoa de Teste Com Nome Bem Comprido Para Quebrar", email: "teste-integracao@example.com" }, T.admin);
   assert.match(r.mailDocId, /^caixa_teste_/);
   const m = (await fsdb.collection("mail").doc(r.mailDocId).get()).data();

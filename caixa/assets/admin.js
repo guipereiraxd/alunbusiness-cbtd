@@ -1254,7 +1254,8 @@
               ajuda: ajudaAtivo }) +
       campo({ id: "cf-cert-titulo", rotulo: "Título da palestra no certificado", valor: cert.titulo, desab: !op, max: 180, largo: true, entrada: "a15" }) +
       campo({ id: "cf-cert-data", rotulo: "Data por extenso", valor: cert.dataTexto, desab: !op, max: 60, ajuda: "Ex.: 8 de dezembro de 2026", entrada: "a15" }) +
-      campo({ id: "cf-cert-sig", rotulo: "Signatário (só se aprovado)", valor: cert.signatario, desab: !op, max: 120, entrada: "a15" }) +
+      '<p class="cxa-nota cxa-campo--largo">Assinatura: vem impressa na arte do certificado (Guilherme L. Pereira, Diretor de Inovação, ' +
+      "Programas &amp; Experiências, Alun Business), igual em todas as sessões.</p>" +
       campo({ id: "cf-cert-marca", rotulo: "Uso das marcas Caixa e Alun Business aprovado para o certificado", tipo: "checkbox",
               valor: !!cert.marcaAprovada, desab: !op, muda: "a15" }) +
       campo({ id: "cf-cert-susp", rotulo: "Motivo da suspensão (se o envio ficar desligado)", tipo: "textarea", valor: cert.suspensoMotivo, desab: !op, max: 300, largo: true,
@@ -1339,7 +1340,6 @@
       metaPublico: meta == null ? null : Math.round(meta),
       certificado: {
         ativo: marcado("cf-cert-ativo"),
-        signatario: valor("cf-cert-sig") || null,
         marcaAprovada: marcado("cf-cert-marca"),
         suspensoMotivo: valor("cf-cert-susp") || null
       },
@@ -1460,7 +1460,7 @@
      quem já está na fila. Aqui só se avisa antes, com o caminho; nada é
      desabilitado. Cada item: [id do campo, nome no aviso]. */
   var CAMPOS_TESTADOS = [
-    ["cf-cert-titulo", "título do certificado"], ["cf-cert-data", "data por extenso"], ["cf-cert-sig", "signatário"],
+    ["cf-cert-titulo", "título do certificado"], ["cf-cert-data", "data por extenso"],
     ["cf-cert-marca", "aprovação de uso das marcas"], ["cf-em-assunto", "assunto do e-mail"], ["cf-em-assinatura", "assinatura do e-mail"],
     ["cf-em-nome", "nome do remetente"], ["cf-em-from", "remetente (from)"], ["cf-em-reply", "responder para (reply-to)"]
   ];
@@ -1511,7 +1511,7 @@
   function htmlNotaA15(s) {
     return '<div class="cxa-alerta cxa-alerta--aviso cxa-a15" id="cf-a15-nota">' +
       "<p><b>Envio ligado: o que o envio de teste conferiu não pode mudar.</b> Com o envio ligado, o servidor recusa salvar mudança em título, " +
-      "data por extenso, signatário ou aprovação das marcas do certificado, e em assunto, assinatura ou remetente do e-mail: o certificado " +
+      "data por extenso ou aprovação das marcas do certificado, e em assunto, assinatura ou remetente do e-mail: o certificado " +
       "passaria a sair sem teste, inclusive para quem já está na fila.</p><p>Para mudar algum deles:</p>" + passosA15(s, false) +
       "<p>Enquanto o envio estiver desligado, quem concluir não recebe o certificado.</p></div>";
   }
@@ -1523,7 +1523,7 @@
      retidos agora, e por quê. */
   function htmlNotaDemoLigado(s) {
     var faltam = pendenciasDemoSalvas(s);
-    var campos = "título, data por extenso, signatário ou aprovação das marcas do certificado, ou assunto, assinatura ou remetente do e-mail";
+    var campos = "título, data por extenso ou aprovação das marcas do certificado, ou assunto, assinatura ou remetente do e-mail";
     if (faltam.length) {
       return '<div class="cxa-alerta cxa-alerta--aviso cxa-a15" id="cf-demo-nota">' +
         "<p><b>Envio ligado em demonstração, com os certificados retidos.</b> Agora falta: " + esc(juntarE(faltam)) + ". " +

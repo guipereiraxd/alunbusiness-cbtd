@@ -379,6 +379,28 @@ test("cripto: validação de nome (Unicode, 2–150, sem exigir sobrenome)", () 
   assert.equal(cripto.validarNome("é".repeat(150)), true);
 });
 
+test("cripto: nome aceito é nome que o certificado aceita", () => {
+  // Uma letra mais um invisível passava na validação e o gerador do PDF
+  // recusava o nome no worker (quatro tentativas e falha). Os invisíveis não
+  // contam para o mínimo nem para a letra obrigatória.
+  const pdf = require("../src/pdf/certificado");
+  const base = { titulo: "Palestra", dataTexto: "8 de dezembro de 2026", codigo: "CX-1" };
+  const invisiveis = ["\u200B", "\u200C", "\u200D", "\u200E", "\u200F", "\u202A", "\u202E", "\u2060", "\u2066", "\u2069",
+    "\uFEFF", "\uFE0F", "\u{E0100}", "\u0085", "\u0080", "\u009F"];
+  for (const inv of invisiveis) {
+    for (const nome of [`A${inv}`, `${inv}A`, `${inv}${inv}`, `A${inv}${inv}`, `${inv}1${inv}2`]) {
+      assert.equal(cripto.validarNome(nome), false, JSON.stringify(nome));
+    }
+    assert.equal(cripto.validarNome(`A${inv}B`), true, JSON.stringify(`A${inv}B`));
+  }
+  const candidatos = [...invisiveis.flatMap((inv) => [`A${inv}`, `A${inv}B`, `${inv}Ana${inv}`, `${inv}${inv}Jo`]),
+    "Jo", "李小龙", "Ana 😀", "A👍🏽", "Zé", "e\u0301", "A\u20DD", "王芳", "Ñandú", "A\u0000B", "A\tB", "  Ana  "];
+  for (const nome of candidatos) {
+    if (!cripto.validarNome(nome)) continue;
+    assert.doesNotThrow(() => pdf._internos.planejar({ ...base, nome: util.normalizarEspacos(nome) }), JSON.stringify(nome));
+  }
+});
+
 test("cripto: validação de e-mail (qualquer domínio, ≤254)", () => {
   for (const ok of ["a@b.co", "nome.sobrenome+tag@empresa.com.br", " ANA@X.COM "]) assert.equal(cripto.validarEmail(ok), true, ok);
   for (const ruim of ["", "a@b", "a@b.c", "a b@c.com", "@x.com", "a@.com", `${"a".repeat(250)}@x.com`, null]) {
@@ -640,12 +662,14 @@ test("envios: documento de mail no formato da extensão, sem injeção de cabeç
   assert.equal("from" in semFrom, false, "sem from: a extensão usa o remetente padrão dela");
 });
 
-test("envios: dados do certificado vêm da sessão, sem nível/escola/e-mail", () => {
+test("envios: dados do certificado vêm da sessão, sem nível/escola/e-mail nem signatário", () => {
+  // O signatário vem impresso na arte do certificado (10/12/2026): um valor
+  // antigo salvo na sessão não vai para o PDF.
   const d = envios.dadosCertificado(
-    { titulo: "Palestra X", data: "2026-12-08", certificado: { titulo: "Título cert", dataTexto: "", signatario: null, marcaAprovada: true } },
+    { titulo: "Palestra X", data: "2026-12-08", certificado: { titulo: "Título cert", dataTexto: "", signatario: "Guilherme", marcaAprovada: true } },
     { nome: "Ana", codigo: "CX-1" }
   );
-  assert.deepEqual(Object.keys(d).sort(), ["codigo", "dataTexto", "marcaAprovada", "nome", "signatario", "titulo"]);
+  assert.deepEqual(Object.keys(d).sort(), ["codigo", "dataTexto", "marcaAprovada", "nome", "titulo"]);
   assert.equal(d.titulo, "Título cert");
   assert.equal(d.dataTexto, "8 de dezembro de 2026", "cai para a data da sessão por extenso");
 });
@@ -916,7 +940,8 @@ test("admin: limites do certificado iguais aos do gerador de PDF", async () => {
   const pdf = require("../src/pdf/certificado");
   assert.equal(adminMod.LIMITES_CERTIFICADO.titulo, pdf.LIMITE_TITULO);
   assert.equal(adminMod.LIMITES_CERTIFICADO.dataTexto, pdf.LIMITE_DATA);
-  assert.equal(adminMod.LIMITES_CERTIFICADO.signatario, pdf.LIMITE_SIGNATARIO);
+  // Signatário: campo antigo, que o PDF não recebe mais (vem na arte).
+  assert.equal("LIMITE_SIGNATARIO" in pdf, false);
   const aberta = { status: "aberta", privacidade: {} };
   const ok = await adminMod.montarAtualizacaoSessao(aberta, { certificado: { titulo: "T".repeat(pdf.LIMITE_TITULO), dataTexto: "d".repeat(pdf.LIMITE_DATA) } });
   assert.equal(ok["certificado.titulo"].length, pdf.LIMITE_TITULO);
@@ -2334,14 +2359,29 @@ test("A04: o envio de teste vale só para a configuração testada", async () =>
   };
   await comMemDb({ "caixa_sessoes/ses_reaaaaaaaa": s }, async (banco) => {
     const ler = () => banco.ler("caixa_sessoes/ses_reaaaaaaaa").certificado;
-    // O formulário reenvia tudo; sem mudança de conteúdo o teste continua valendo.
+    // O formulário reenvia tudo o que mostra (o signatário saiu dele em
+    // 10/12/2026); sem mudança de conteúdo o teste continua valendo, e o
+    // signatário antigo salvo na sessão fica como estava.
+    const { signatario, testeEnviadoEm, ...doFormulario } = s.certificado;
     await chamarAdmin("sessoes.salvar", {
       sessaoId: "ses_reaaaaaaaa",
-      alteracoes: { certificado: { ...s.certificado, testeEnviadoEm: undefined }, email: { ...s.email }, metaPublico: 120 },
+      alteracoes: { certificado: doFormulario, email: { ...s.email }, metaPublico: 120 },
     });
     assert.ok(ler().testeEnviadoEm, "salvar sem mudar o certificado não invalida o teste");
-    await chamarAdmin("sessoes.salvar", { sessaoId: "ses_reaaaaaaaa", alteracoes: { certificado: { signatario: "Outra Pessoa" } } });
-    assert.equal(ler().testeEnviadoEm, null, "signatário novo pede teste novo");
+    assert.equal(ler().signatario, signatario);
+    // Cada campo que vai no PDF pede teste novo; o signatário, campo antigo
+    // que o PDF não usa mais, também, quando mudado por chamada direta
+    // (compatibilidade, ver LIMITES_CERTIFICADO em src/admin.js).
+    for (const [campo, valor, desc] of [
+      ["titulo", "Outra palestra", "título novo"],
+      ["dataTexto", "9 de dezembro de 2026", "data por extenso nova"],
+      ["signatario", "Outra Pessoa", "signatário novo"],
+    ]) {
+      banco._dados.get("caixa_sessoes/ses_reaaaaaaaa").certificado.testeEnviadoEm = util.ts(Date.now()); // envios.teste
+      await chamarAdmin("sessoes.salvar", { sessaoId: "ses_reaaaaaaaa", alteracoes: { certificado: { [campo]: valor } } });
+      assert.equal(ler().testeEnviadoEm, null, `${desc} pede teste novo`);
+      assert.equal(ler()[campo], valor);
+    }
   });
 });
 
@@ -2580,11 +2620,15 @@ test("A15 (servidor): com o envio ligado, retirar a aprovação das marcas ou mu
         salvarA15({ certificado: { marcaAprovada: false } }),
         recusaCertificado(["aprovação de uso das marcas", "envio de teste"], /aprovação de uso das marcas não pode ser retirada/)
       );
-      // A04 zeraria o teste; com o envio ligado a mudança é recusada inteira.
-      await assert.rejects(salvarA15({ certificado: { signatario: "Outra Pessoa" } }), recusaCertificado(["envio de teste"], /já testados/));
+      // A04 zeraria o teste; com o envio ligado a mudança é recusada inteira:
+      // título, data por extenso, o signatário antigo (por chamada direta) e
+      // os campos do e-mail.
+      for (const certificado of [{ titulo: "Outra palestra" }, { dataTexto: "9 de dezembro de 2026" }, { signatario: "Outra Pessoa" }]) {
+        await assert.rejects(salvarA15({ certificado }), recusaCertificado(["envio de teste"], /já testados/));
+      }
       await assert.rejects(salvarA15({ email: { assunto: "Outro assunto" } }), recusaCertificado(["envio de teste"], /já testados/));
       assert.equal(cert().marcaAprovada, true);
-      assert.equal(cert().signatario, "Guilherme");
+      assert.deepEqual([cert().titulo, cert().dataTexto, cert().signatario], ["Palestra", "8 de dezembro de 2026", "Guilherme"]);
       assert.equal(cert().testeEnviadoEm, testeAntes, "o teste segue valendo");
       assert.equal(banco.ler(SES_A15).email.assunto, "Assunto");
       assert.equal(auditoriasSalvar(banco).length, 0);
@@ -2592,22 +2636,22 @@ test("A15 (servidor): com o envio ligado, retirar a aprovação das marcas ou mu
       // O formulário reenvia tudo (o atraso fica fora: congela na abertura);
       // sem mudar o conteúdo testado, salva.
       const s = banco.ler(SES_A15);
-      const { testeEnviadoEm, atrasoMinutos, ...reenviado } = s.certificado;
+      const { testeEnviadoEm, atrasoMinutos, signatario, ...reenviado } = s.certificado;
       await salvarA15({ certificado: reenviado, email: { ...s.email }, metaPublico: 150 });
       assert.equal(banco.ler(SES_A15).metaPublico, 150);
       assert.equal(cert().testeEnviadoEm, testeAntes);
 
       // Caminho explícito: desligar, mudar, testar e religar.
-      await salvarA15({ certificado: { ativo: false } }, { motivo: "trocar o signatário" });
+      await salvarA15({ certificado: { ativo: false } }, { motivo: "trocar a data por extenso" });
       assert.equal(cert().ativo, false);
       assert.equal(auditoriasSalvar(banco).at(-1).detalhes.envioCertificado, "desligado");
-      await salvarA15({ certificado: { signatario: "Outra Pessoa" } });
+      await salvarA15({ certificado: { dataTexto: "9 de dezembro de 2026" } });
       assert.equal(cert().testeEnviadoEm, null, "mudança com o envio desligado zera o teste (A04)");
       await assert.rejects(salvarA15({ certificado: { ativo: true } }), recusaCertificado(["envio de teste"], /Para ligar o envio/));
       banco._dados.get(SES_A15).certificado.testeEnviadoEm = util.ts(Date.now()); // envios.teste
-      await salvarA15({ certificado: { ativo: true } }, { motivo: "signatário trocado e testado" });
+      await salvarA15({ certificado: { ativo: true } }, { motivo: "data trocada e testada" });
       assert.equal(cert().ativo, true);
-      assert.equal(cert().signatario, "Outra Pessoa");
+      assert.equal(cert().dataTexto, "9 de dezembro de 2026");
     })
   );
 });
@@ -2648,14 +2692,14 @@ test("A15 (servidor): caminho feliz — certificado pronto liga o envio em sess�
 test("A15/A04 (servidor): envio de teste feito em outra aba durante o salvar não vale para o conteúdo que este salvar muda", async () => {
   await comMemDb({ [SES_A15]: sessaoA15("aberta", { ativo: false, testeEnviadoEm: null }) }, (banco) =>
     comMarcaNoDeploy(async () => {
-      // Entre a leitura de `pre` e a transação, a outra aba testa o signatário antigo.
+      // Entre a leitura de `pre` e a transação, a outra aba testa o título antigo.
       const original = banco.runTransaction;
       banco.runTransaction = (fn) => {
         banco.runTransaction = original;
         banco._dados.get(SES_A15).certificado.testeEnviadoEm = util.ts(Date.now());
         return original(fn);
       };
-      await assert.rejects(salvarA15({ certificado: { ativo: true, signatario: "Outra Pessoa" } }), recusaCertificado(["envio de teste"]));
+      await assert.rejects(salvarA15({ certificado: { ativo: true, titulo: "Outra palestra" } }), recusaCertificado(["envio de teste"]));
       assert.equal(banco.ler(SES_A15).certificado.ativo, false);
       // O mesmo teste concorrente vale quando o salvar não mexe no conteúdo testado.
       banco._dados.get(SES_A15).certificado.testeEnviadoEm = null;
@@ -2788,8 +2832,8 @@ test("A15 em demonstração: não recusa ligar com pendência, retirar a marca n
       assert.deepEqual(faltam(), []);
 
       // Mudar o conteúdo testado com o envio ligado passa e zera o teste (A04).
-      await salvarA15({ certificado: { signatario: "Outra Pessoa" } });
-      assert.deepEqual([cert().signatario, cert().testeEnviadoEm, cert().ativo], ["Outra Pessoa", null, true]);
+      await salvarA15({ certificado: { titulo: "Outra palestra" } });
+      assert.deepEqual([cert().titulo, cert().testeEnviadoEm, cert().ativo], ["Outra palestra", null, true]);
       await salvarA15({ email: { assunto: "Outro assunto" } });
       assert.equal(banco.ler(SES_A15).email.assunto, "Outro assunto");
       // Retirar a aprovação das marcas com o envio ligado também passa.
@@ -2809,8 +2853,8 @@ test("A15 em demonstração: não recusa ligar com pendência, retirar a marca n
   await comMemDb({ [SES_A15]: sessaoA15("aberta", {}) }, (banco) =>
     comMarcaNoDeploy(async () => {
       await assert.rejects(salvarA15({ certificado: { marcaAprovada: false } }), recusaCertificado(["aprovação de uso das marcas", "envio de teste"]));
-      await assert.rejects(salvarA15({ certificado: { signatario: "Outra Pessoa" } }), recusaCertificado(["envio de teste"]));
-      assert.deepEqual([banco.ler(SES_A15).certificado.marcaAprovada, banco.ler(SES_A15).certificado.signatario], [true, "Guilherme"]);
+      await assert.rejects(salvarA15({ certificado: { dataTexto: "9 de dezembro de 2026" } }), recusaCertificado(["envio de teste"]));
+      assert.deepEqual([banco.ler(SES_A15).certificado.marcaAprovada, banco.ler(SES_A15).certificado.dataTexto], [true, "8 de dezembro de 2026"]);
     })
   );
 });
@@ -2861,17 +2905,25 @@ test("envio de teste: não fica registrado se o conteúdo testado mudou enquanto
     })
   );
 
-  // Rascunho de sessão real: a mesma brecha (já existia) fica fechada.
-  await comMemDb({ [SES_A15]: sessaoA15("rascunho", { testeEnviadoEm: null }) }, (banco) =>
-    comMarcaNoDeploy(async () => {
-      await comSalvarDuranteOTeste(
-        () => salvarA15({ email: { assunto: "Assunto novo" } }),
-        () => assert.rejects(testar("ses_abertaaaaa"), recusa("teste_desatualizado", "aborted"))
-      );
-      assert.equal(banco.ler(SES_A15).certificado.testeEnviadoEm, null);
-      assert.equal(mailsDeTeste(banco), 0);
-    })
-  );
+  // Rascunho de sessão real: a mesma brecha (já existia) fica fechada, para
+  // cada campo que vai no PDF ou no e-mail (camposTestadosDe em src/admin.js).
+  for (const alteracoes of [
+    { email: { assunto: "Assunto novo" } },
+    { certificado: { titulo: "Título novo" } },
+    { certificado: { dataTexto: "9 de dezembro de 2026" } },
+    { certificado: { marcaAprovada: false } },
+  ]) {
+    await comMemDb({ [SES_A15]: sessaoA15("rascunho", { testeEnviadoEm: null }) }, (banco) =>
+      comMarcaNoDeploy(async () => {
+        await comSalvarDuranteOTeste(
+          () => salvarA15(alteracoes),
+          () => assert.rejects(testar("ses_abertaaaaa"), recusa("teste_desatualizado", "aborted"), JSON.stringify(alteracoes))
+        );
+        assert.equal(banco.ler(SES_A15).certificado.testeEnviadoEm, null, JSON.stringify(alteracoes));
+        assert.equal(mailsDeTeste(banco), 0, JSON.stringify(alteracoes));
+      })
+    );
+  }
 });
 
 /**

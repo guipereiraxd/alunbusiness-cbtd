@@ -267,102 +267,175 @@ fica no repositório (o `.firebaserc` é ignorado pelo git).
    diferentes do SVG, ou com menos de 300 px de altura.
 
    **Fundo do certificado**: `functions/assets/certificado/fundo.jpg`
-   (1491×1055 px, JPEG RGB/sRGB, ~90 KB), arquivo obrigatório como as
-   fontes. É um desenho feito para este certificado pelo responsável do
-   projeto em 09/12/2026: moldura azul e laranja de cantos arredondados, um
-   X forte nos cantos superior esquerdo e inferior direito e X esmaecidos
-   nos outros dois. É arte do projeto, não grafismo oficial da Caixa. A
-   primeira versão trazia "Caixa | Alun Business" no topo, mas com os logos
-   redesenhados fora de proporção (Caixa com razão 4,55 contra 4,205 do
-   arquivo oficial; Alun com 8,37 contra 8,615). Por fidelidade às marcas, o
-   fundo usado é a versão do mesmo desenho exportada sem os logos, e o
-   código desenha o cabeçalho no lugar em que ele estava, com os arquivos
-   oficiais só reduzidos: Caixa com 35 pt de altura e topo a 45 pt do topo
-   da página, separador cinza (#767676, 1,2 pt) da mesma altura, Alun com
-   19,8 pt no centro vertical do Caixa, 30 pt de cada lado do separador e o
-   conjunto centrado. A regra da marca não muda: sem o uso aprovado, o
-   marcador "marca oficial pendente" ocupa o lugar do logo Caixa.
+   (3508×2480 px, 300 dpi, JPEG RGB, ~223 KB), arquivo obrigatório como as
+   fontes. É a arte com a identidade da Alun Business desenhada para este
+   certificado pelo responsável do projeto em 10/12/2026 (substituiu a arte
+   de 09/12, de moldura azul e laranja com X nos cantos). A arte já traz
+   quase tudo: moldura dourada de cantos arredondados, grafismos em preto,
+   azul e dourado nos cantos superior esquerdo e inferior direito, a faixa
+   de logos (Alun Business | Alura, FIAP, PM3, StartSe | "Em parceria com a"
+   e o logo Caixa), o título "CERTIFICADO" entre réguas azul e dourada e o
+   bloco de assinatura (Guilherme L. Pereira, Diretor de Inovação, Programas
+   & Experiências, Alun Business). O PDF escreve só o miolo, centrado entre
+   o título e a assinatura ("A Alun Business agradece a participação de",
+   o nome, o texto da palestra e o agradecimento), e o código, pequeno,
+   abaixo da assinatura. As cores do texto saem da própria arte: #000012
+   (a tinta do título) no nome e nos destaques, #151525 no texto corrido.
 
-   Preparação: o PNG sem logos foi convertido para JPEG sem redimensionar,
-   com `sips -s format jpeg -s formatOptions 92 fundo-sem-logos.png --out
-   fundo.jpg` (macOS; reproduz o arquivo do repositório byte a byte). O PDF
-   embute o JPEG como veio, cobrindo a página toda. As zonas de grafismo
-   (`ZONAS` em `functions/src/pdf/certificado.js`) foram medidas no JPEG e
-   no PNG de origem (vale a união): em cada canto, o retângulo que envolve
-   os pixels com algum canal abaixo de 248 (o papel é 254), fora da faixa de
-   40 px da moldura, convertido para pontos (1 px = 841,89/1491 pt) e
-   arredondado para fora. O limiar é 248, e não 238 como na primeira
-   medição, porque os X se desfazem em degradê: com 238 a ponta da perna de
-   baixo do X esmaecido da direita ficava de fora (canal 241–246, ainda
-   visível) e o nome largo encostava nela. 248 é o limiar mais alto que
-   ainda separa grafismo de papel (com 252 o próprio papel já acende).
-   Sobram uma coluna livre de cima a baixo (x 157–664 pt) e uma faixa livre
-   de ponta a ponta (y 188–335 pt, origem embaixo). Todo texto é centrado e
-   fica na coluna; só o nome pode passar dela (até 640 pt), e só se couber
-   inteiro na faixa. Nenhum texto chega a menos de 6 pt de uma zona (o teste
-   exige pelo menos 5, com valor próprio, e confere que o nome largo fica a
-   60 pt ou mais da moldura).
+   **Assinatura**: vem impressa na arte, igual em todas as sessões. O campo
+   "Signatário" saiu do admin, e o PDF não recebe mais esse dado; um valor
+   antigo salvo numa sessão é ignorado (o servidor ainda o aceita, por
+   compatibilidade, e mudá-lo por chamada direta ainda vale como mudança do
+   conteúdo testado).
+
+   **Logo Caixa**: o da arte foi redesenhado um pouco fora de proporção
+   (razão 4,07 contra 4,205 do arquivo oficial). Como na arte anterior, por
+   fidelidade à marca, o fundo é a arte com esse logo apagado (retângulo
+   em cor de papel), e o código desenha no mesmo lugar o arquivo oficial
+   (`caixa-oficial.png`, acima), só reduzido: mesma altura (29,8 pt) e
+   mesmo centro (x 705 pt, sob "Em parceria com a"; `MARCA` em
+   `functions/src/pdf/certificado.js`), ~4 pt mais largo que o da arte. A
+   regra da marca não muda: sem o uso aprovado, o marcador "marca oficial
+   pendente" ocupa esse lugar. Os outros logos (Alun Business, Alura, FIAP,
+   PM3, StartSe) ficam como vieram na arte, sem regra de aprovação no
+   sistema.
+
+   Preparação (Pillow 11.3 com libjpeg-turbo; reproduz o arquivo do
+   repositório byte a byte a partir do PNG da arte, 3508×2480 RGB):
+   ```python
+   from PIL import Image, ImageDraw
+   im = Image.open("arte.png").convert("RGB")
+   ImageDraw.Draw(im).rectangle((2676, 302, 3198, 443), fill=(254, 254, 254))  # apaga o logo Caixa
+   im.save("fundo.jpg", "JPEG", quality=80, subsampling=2, optimize=True)
+   ```
+   300 dpi cabe no limite de 400 KB do anexo: com qualidade 80 e croma
+   4:2:0 a arte fica em ~223 KB, e o resto do PDF (fontes, logo Caixa,
+   texto) soma ~80 KB no pior caso de tamanho (cada campo no limite com
+   glifos todos diferentes, marca aprovada), ~303 KB no total. O teste
+   trava o fundo em até 250 KB, o que deixa ~70 KB de folga. O PDF embute
+   o JPEG como veio, cobrindo a página toda.
+
+   **Zonas de grafismo** (`ZONAS` em `functions/src/pdf/certificado.js`):
+   medidas no JPEG e no PNG de origem (vale a união), por dentro das linhas
+   retas da moldura (px x 86–3419, y 90–2374; é o `INTERIOR`). Grafismo é
+   pixel com algum canal abaixo de 248 (o papel é 253–255; com 252 o ruído
+   do JPEG já acende). As manchas conexas são agrupadas (canto superior
+   esquerdo, logos, "Em parceria com a", título, assinatura e as curvas
+   dos cantos da moldura), e cada grupo vira o retângulo que o envolve,
+   convertido para pontos e arredondado para fora. A diagonal do canto
+   inferior direito vira quatro degraus (até x 745 ela não passa de y 85),
+   e não um retângulo só, que tomaria do miolo tudo abaixo de y 166 até
+   x 624. O logo Caixa apagado não é zona: o lugar é da marca.
+
+   **Miolo**: o bloco central vai de 30 pt abaixo do título (y 383) a 28 pt
+   acima da assinatura (y 155), ~228 pt de altura, numa coluna da largura
+   do título com as réguas (x 140–703, ~562 pt); só o nome pode ir além
+   (até 640 pt). O caso comum (nome curto e o título real da sessão, de 56
+   caracteres) sai com o nome em 40 pt, o texto da palestra em 12 e o
+   agradecimento em 10,5. Nomes de duas linhas deixam menos altura: os de
+   teste, de 68 a 90 caracteres, ficam entre 33 e 27 pt, com o texto em
+   11–11,5 e o agradecimento em 9,5–10 (nomes de largura parecida podem
+   cair a ~24). Com o título de 180 o texto da palestra vai a quatro
+   linhas: o nome curto fica em 34 pt, nomes de duas linhas em 25, e o
+   pior caso permitido (nome de 150) em 22 pt, três linhas. O agradecimento
+   nunca passa de max(474 pt, linha mais larga do texto da palestra)
+   (`MEDIDA_AGRADECIMENTO`); no caso comum fica alguns pontos mais largo
+   que o texto (473 sob 468). Na coluna inteira ele chegava a ~550 pt sob
+   um texto de ~450 nos nomes de duas linhas, e o bloco alargava embaixo.
+   A troca custou 1 pt nesses nomes com o título real e até 7 pt com o
+   título de 180 (de 27–32 para 25).
+
+   **Caracteres sem glifo na Inter** (CJK, emoji, a maioria dos símbolos):
+   cada grafema assim sai como um "□", em qualquer campo. O pdf-lib 1.17
+   desenhava o glifo vazio (.notdef) com 1 em e o media com 0,656, e o nome
+   saía descentrado; com ~16 caracteres CJK, passava da moldura. Larguras
+   zero, marcas bidi e seletores de variação saem antes (`limparTexto`), e
+   a validação do nome no servidor (`cripto.validarNome`) não conta esses
+   invisíveis: "A" mais um invisível era aceito no formulário e recusado
+   pelo gerador no worker.
 
    **Agradecimento** (09/12/2026, texto do responsável do projeto): fecha o
-   bloco central, abaixo do texto da palestra, um degrau menor que ele (10,5
-   pt com o texto da palestra em 12, no caso comum), com a última frase
-   ("Obrigado por fazer parte dessa construção!") em SemiBold. O texto está
-   em `AGRADECIMENTO` (`functions/src/pdf/certificado.js`), com a grafia
-   "Caixa" da nova identidade. Para ele caber, o respiro entre o bloco e o
-   signatário caiu de 36 para 24 pt, o nome pode ser composto em vários
-   corpos até achar o maior que cabe, e o título "Certificado de
-   participação" fica sempre ao menos 2 pt abaixo do nome (por isso o
-   tamanho do título pode variar entre certificados da mesma sessão). A
-   preferência do nome continua a do DESIGN §8: uma linha de 30 pt para
-   cima antes de duas linhas maiores, e o mínimo de 22 pt antes de encolher
-   o nome mais (o texto da palestra e o agradecimento descem até 9 e 8 pt
-   primeiro). Com o título real da sessão (56 caracteres) e signatário com
-   cargo: nome curto em 40 pt; nomes de 69 a 90 caracteres entre 30 e 27
-   pt, com o texto da palestra em 12 ou 11,5. Com o título de 180: 30 pt
-   (69 caracteres), 25 (79) e 22 (90, ou o pior caso permitido, nome de
-   150, em quatro linhas). Nomes de ~140 caracteres todos em maiúsculas
-   ficam em 22 pt com o texto em 10 e o agradecimento em 8,5. Só entradas
-   absurdas (glifos de uso privado em todos os campos) chegam ao último
-   recurso, que tira o agradecimento em vez de deixá-lo sair da página.
-   Mudar o texto é mudar a constante e o literal do teste (`AGRADECIMENTO`
-   em `functions/test/pdf.test.js`); textos bem mais longos que este exigem
-   rever o encaixe (o teste do pior caso falha antes).
+   bloco central, abaixo do texto da palestra, um degrau menor que ele,
+   com a última frase ("Obrigado por fazer parte dessa construção!") em
+   SemiBold. O texto está em `AGRADECIMENTO`
+   (`functions/src/pdf/certificado.js`), com a grafia "Caixa" da nova
+   identidade. A preferência do nome continua a do DESIGN §8: uma linha de
+   30 pt para cima antes de duas linhas maiores, e o mínimo de 22 pt antes
+   de encolher o nome mais (o texto da palestra e o agradecimento descem
+   até 9 e 8 pt primeiro). Nomes inteiros de símbolos largos ("⟷", "‱")
+   ainda cabem, com o nome abaixo de 22 pt. Com entradas fora do comum
+   nada cabe com o agradecimento: todos os campos no limite com esses
+   símbolos, glifos de uso privado, ou um nome colado de setas como U+1F852
+   (2,66 em na Inter; o formulário aceita) em palavras que gastam duas
+   linhas cada. Aí o agradecimento sai, e nome e texto encolhem juntos até
+   caber na faixa: o bloco nunca sobe no título nem desce sobre a
+   assinatura (antes da revisão de 10/12/2026, esse nome de setas descia).
+   Mudar o texto é mudar a constante e o literal do teste
+   (`AGRADECIMENTO` em `functions/test/pdf.test.js`); textos bem mais
+   longos que este exigem rever o encaixe (o teste do pior caso falha
+   antes).
 
-   **Se o fundo mudar**: (1) peça a arte exportada **sem logos**, com a faixa
-   do cabeçalho em branco, em proporção A4 paisagem (√2 : 1, tolerância de
-   0,5%), em RGB. Para a impressão sair mais nítida que a atual (~128 ppi na
-   página), o ponto de equilíbrio é ~2480×1754 px (~212 dpi): 300 dpi
-   (3508×2480 px) não cabe no limite de 400 KB do anexo. A conta: no pior
-   caso de tamanho (cada campo no limite com glifos todos diferentes, marca
-   aprovada), fontes, logos e texto somam ~94 KB; o teste trava o fundo em
-   até 250 KB, o que deixa ~55 KB de folga. Ampliando o fundo atual
-   (estimativa otimista, porque ampliação comprime melhor que arte nova),
-   2480×1754 dá ~160–190 KB em qualidade 75–85, e 3508×2480 dá ~280 KB já
-   em 75; (2) converta para JPEG como acima, em qualidade 85 (se passar de
-   250 KB, baixe para 75 ou reduza a resolução), e rode o teste de tamanho;
-   (3) meça as zonas de novo, por exemplo com Pillow:
+   **Se o fundo mudar**: (1) peça a arte em A4 paisagem (√2 : 1, tolerância
+   de 0,5%), em RGB, de preferência em 300 dpi (3508×2480 px); se ela
+   trouxer o logo Caixa, apague-o como acima e acerte `MARCA` (centro, base
+   e altura do logo da arte); (2) converta para JPEG como acima e rode o
+   teste de tamanho (se passar de 250 KB, baixe a qualidade para 75 ou a
+   resolução para 2480×1754); (3) meça as zonas de novo, por exemplo com
+   Pillow (as janelas de `grupo` valem para esta arte; numa arte nova,
+   ajuste-as ao desenho dela):
    ```python
    from PIL import Image
    im = Image.open("fundo.jpg").convert("RGB"); W, H = im.size; px = im.load()
-   kx, ky, B = 841.89 / W, 595.28 / H, round(40 * W / 1491)
-   for nome, xs, ys in [("SE", range(B, W // 2), range(B, H // 2)), ("SD", range(W // 2, W - B), range(B, H // 2)),
-                        ("IE", range(B, W // 2), range(H // 2, H - B)), ("ID", range(W // 2, W - B), range(H // 2, H - B))]:
-       p = [(x, y) for y in ys for x in xs if min(px[x, y]) < 248]
-       x0, x1 = min(x for x, _ in p), max(x for x, _ in p) + 1
-       y0, y1 = min(y for _, y in p), max(y for _, y in p) + 1
-       print(nome, "x %.1f-%.1f y %.1f-%.1f" % (x0 * kx, x1 * kx, 595.28 - y1 * ky, 595.28 - y0 * ky))
+   kx, ky = 841.89 / W, 595.28 / H
+   X0, Y0, X1, Y1 = 86, 90, 3420, 2375              # por dentro das linhas retas da moldura
+   def grupo(cx, cy):                               # pelo centro da mancha (px, origem no topo)
+       if (cx < 1100 and cy < 260) or (cx < 300 and cy < 520): return "canto superior esquerdo"
+       if 260 <= cy <= 460 and cx < 2600: return "logos"
+       if 230 <= cy < 300 and 2600 < cx < 3300: return "em parceria com a"
+       if cx > 3300 and cy < 200: return "canto superior direito"
+       if 600 < cy < 800: return "título"
+       if 1900 < cy < 2200 and 1000 < cx < 2500: return "assinatura"
+       if cx < 300 and cy > 2200: return "canto inferior esquerdo"
+       if cx > 2500 and cy > 1700: return "canto inferior direito"
+   tinta = {(x, y) for y in range(Y0, Y1) for x in range(X0, X1) if min(px[x, y]) < 248}
+   zonas, topo = {}, {}
+   while tinta:                                     # manchas conexas (8 vizinhos)
+       pilha = [tinta.pop()]; m = []
+       while pilha:
+           x, y = pilha.pop(); m.append((x, y))
+           for v in ((x + a, y + b) for a in (-1, 0, 1) for b in (-1, 0, 1)):
+               if v in tinta: tinta.remove(v); pilha.append(v)
+       xs, ys = [p[0] for p in m], [p[1] for p in m]
+       g = grupo((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+       if g is None: print("mancha sem grupo:", min(xs), min(ys), max(xs), max(ys)); continue
+       z = zonas.setdefault(g, [W, H, 0, 0])
+       zonas[g] = [min(z[0], min(xs)), min(z[1], min(ys)), max(z[2], max(xs) + 1), max(z[3], max(ys) + 1)]
+       if g == "canto inferior direito":
+           for x, y in m: topo[x] = min(topo.get(x, H), y)
+   for g, (a, b, c, d) in zonas.items():
+       print("%-24s x %.2f-%.2f  y %.2f-%.2f" % (g, a * kx, c * kx, 595.28 - d * ky, 595.28 - b * ky))
+   for limite in (3100, 3200, 3300, X1 - 1):        # degraus da diagonal
+       print("diagonal até x %.2f: y até %.2f" % ((limite + 1) * kx, 595.28 - min(y for x, y in topo.items() if x <= limite) * ky))
    ```
-   Rode também com 250 e 252: se as zonas explodirem já em 248 (o papel da
-   arte nova é mais escuro), use o maior limiar que ainda separa grafismo de
-   papel e troque `LIMIAR_GRAFISMO` no teste. Atualize `ZONAS` (e
-   `INTERIOR`, se a moldura mudar de lugar); (4) atualize `FUNDO_PX`,
-   `ZONAS_MEDIDAS` e `SHA256_FUNDO` em `functions/test/pdf.test.js`: o hash
-   trava o arquivo de propósito, para ninguém trocar o fundo sem medir as
-   zonas, e o teste renderiza o fundo com o `pdftoppm` e lista qualquer
-   grafismo fora delas; (5) rode `npm test`, gere certificados de nome
-   curto, nome longo, pior caso e sem marca aprovada, olhe as páginas e
-   refaça o deploy das funções (passo 3). O arquivo precisa entrar no
+   Rode também com 250: se as zonas explodirem já em 248 (o papel da arte
+   nova é mais escuro), use o maior limiar que ainda separa grafismo de
+   papel e troque `LIMIAR_GRAFISMO` no teste. Atualize `ZONAS`, `INTERIOR`
+   (se a moldura mudar de lugar), `MARCA` e, se o título ou a assinatura
+   mudarem de lugar, confira `RESPIRO_TITULO` e `RESPIRO_ASSINATURA`;
+   (4) atualize `FUNDO_PX`, `INTERIOR_PX`, `ZONAS_MEDIDAS`, `LOGO_DA_ARTE`
+   e `SHA256_FUNDO` em `functions/test/pdf.test.js`: o hash trava o arquivo
+   de propósito, para ninguém trocar o fundo sem medir as zonas, e o teste
+   renderiza o fundo com o `pdftoppm` e lista qualquer grafismo fora delas
+   (e qualquer tinta no lugar do logo apagado); (5) rode `npm test`, gere
+   certificados de nome curto, nome longo, pior caso e sem marca aprovada,
+   olhe as páginas, suba `TEMPLATE_CERTIFICADO` em `functions/src/config.js`
+   e refaça o deploy das funções (passo 3). O arquivo precisa entrar no
    commit: sem ele nenhum certificado sai (é obrigatório como as fontes).
+   **Sessões em andamento**: o worker gera o PDF com o código do momento
+   do envio, e o envio de teste já feito numa sessão continua valendo
+   depois do deploy. Faça a troca sem sessão real aberta ou encerrada com
+   o envio ligado e envios na fila; se houver, pause a fila na aba Envios
+   antes do deploy, refaça o envio de teste depois e só então retome.
 5. **Site**: push na `main`; o workflow do GitHub Pages gera
    `assets/firebase-config.js` a partir dos secrets do repositório.
 6. **No console**: login por e-mail e senha habilitado no Authentication
@@ -496,9 +569,10 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
 - **Envio pós-conclusão no checklist**: com o envio ligado, o item exige o
   título e a data por extenso que vão no PDF, uso das marcas aprovado, envio
   de teste válido e assunto do e-mail; em sessão real, também o arquivo
-  oficial da marca no deploy (Deploy, passo 4). Mudar título, data por extenso, signatário,
+  oficial da marca no deploy (Deploy, passo 4). Mudar título, data por extenso,
   aprovação das marcas ou os campos do e-mail (assunto, assinatura,
-  remetente, `from`, `replyTo`) invalida o teste. Com o envio desligado, o
+  remetente, `from`, `replyTo`) invalida o teste. (O signatário saiu do
+  admin em 10/12/2026: a assinatura vem impressa na arte do certificado.) Com o envio desligado, o
   item pede só o motivo da suspensão. Cada item do checklist traz `ok`
   (cumprido) e `bloqueia` (impede abrir); a sessão abre com todos os itens
   bloqueantes cumpridos.
@@ -707,13 +781,14 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   Fira Sans (OFL). O PDF do certificado ainda usa a Inter incorporada. O
   grafismo das páginas é genérico (planos diagonais), sem o X do símbolo; os
   arquivos oficiais de grafismo exigem login na Central da Marca. O fundo do
-  certificado é desenho próprio do projeto, não grafismo oficial (ver
-  Deploy, passo 4). O logo oficial
+  certificado é arte do projeto com a identidade da Alun Business, não
+  grafismo oficial da Caixa (ver Deploy, passo 4). O logo oficial
   (`caixa/assets/marca/caixa-logotipo.svg`, arquivo intacto da Central da
   Marca, uso autorizado em 09/12/2026) está no cabeçalho de todas as
   páginas, inclusive admin e telão. O certificado segue o fluxo próprio: usa
   o mesmo logo rasterizado (`functions/assets/marca/caixa-oficial.png`, ver
-  Deploy, passo 4) só quando o uso das marcas está aprovado na sessão. Sem
+  Deploy, passo 4), no lugar do logo da arte, que foi apagado do fundo,
+  só quando o uso das marcas está aprovado na sessão. Sem
   aprovação, ou se o arquivo faltar no deploy, o PDF sai com o marcador
   "marca oficial pendente", aceito só em sessão de demonstração. O
   checklist cobra a marca só quando o envio está ligado: aí, sessão real não
@@ -722,15 +797,11 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   da suspensão. Depois da abertura vale a regra do servidor descrita em
   Operação. Em sessão real com as marcas aprovadas e sem o arquivo, o envio
   de teste é recusado e o worker não gera o PDF.
-- **Resolução do certificado impresso**: na tela e no e-mail o PDF está
-  nítido, mas em impressão dois arquivos ficam macios ao lado do texto
-  vetorial: o fundo (1491×1055 px, ~128 ppi na página; peça a arte sem
-  logos em ~2480×1754 px, receita em Deploy, passo 4) e o logo Alun
-  (`functions/assets/marca/alun-business-preto.png`, 448×52 px, ~189 ppi
-  com 19,8 pt de altura). Para o Alun falta o PNG oficial preto em
-  resolução maior (1400 px ou mais de largura, mesma arte e mesma proporção
-  8,615). Os SVG de `/setorpublico/` não servem: o preto tem outra
-  proporção (8,39) e o de proporção igual é branco (recolorir não vale).
+- **Resolução do certificado impresso**: desde a arte de 10/12/2026 o fundo
+  tem 300 dpi (3508×2480 px) e já traz os outros logos e a assinatura; o logo Caixa oficial (1682×400 px) sai a ~1.000 dpi com
+  29,8 pt de altura. O texto é vetorial. A arte em si tem o texto da
+  assinatura e os logos um pouco macios (vieram assim no PNG), o que só se
+  nota de perto na impressão.
 - **Remetente institucional**: domínio com SPF, DKIM e DMARC configurados,
   remetente autorizado, cota diária compatível com o público (ver Operação)
   e envio de teste aprovado antes do go-live.

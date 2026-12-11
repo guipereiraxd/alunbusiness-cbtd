@@ -157,8 +157,13 @@ const POLITICA = {
   // 09/12/2026): kMinimo/kMaximo saíram junto com o parâmetro k.
 };
 
-// Versão do template do certificado gravada no job (rastreabilidade).
-const TEMPLATE_CERTIFICADO = "cert-v1";
+// Versão do template do certificado gravada no job (rastreabilidade). É a
+// versão vigente quando a pessoa conclui (o job nasce aí); o worker gera o
+// PDF com o código do momento do envio, então um envio criado antes de um
+// deploy de template e enviado depois sai no template novo com a versão
+// antiga. cert-v2 (10/12/2026): arte com a identidade da Alun Business, com
+// a assinatura impressa e o signatário fora do PDF.
+const TEMPLATE_CERTIFICADO = "cert-v2";
 
 // Arquivo oficial da nova marca Caixa para o certificado: o SVG intacto da
 // Central da Marca (caixa/assets/marca/caixa-logotipo.svg, uso autorizado em

@@ -8,24 +8,30 @@
  * as fontes Inter incorporadas em subconjunto (só os glifos usados entram no
  * arquivo, o que mantém o PDF bem abaixo de 400 KB).
  *
- * Fundo (assets/certificado/fundo.jpg, obrigatório como as fontes): arte
- * desenhada para este certificado pelo responsável do projeto em 09/12/2026,
- * com moldura azul e laranja de cantos arredondados, um X forte nos cantos
- * superior esquerdo e inferior direito e X esmaecidos nos outros dois. É arte
- * do projeto, não grafismo oficial da Caixa. A primeira versão trazia
- * "Caixa | Alun Business" no topo, mas com os logos redesenhados fora de
- * proporção (o Caixa com razão 4,55 contra 4,205 do arquivo oficial; o Alun
- * com 8,37 contra 8,615). Por fidelidade às marcas, o fundo usado é a versão
- * do mesmo desenho exportada sem os logos, e o cabeçalho é desenhado aqui, no
- * lugar em que estava, com os arquivos oficiais só reduzidos. Como o fundo é
- * simétrico e o cabeçalho é centrado, todo o texto também é centrado, e
- * nenhuma linha encosta nos grafismos dos cantos (ver ZONAS). Receita do
- * fundo e o que fazer se ele mudar: README da área (Deploy, passo 4).
+ * Fundo (assets/certificado/fundo.jpg, obrigatório como as fontes): arte com
+ * a identidade da Alun Business, desenhada para este certificado pelo
+ * responsável do projeto em 10/12/2026 (A4 paisagem, 3508 × 2480 px, 300
+ * dpi). Ela já traz quase tudo: moldura dourada de cantos arredondados,
+ * grafismos em preto, azul e dourado nos cantos superior esquerdo e inferior
+ * direito, a faixa de logos (Alun Business | Alura, FIAP, PM3, StartSe |
+ * "Em parceria com a" e o logo Caixa), o título "CERTIFICADO" entre réguas
+ * azul e dourada e, embaixo, o bloco de assinatura (Guilherme L. Pereira,
+ * Diretor de Inovação, Programas & Experiências, Alun Business). O miolo fica
+ * em branco para o texto. O logo Caixa da arte foi redesenhado um pouco fora
+ * de proporção (razão 4,07 contra 4,205 do arquivo oficial). Por fidelidade
+ * à marca, como na arte anterior, o fundo usado é a arte com esse logo
+ * apagado, e o código desenha o arquivo oficial no mesmo lugar, só reduzido,
+ * e só com o uso aprovado (ver MARCA). O resto da arte entra como veio.
+ * Aqui só se escrevem a abertura, o nome, o texto da palestra e o
+ * agradecimento, centrados no miolo, e o código, abaixo da assinatura.
+ * Nenhuma linha encosta nos grafismos (ver ZONAS). Receita do fundo e o que
+ * fazer se ele mudar: README da área (Deploy, passo 4).
  *
  * De propósito o certificado NÃO traz nível, respostas, e-mail, escola, carga
- * horária, assinatura desenhada nem selo: a conclusão do diagnóstico prova
+ * horária, assinatura manuscrita nem selo: a conclusão do diagnóstico prova
  * participação na dinâmica, não presença integral nem avaliação individual.
- * A função nem recebe esses dados, para que ninguém os passe por engano.
+ * A função nem recebe esses dados, para que ninguém os passe por engano. O
+ * signatário também não é mais um dado: ele vem impresso na arte.
  *
  * Fontes: Inter 4.001 (The Inter Project Authors), instâncias estáticas do
  * pacote oficial do Google Fonts, licença SIL OFL 1.1 em assets/fontes/OFL.txt.
@@ -45,7 +51,6 @@ const ARQUIVOS = {
   regular: path.join(DIR_ASSETS, 'fontes', 'Inter_18pt-Regular.ttf'),
   semibold: path.join(DIR_ASSETS, 'fontes', 'Inter_18pt-SemiBold.ttf'),
   bold: path.join(DIR_ASSETS, 'fontes', 'Inter_28pt-Bold.ttf'),
-  alun: path.join(DIR_ASSETS, 'marca', 'alun-business-preto.png'),
   // PNG do logo oficial (ver src/config.js). Só entra no PDF com
   // marcaAprovada; sem aprovação, ou num deploy que perdeu o arquivo, o
   // certificado mostra um marcador textual explícito. O caminho mora em
@@ -61,76 +66,75 @@ const LARGURA = 841.89;
 const ALTURA = 595.28;
 const CENTRO_X = LARGURA / 2;
 
-// Cores da nova marca Caixa, dos tokens publicados pela Central da Marca
-// (marca.caixa.gov.br; os mesmos de caixa/assets/caixa.css). O azul e o
-// laranja da moldura e dos cantos já vêm pintados no fundo, que é desenho do
-// responsável do projeto (09/12/2026, ver o topo), não arte da Central; aqui
-// eles só reaparecem no filete curto acima do título. O resto é tinta escura
-// sobre o papel quase branco do fundo, para ler e imprimir bem. O cinza do
-// separador do cabeçalho é o da primeira versão da arte, que o trazia
-// desenhado entre os logos.
+// Cores tiradas da própria arte (10/12/2026): a tinta do título
+// "CERTIFICADO" e do bloco de assinatura (#000012, quase preto azulado) para
+// o nome e os destaques, e a de "Em parceria com a" (#151525) para o texto
+// corrido. O azul e o dourado só aparecem nos grafismos da arte. O cinza do
+// código e o do marcador são neutros, fora da arte, para ficarem discretos.
 const CORES = {
-  tinta: rgb(0, 0.075, 0.392), //       #001364  blue-900 (nome, título)
-  texto: rgb(0, 0.075, 0.392), //       #001364  blue-900 (corpo)
-  apoio: rgb(0.322, 0.345, 0.4), //     #525866  gray-600 (legendas; 7,1:1 sobre o fundo)
-  marcador: rgb(0.478, 0.51, 0.569), // #7A8291  (marcador da marca pendente)
-  separador: rgb(0.463, 0.463, 0.463), // #767676 (separador do cabeçalho)
-  azul: rgb(0, 0.2, 1), //              #0033FF  blue-500
-  laranja: rgb(1, 0.541, 0.086), //     #FF8A16  orange-500
+  tinta: rgb(0, 0, 0.0706), //             #000012  (nome e destaques)
+  texto: rgb(0.0824, 0.0824, 0.1451), //   #151525  (texto corrido)
+  apoio: rgb(0.322, 0.345, 0.4), //        #525866  (código; 7,1:1 sobre o papel)
+  marcador: rgb(0.478, 0.51, 0.569), //    #7A8291  (marcador da marca pendente)
 };
 
 // ---------------------------------------------------------------------------
 // Zonas do fundo
 //
-// Medidas em 09/12/2026 sobre o próprio fundo.jpg (1491 × 1055 px; 1 px =
-// 841,89/1491 ≈ 0,565 pt), em pontos com a origem do pdf-lib. O papel do
-// fundo é quase branco (254); cada zona é o retângulo que envolve todos os
-// pixels de grafismo do canto, fora da faixa de 40 px da moldura, medido no
-// JPEG e no PNG de origem e arredondado para fora: os X fortes nos cantos
-// superior esquerdo e inferior direito e os X esmaecidos nos outros dois.
-// Grafismo é pixel com algum canal abaixo de 248, e não de 238 como na
-// primeira medição: os X se desfazem em degradê, e com 238 a ponta da perna
-// de baixo do X esmaecido da direita ficava de fora (canal 241–246 até
-// y ≈ 336, ainda visível no papel 254), então o nome largo encostava nela.
-// 248 é o limiar mais alto que ainda separa grafismo de papel; com 252 o
-// próprio papel já acende. INTERIOR é o que fica dentro daquela faixa (a
-// linha da moldura passa a ~11–14 pt das bordas). Entre as zonas sobram uma
-// coluna livre de cima a baixo (x 157–664) e uma faixa livre de ponta a ponta
-// (y 188–335). A coluna não é simétrica (o X esmaecido da direita avança
-// mais), então o que é centrado na página é medido pelo lado mais apertado.
+// Medidas em 10/12/2026 sobre o próprio fundo (3508 × 2480 px; 1 px =
+// 841,89/3508 ≈ 0,24 pt), em pontos com a origem do pdf-lib. O papel da arte
+// é quase branco (253–255). Cada zona é o retângulo que envolve um grupo de
+// grafismo da arte, medido no JPEG e no PNG de origem (vale a união) e
+// arredondado para fora: grafismo é pixel com algum canal abaixo de 248, o
+// mesmo limiar da arte anterior (com 252 o ruído do JPEG já acende).
+// INTERIOR é o que fica por dentro das linhas retas da moldura dourada, com
+// ~1,5 pt de margem (px x 86–3419, y 90–2374); as curvas dos cantos da
+// moldura que entram nele viraram zonas pequenas. O logo Caixa da arte não é
+// zona: ele foi apagado do fundo, e o lugar é do logo oficial ou do marcador
+// (ver MARCA).
+//
+// Entre o título e a assinatura sobra o miolo livre, de moldura a moldura
+// (o grafismo do canto inferior direito só passa de y 85 depois de x 744). O
+// texto é centrado e vai nesse miolo; o código vai abaixo da assinatura.
 //
 // O teste de PDF trava o arquivo pelo SHA-256 (se o fundo mudar, ele falha
 // até as zonas serem medidas de novo; receita no README) e, com o poppler
 // instalado, renderiza o fundo e confere que fora das zonas só há papel.
 // ---------------------------------------------------------------------------
-const INTERIOR = Object.freeze({ x0: 22.6, y0: 22.6, x1: 819.3, y1: 572.7 });
+const INTERIOR = Object.freeze({ x0: 20.7, y0: 25.3, x1: 820.7, y1: 573.6 });
 const ZONAS = Object.freeze([
-  Object.freeze({ canto: 'superior esquerdo', x0: 22, y0: 445, x1: 143, y1: 573 }),
-  Object.freeze({ canto: 'superior direito', x0: 664, y0: 335, x1: 820, y1: 564 }),
-  Object.freeze({ canto: 'inferior esquerdo', x0: 22, y0: 22, x1: 157, y1: 188 }),
-  Object.freeze({ canto: 'inferior direito', x0: 708, y0: 22, x1: 820, y1: 139 }),
+  Object.freeze({ grafismo: 'canto superior esquerdo', x0: 20, y0: 497, x1: 223, y1: 574 }),
+  Object.freeze({ grafismo: 'logos', x0: 72, y0: 487, x1: 613, y1: 530 }),
+  Object.freeze({ grafismo: 'em parceria com a', x0: 656, y0: 524, x1: 755, y1: 538 }),
+  Object.freeze({ grafismo: 'canto superior direito', x0: 809, y0: 562, x1: 821, y1: 574 }),
+  Object.freeze({ grafismo: 'título', x0: 140, y0: 413, x1: 703, y1: 441 }),
+  Object.freeze({ grafismo: 'assinatura', x0: 261, y0: 72, x1: 581, y1: 127 }),
+  Object.freeze({ grafismo: 'canto inferior esquerdo', x0: 20, y0: 25, x1: 39, y1: 41 }),
+  // A diagonal do canto inferior direito sobe da esquerda para a direita:
+  // quatro degraus, e não um retângulo só, que tomaria do miolo tudo abaixo
+  // de y 166 até x 624. Cada degrau vai até a tinta mais alta das colunas
+  // dele (até x 744 ela não passa de y 84,5).
+  Object.freeze({ grafismo: 'canto inferior direito 1', x0: 624, y0: 25, x1: 745, y1: 85 }),
+  Object.freeze({ grafismo: 'canto inferior direito 2', x0: 744, y0: 25, x1: 769, y1: 109 }),
+  Object.freeze({ grafismo: 'canto inferior direito 3', x0: 768, y0: 25, x1: 793, y1: 135 }),
+  Object.freeze({ grafismo: 'canto inferior direito 4', x0: 792, y0: 25, x1: 821, y1: 166 }),
 ]);
-// Distância mínima entre qualquer texto e uma zona. Como as zonas já incluem
-// a franja clara do degradê e são retângulos em volta de diagonais, a folga
-// real até a tinta visível costuma ser bem maior que esta.
+const zona = (nome) => ZONAS.find((z) => z.grafismo === nome);
+// Distância mínima entre qualquer texto e uma zona.
 const FOLGA_ZONA = 6;
 
-// Coluna livre já com a folga (x 163–658), e a largura máxima de uma linha
-// centrada na página que cabe nela (~474 pt, limitada pelo lado direito).
-// Uma linha que cabe aqui nunca toca zona, em qualquer altura da página; é a
-// medida de tudo, menos do nome (ver comporCorpo).
-const COLUNA = Object.freeze({
-  x0: Math.max(...ZONAS.filter((z) => z.x0 < CENTRO_X).map((z) => z.x1)) + FOLGA_ZONA,
-  x1: Math.min(...ZONAS.filter((z) => z.x0 >= CENTRO_X).map((z) => z.x0)) - FOLGA_ZONA,
-});
+// Coluna do texto: a largura do título com as réguas (x 140–703), centrada
+// na página (~562 pt, pelo lado mais apertado). É a medida de tudo, menos do
+// nome (ver comporCorpo). Na faixa do bloco central ela não cruza zona
+// nenhuma; mesmo assim cada arranjo é conferido linha a linha (ver livre).
+const COLUNA = Object.freeze({ x0: zona('título').x0, x1: zona('título').x1 });
 const LARGURA_COLUNA = 2 * Math.min(CENTRO_X - COLUNA.x0, COLUNA.x1 - CENTRO_X);
-// O nome pode ir além da coluna, desde que cada linha fique inteira na faixa
-// livre (conferido linha a linha), mas não até a moldura: nas prévias, um
-// nome de ~690 pt quase encostava nos cantos e virava uma faixa mais larga
-// que todo o resto. Com 640 pt sobram ~78 pt até a linha da moldura de cada
-// lado; com 600 a hierarquia se invertia em nomes longos (um nome de ~94
-// caracteres saía em 25 pt, abaixo do título de 26, e o pior caso em 20 pt,
-// abaixo do mínimo de 22 do DESIGN §8).
+// O nome pode ir além da coluna, desde que cada linha fique livre das zonas
+// (conferido linha a linha), mas não até a moldura: com 640 pt sobram ~80 pt
+// até ela de cada lado, e um nome mais largo que isso viraria uma faixa
+// desproporcional ao resto. Medido com esta arte e o título real: com 600,
+// um nome de ~40 caracteres caía de 33 para 31 pt numa linha, e um de ~95
+// de 27 para 25 pt em duas.
 const LARGURA_NOME_LARGA = 640;
 
 // Limites combinados com o restante do sistema: nome 2–150 caracteres
@@ -139,7 +143,6 @@ const LARGURA_NOME_LARGA = 640;
 const LIMITE_NOME = 150;
 const LIMITE_TITULO = 180;
 const LIMITE_DATA = 60;
-const LIMITE_SIGNATARIO = 120;
 
 // Faixas do nome (DESIGN §8): começa em 40 pt e desce até 22 pt, em até duas
 // linhas. Uma linha só é preferida enquanto o corpo não cai abaixo de 30 pt;
@@ -156,7 +159,7 @@ const PARTICULAS = new Set([
 
 let cache = null;
 
-// Lê fontes, logos e fundo uma vez por instância: o worker gera até 25 PDFs
+// Lê fontes, logo e fundo uma vez por instância: o worker gera até 25 PDFs
 // por rodada e reler ~1 MB de TTF a cada um seria desperdício.
 function carregarRecursos() {
   if (cache) return cache;
@@ -164,7 +167,6 @@ function carregarRecursos() {
     regular: fs.readFileSync(ARQUIVOS.regular),
     semibold: fs.readFileSync(ARQUIVOS.semibold),
     bold: fs.readFileSync(ARQUIVOS.bold),
-    alun: fs.readFileSync(ARQUIVOS.alun),
     caixa: fs.existsSync(ARQUIVOS.caixa) ? fs.readFileSync(ARQUIVOS.caixa) : null,
     fundo: fs.readFileSync(ARQUIVOS.fundo),
   };
@@ -190,9 +192,35 @@ function limparTexto(valor) {
   return String(valor)
     .normalize('NFC')
     .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
-    .replace(/[​‎‏‪-‮⁠⁦-⁩﻿]/g, '')
+    .replace(INVISIVEIS, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// Sem glifo e sem largura: larguras zero (U+200B–200D), marcas bidi, U+2060,
+// BOM e seletores de variação (U+FE00–FE0F, U+E0100–E01EF). Os seletores
+// também envenenavam o cache de glifos do fontkit (o glifo ficava gravado com
+// o seletor junto, e a linha seguinte com a mesma letra perdia o kerning).
+// A validação do nome no servidor (cripto.validarNome) descarta o mesmo
+// conjunto antes de contar; o teste "cripto: nome aceito é nome que o
+// certificado aceita" confere.
+const INVISIVEIS = /[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\uFE00-\uFE0F]|[\u{E0100}-\u{E01EF}]/gu;
+
+// Caractere que a Inter não desenha (CJK, emoji, a maioria dos símbolos): o
+// pdf-lib 1.17 desenha o .notdef com 1 em, mas o mede com 0 no /W do
+// subconjunto (o glifo 0 fica fora da tabela), e o layout mede 0,656 em. O
+// nome saía descentrado e, com ~16 caracteres assim, passava da moldura.
+// Cada grafema que tenha algum caractere sem glifo vira um só □ (U+25A1, nas
+// três instâncias), medido e desenhado com a mesma largura.
+const SUBSTITUTO = '□';
+const grafemas = new Intl.Segmenter('pt-BR', { granularity: 'grapheme' });
+function trocarAusentes(texto, fk) {
+  let saida = '';
+  for (const { segment } of grafemas.segment(texto)) {
+    const tem = [...segment].every((ch) => ch === ' ' || fk.hasGlyphForCodePoint(ch.codePointAt(0)));
+    saida += tem ? segment : SUBSTITUTO;
+  }
+  return saida;
 }
 
 /**
@@ -220,9 +248,9 @@ function nomeArquivoCertificado(codigo) {
 }
 
 /**
- * Caracteres que a Inter não desenha (sairiam como caixinha vazia). O PDF é
- * gerado mesmo assim; o servidor pode usar isto para avisar no envio de teste
- * ou no suporte.
+ * Caracteres que a Inter não desenha (saem como □ no PDF; ver trocarAusentes).
+ * O PDF é gerado mesmo assim; o servidor pode usar isto para avisar no envio
+ * de teste ou no suporte.
  */
 function glifosAusentes(texto) {
   const { medidores } = carregarRecursos();
@@ -580,7 +608,6 @@ function validarEntrada(dados) {
   const titulo = limparTexto(dados.titulo);
   const dataTexto = limparTexto(dados.dataTexto);
   const codigo = limparTexto(dados.codigo).toUpperCase();
-  const signatario = dados.signatario == null ? '' : String(dados.signatario);
   const erros = [];
   if (nome.length < 2) erros.push('nome');
   if (!titulo) erros.push('titulo');
@@ -589,22 +616,19 @@ function validarEntrada(dados) {
   if ([...titulo].length > LIMITE_TITULO) erros.push(`titulo acima de ${LIMITE_TITULO} caracteres`);
   if ([...dataTexto].length > LIMITE_DATA) erros.push(`dataTexto acima de ${LIMITE_DATA} caracteres`);
   if (codigo && !/^[A-Z0-9-]{1,32}$/.test(codigo)) erros.push('codigo');
-  if (signatario.length > LIMITE_SIGNATARIO * 2) erros.push('signatario');
   if (erros.length) {
     const e = new TypeError(`Dados do certificado inválidos: ${erros.join(', ')}.`);
     e.campos = erros;
     throw e;
   }
-  // Signatário aceita uma segunda linha opcional (cargo/organização) separada
-  // por quebra de linha ou " | ": "Guilherme Pereira | Alun Business".
-  const [sigNome = '', ...sigResto] = signatario.split(/\r?\n|\s\|\s/);
+  // Cada campo na fonte em que é desenhado: nome em Bold, título em
+  // SemiBold, data em Regular.
+  const { medidores } = carregarRecursos();
   return {
-    nome: tipografia(nome),
-    titulo: tipografia(titulo),
-    dataTexto,
+    nome: trocarAusentes(tipografia(nome), medidores.bold),
+    titulo: trocarAusentes(tipografia(titulo), medidores.semibold),
+    dataTexto: trocarAusentes(dataTexto, medidores.regular),
     codigo,
-    signatario: tipografia(limparTexto(sigNome).slice(0, LIMITE_SIGNATARIO)),
-    signatarioCargo: tipografia(limparTexto(sigResto.join(' · ')).slice(0, LIMITE_SIGNATARIO)),
   };
 }
 
@@ -647,7 +671,8 @@ function caixaDaLinha(l) {
 
 /**
  * Problemas de uma caixa contra o fundo: fora do interior da moldura ou a
- * menos de FOLGA_ZONA de um grafismo de canto. Lista vazia = lugar livre.
+ * menos de FOLGA_ZONA de um grafismo da arte (cantos, logos, título,
+ * assinatura). Lista vazia = lugar livre.
  */
 function invasoes(c) {
   const erros = [];
@@ -657,7 +682,7 @@ function invasoes(c) {
   for (const z of ZONAS) {
     if (c.x0 < z.x1 + FOLGA_ZONA && c.x1 > z.x0 - FOLGA_ZONA
       && c.y0 < z.y1 + FOLGA_ZONA && c.y1 > z.y0 - FOLGA_ZONA) {
-      erros.push(`zona ${z.canto}`);
+      erros.push(`zona ${z.grafismo}`);
     }
   }
   return erros;
@@ -666,55 +691,39 @@ function invasoes(c) {
 const livre = (linhas) => linhas.every((l) => invasoes(caixaDaLinha(l)).length === 0);
 
 // ---------------------------------------------------------------------------
-// Cabeçalho: "Caixa | Alun Business"
+// Marca Caixa: no lugar do logo da arte, sob "Em parceria com a"
 //
-// No lugar e no tamanho do conjunto que a primeira versão da arte trazia
-// (medido nela, com k = 841,89/1491): topo do Caixa a 45 pt do topo da
-// página, Caixa com 35 pt de altura, separador cinza fino da altura do Caixa
-// com ~29–31 pt de cada lado, Alun com 19,8 pt alinhado ao centro vertical do
-// Caixa, e o conjunto inteiro centrado na página. Com as proporções oficiais
-// o Caixa fica ~12 pt mais estreito e o Alun ~5 pt mais largo que na arte; o
-// conjunto continua centrado. O fundo deixa essa faixa toda em branco.
+// Medido na arte em 10/12/2026: o logo redesenhado ocupava px x 2685–3189,
+// y 311–434 (121,2 × 29,8 pt, base em y 490,9 pt), centrado sob "Em parceria
+// com a" (x ≈ 705 pt). O arquivo oficial entra com a mesma altura e o mesmo
+// centro, só reduzido: com a proporção oficial (4,205) ele fica ~4 pt mais
+// largo que o da arte, e o vão até o separador da faixa de logos continua
+// em ~30 pt.
 // ---------------------------------------------------------------------------
-const CAB = Object.freeze({
-  topo: ALTURA - 45,
-  alturaCaixa: 35,
+const MARCA = Object.freeze({
+  centroX: 705,
+  base: 490.9,
+  altura: 29.8,
   // Teto de largura só para PNG de outra proporção (os testes usam um); o
-  // oficial dá 147 pt com 35 de altura. O logo da arte ocupava 159 pt.
-  larguraMaxCaixa: 160,
-  respiro: 30,
-  espessuraSeparador: 1.2,
-  alturaAlun: 19.8,
+  // oficial dá ~125 pt com 29,8 de altura.
+  larguraMax: 140,
 });
 // Proporção do arquivo oficial (1682 × 400 px; viewBox do SVG 105,12 × 25).
-// O marcador de marca pendente ocupa o lugar que o logo ocuparia, para o
-// conjunto ficar centrado igual com e sem aprovação.
+// O marcador de marca pendente ocupa o lugar que o logo ocuparia.
 const PROPORCAO_CAIXA = 1682 / 400;
 
-function comporCabecalho(f, dimCaixa, dimAlun) {
-  const hC = CAB.alturaCaixa;
-  let wC = hC * PROPORCAO_CAIXA;
-  let hImg = hC;
+function comporMarca(f, dimCaixa) {
+  const h = MARCA.altura;
   if (dimCaixa) {
     // Arquivo oficial: só reduz proporcionalmente, nunca recolore nem recorta.
-    const escala = Math.min(hC / dimCaixa.altura, CAB.larguraMaxCaixa / dimCaixa.largura);
-    wC = dimCaixa.largura * escala;
-    hImg = dimCaixa.altura * escala;
-  }
-  const wA = (dimAlun.largura / dimAlun.altura) * CAB.alturaAlun;
-  const x0 = CENTRO_X - (wC + 2 * CAB.respiro + CAB.espessuraSeparador + wA) / 2;
-  const meioY = CAB.topo - hC / 2;
-  const separador = { x: x0 + wC + CAB.respiro, y: CAB.topo - hC, largura: CAB.espessuraSeparador, altura: hC };
-  const alun = {
-    x: separador.x + separador.largura + CAB.respiro,
-    y: meioY - CAB.alturaAlun / 2,
-    largura: wA,
-    altura: CAB.alturaAlun,
-  };
-  const cab = { caixa: null, marcador: null, separador, alun, linhas: [], base: CAB.topo - hC };
-  if (dimCaixa) {
-    cab.caixa = { x: x0, y: meioY - hImg / 2, largura: wC, altura: hImg };
-    return cab;
+    const escala = Math.min(h / dimCaixa.altura, MARCA.larguraMax / dimCaixa.largura);
+    const largura = dimCaixa.largura * escala;
+    const altura = dimCaixa.altura * escala;
+    return {
+      caixa: { x: MARCA.centroX - largura / 2, y: MARCA.base + (h - altura) / 2, largura, altura },
+      marcador: null,
+      linhas: [],
+    };
   }
   // Marcador explícito de pendência: texto neutro em moldura tracejada, sem
   // imitar o desenho do logo. Só serve para o envio de teste e para sessão
@@ -729,96 +738,50 @@ function comporCabecalho(f, dimCaixa, dimAlun) {
   // o marcador. Se o deploy perder o arquivo depois da abertura, o worker
   // (envios.prepararMensagem) recusa gerar o PDF de sessão real com
   // marcaAprovada.
-  cab.marcador = { x: x0, y: CAB.topo - hC, largura: wC, altura: hC };
-  const tR = 15;
+  const w = h * PROPORCAO_CAIXA;
+  const marcador = { x: MARCA.centroX - w / 2, y: MARCA.base, largura: w, altura: h };
+  const tR = 13;
   const tL = 6.5;
-  const vao = 5;
-  const folga = (hC - (CAP * tR + vao + CAP * tL)) / 2;
-  const centro = x0 + wC / 2;
-  const rotulo = linhaEm([{ t: 'Caixa', f: f.bold, cor: CORES.marcador }], 0, CAB.topo - folga - CAP * tR, tR, 'marcador');
-  const legenda = linhaEm([{ t: 'marca oficial pendente', f: f.regular, cor: CORES.marcador }], 0, cab.marcador.y + folga, tL, 'marcador');
-  for (const l of [rotulo, legenda]) {
-    l.x = centro - l.largura / 2;
-    cab.linhas.push(l);
-  }
-  return cab;
+  const vao = 4.5;
+  const folga = (h - (CAP * tR + vao + CAP * tL)) / 2;
+  const rotulo = linhaEm([{ t: 'Caixa', f: f.bold, cor: CORES.marcador }], 0, MARCA.base + h - folga - CAP * tR, tR, 'marcador');
+  const legenda = linhaEm([{ t: 'marca oficial pendente', f: f.regular, cor: CORES.marcador }], 0, MARCA.base + folga, tL, 'marcador');
+  for (const l of [rotulo, legenda]) l.x = MARCA.centroX - l.largura / 2;
+  return { caixa: null, marcador, linhas: [rotulo, legenda] };
 }
 
 // ---------------------------------------------------------------------------
-// Rodapé: signatário (se aprovado) e código, centrados na coluna livre
+// Rodapé: só o código, centrado abaixo do bloco de assinatura da arte
 //
-// Sem filete, sem "REALIZAÇÃO" e sem o logo Alun do layout anterior: a
-// moldura do fundo já fecha a página embaixo, e o Alun está no cabeçalho.
-// Os dois X de baixo ficam fora da coluna, então o rodapé centrado nunca os
-// alcança, nem com o signatário em duas linhas.
+// A assinatura termina em y 72 e a moldura começa em y 25: a base do código
+// fica em 44, ~20 pt abaixo da assinatura e ~17 acima da moldura, entre os
+// grafismos de baixo (x 39 e x 624), que ele nunca alcança.
 // ---------------------------------------------------------------------------
-const ROD = Object.freeze({
-  // Base do código: ~17 pt acima da linha da moldura de baixo.
-  baseCodigo: 30,
-  // Base da última linha do signatário; o resto empilha para cima.
-  baseSignatario: 60,
-  tNome: 11,
-  tCargo: 9,
-  tMinimo: 7,
-});
-
-/**
- * Texto curto numa linha só, centrado na coluna: reduz o corpo até caber e,
- * se nem no mínimo couber (só com entrada extrema), quebra em mais linhas.
- */
-function ajustarNaColuna(texto, fonte, tMax, tMin) {
-  const palavras = paraPalavras([{ t: texto, f: fonte }]);
-  for (let t = tMax; t >= tMin; t -= 0.5) {
-    if (larguraLinha(palavras, t) <= LARGURA_COLUNA) return { tamanho: t, linhas: [montarTrechos(palavras)] };
-  }
-  return { tamanho: tMin, linhas: quebrarEquilibrado(palavras, tMin, LARGURA_COLUNA).map(montarTrechos) };
-}
+const ROD = Object.freeze({ baseCodigo: 44 });
 
 function comporRodape(d, f) {
-  const linhas = [];
-  let topo = INTERIOR.y0;
-  if (d.codigo) {
-    // Rótulo e código numa linha só, pequena e discreta: o código serve ao
-    // suporte, não é informação para o participante ler de cara.
-    const rot = 'CÓDIGO';
-    const tR = 6.5;
-    const trk = 0.1;
-    const tC = 8;
-    const vao = 6;
-    const wR = medir(f.semibold, rot, tR, trk);
-    const wC = medir(f.semibold, d.codigo, tC);
-    const x0 = CENTRO_X - (wR + vao + wC) / 2;
-    linhas.push(linhaEm([{ t: rot, f: f.semibold, cor: CORES.apoio }], x0, ROD.baseCodigo, tR, 'codigo', trk));
-    linhas.push(linhaEm([{ t: d.codigo, f: f.semibold, cor: CORES.apoio }], x0 + wR + vao, ROD.baseCodigo, tC, 'codigo'));
-    topo = ROD.baseCodigo + ASC * tC;
-  }
-  if (d.signatario) {
-    const nome = ajustarNaColuna(d.signatario, f.semibold, ROD.tNome, ROD.tMinimo);
-    const cargo = d.signatarioCargo ? ajustarNaColuna(d.signatarioCargo, f.regular, ROD.tCargo, ROD.tMinimo) : null;
-    // Empilha de baixo para cima: a base do conjunto fica fixa e o código
-    // não muda de lugar com uma ou duas linhas.
-    const pilha = [];
-    let y = ROD.baseSignatario;
-    if (cargo) {
-      cargo.linhas.slice().reverse().forEach((trechos, i) => {
-        if (i > 0) y += cargo.tamanho * 1.3;
-        pilha.push(linhaCentrada(pintar(trechos, CORES.apoio), y, cargo.tamanho, 'signatario'));
-      });
-      y += CAP * nome.tamanho + 6; // da base do cargo à base do nome
-    }
-    nome.linhas.slice().reverse().forEach((trechos, i) => {
-      if (i > 0) y += nome.tamanho * 1.3;
-      pilha.push(linhaCentrada(pintar(trechos, CORES.tinta), y, nome.tamanho, 'signatario'));
-    });
-    linhas.push(...pilha.reverse());
-    topo = y + ASC * nome.tamanho;
-  }
-  return { linhas, topo };
+  if (!d.codigo) return { linhas: [] };
+  // Rótulo e código numa linha só, pequena e discreta: o código serve ao
+  // suporte, não é informação para o participante ler de cara.
+  const rot = 'CÓDIGO';
+  const tR = 6.5;
+  const trk = 0.1;
+  const tC = 8;
+  const vao = 6;
+  const wR = medir(f.semibold, rot, tR, trk);
+  const wC = medir(f.semibold, d.codigo, tC);
+  const x0 = CENTRO_X - (wR + vao + wC) / 2;
+  return {
+    linhas: [
+      linhaEm([{ t: rot, f: f.semibold, cor: CORES.apoio }], x0, ROD.baseCodigo, tR, 'codigo', trk),
+      linhaEm([{ t: d.codigo, f: f.semibold, cor: CORES.apoio }], x0 + wR + vao, ROD.baseCodigo, tC, 'codigo'),
+    ],
+  };
 }
 
 // ---------------------------------------------------------------------------
-// Bloco central: filete, título, abertura, nome, texto do PRD RF-09 e
-// agradecimento, cada linha centrada na página
+// Bloco central: abertura, nome, texto do PRD RF-09 e agradecimento, cada
+// linha centrada na página, no miolo entre o título e a assinatura da arte
 // ---------------------------------------------------------------------------
 // Agradecimento de fechamento, texto do responsável do projeto (09/12/2026),
 // com a grafia da marca da nova identidade ("Caixa", como no resto do
@@ -832,41 +795,45 @@ const AGRADECIMENTO = Object.freeze({
   despedida: 'Obrigado por fazer parte dessa construção!',
 });
 // Corpo do agradecimento em relação ao texto da palestra: um degrau abaixo,
-// para não competir com ele, e nunca abaixo de 8 pt (só no último recurso).
+// para não competir com ele, e nunca abaixo de 8 pt.
 const corpoAgradecimento = (tCorpo) => Math.max(8, Math.round((tCorpo - 1.5) * 2) / 2);
+// Medida do agradecimento: a linha mais larga do texto da palestra, mas
+// nunca menos que isto. Equilibrado sozinho na coluna inteira, ele ficava
+// mais largo que o texto da palestra logo acima sempre que o nome ia para
+// duas linhas (4 linhas de ~550 pt, ~110 caracteres por linha em 10 pt,
+// contra ~450 pt do texto): o parágrafo secundário, no menor corpo da
+// página, alargava a silhueta do bloco embaixo. Com o título real ele fica
+// em 5 linhas de ~90 caracteres, e o custo é 1 pt no nome de duas linhas.
+const MEDIDA_AGRADECIMENTO = 474;
 
-const T_TITULO = 26;
-// O título nunca disputa com o nome: fica sempre ao menos 2 pt abaixo dele.
-// Só muda quando o nome desce abaixo de 28 pt, o que acontece com nomes de
-// ~80 caracteres ou mais (com o título real da sessão, de 56 caracteres, o
-// de 90 sai em 27 pt e o título em 25), com nomes longos em maiúsculas e com
-// títulos de sessão perto de 180 caracteres. Por isso o tamanho do título
-// pode variar entre certificados da mesma sessão. O piso (10) fica abaixo
-// do menor nome possível (12, no último recurso), para a regra valer sempre.
-const T_TITULO_MIN = 10;
-const tamanhoTitulo = (tNome) => Math.max(T_TITULO_MIN, Math.min(T_TITULO, tNome - 2));
 const T_ABERTURA = 14;
 const ENTRELINHA_NOME = 1.14;
-// Distância mínima do bloco ao cabeçalho e ao rodapé. Embaixo era 36 até o
-// agradecimento entrar: o signatário fecha o texto como numa carta, e os
-// 12 pt a menos são o que deixa um nome largo de duas linhas na faixa livre
-// com o agradecimento abaixo dele.
-const RESPIRO_CAB = 40;
-const RESPIRO_ROD = 24;
-// Filete azul e laranja acima do título, curto e centrado.
-const FILETE = Object.freeze({ azul: 28, laranja: 12, espessura: 3 });
-// Quanto o bloco pode sair do centro óptico para o nome largo caber na faixa
-// livre. Mais que isso desequilibra a página; aí vale o nome na coluna. Era
-// 36; com o agradecimento o bloco ocupa quase toda a altura livre, então o
-// desvio pesa menos na página. Com signatário de uma linha, 48 mantém um
-// nome de 90 caracteres com o título de 180 em 27 pt e duas linhas (em 36,
-// ele caía para 23). Com signatário e cargo o rodapé sobe e esse caso fica
-// em 22 pt, três linhas, com 36 ou com 48.
+// Distância mínima do bloco ao título da arte (da altura de maiúscula da
+// primeira linha) e ao bloco de assinatura (da descendente da última). O
+// título "CERTIFICADO" é pesado (maiúsculas de ~27 pt, espacejadas) e pede
+// um pouco mais de ar que a assinatura, que fecha o texto como numa carta.
+// Com 28 embaixo, o caso comum (nome curto e o título real da sessão) fica
+// nos tamanhos de referência: nome em 40 pt, texto da palestra em 12 e
+// agradecimento em 10,5; com 24, a assinatura ficava colada no texto.
+const RESPIRO_TITULO = 30;
+const RESPIRO_ASSINATURA = 28;
+// Faixa do bloco central: do título da arte (y 413) à assinatura (y 127),
+// menos os respiros: y 155–383, ~228 pt de altura.
+const AREA = Object.freeze({
+  topo: zona('título').y0 - RESPIRO_TITULO,
+  base: zona('assinatura').y1 + RESPIRO_ASSINATURA,
+});
+// Quanto o bloco pode sair do centro óptico para todas as linhas ficarem
+// livres das zonas (o nome largo ou uma linha larga perto do grafismo do
+// canto inferior direito). Mais que isso desequilibra a página; aí vale
+// encolher.
 const DESLOCAMENTO_MAX = 48;
 // Primeira passada: nome de 28 pt para cima, texto da palestra de 12 pt para
-// cima e respiro de pelo menos 0,7. É uma troca consciente: sem ela, um nome
-// de 69 caracteres com o título real ficava até 4 pt maior (34 contra 30), à
-// custa do texto da palestra em 11 pt e do agradecimento em 9,5.
+// cima e respiro de pelo menos 0,7. Com esta arte ela só decide nomes de uma
+// linha: com o título real, segura o texto da palestra em 12 pt (sem ela, o
+// nome curto ficava em 40 com o texto em 11,5); com o título de 180, prefere
+// o nome curto em 34 pt com o texto em 12 a 40 pt com o texto em 11,5.
+// Nomes de duas linhas não mudam.
 const NOME_CONFORTAVEL = 28;
 
 function comporCorpo(d, f, areaTopo, areaBase) {
@@ -887,12 +854,11 @@ function comporCorpo(d, f, areaTopo, areaBase) {
     { t: AGRADECIMENTO.despedida, f: f.semibold },
   ]);
   const areaAltura = areaTopo - areaBase;
-  // Versões do nome: na medida larga (vale só se cada linha ficar livre das
-  // zonas, o que na prática quer dizer dentro da faixa livre) e na da coluna
-  // (sempre livre), cada uma em todos os corpos de que ela é capaz, de 40 a
-  // 14 pt. Com o agradecimento, o que fica abaixo do nome cresceu e o nome
-  // largo, preso à faixa livre, nem sempre cabe no maior corpo: antes de cair
-  // para a coluna (bem menor em nomes longos), tenta o largo um pouco menor.
+  // Versões do nome: na medida larga e na da coluna (as duas só valem com
+  // cada linha livre das zonas), cada uma em todos os corpos de que ela é
+  // capaz, de 40 a 14 pt. O miolo é baixo para tudo o que vai nele, e o nome
+  // nem sempre cabe no maior corpo: antes de cair para a coluna (bem menor em
+  // nomes longos), tenta o largo um pouco menor.
   // Ordem de preferência, a mesma de ajustarNome: (0) uma linha de 30 pt para
   // cima; (1) o restante do padrão (duas linhas de 34 a 22, uma linha de 29 a
   // 22); (2) fora do padrão, mas no mínimo de 22 do DESIGN §8 (três ou quatro
@@ -920,15 +886,29 @@ function comporCorpo(d, f, areaTopo, areaBase) {
   const noMinimo = nomes.filter((n) => n.tamanho >= NOME_MIN);
   const abaixoDoMinimo = nomes.filter((n) => n.tamanho < NOME_MIN);
 
+  // Quebras do texto da palestra e do agradecimento, já equilibradas (mesma
+  // quantidade de linhas da gulosa, então servem para medir e para desenhar).
+  // Só dependem do corpo, e as passadas repetem os mesmos corpos para cada
+  // versão do nome: ficam guardadas.
+  const quebras = new Map();
+  const quebra = (palavras, tamanho, largura) => {
+    const chave = `${palavras === palavrasCorpo ? 'c' : 'a'}|${tamanho}|${largura}`;
+    if (!quebras.has(chave)) {
+      const linhas = quebrarEquilibrado(palavras, tamanho, largura);
+      quebras.set(chave, { linhas, largura: Math.max(0, ...linhas.map((l) => larguraLinha(l, tamanho))) });
+    }
+    return quebras.get(chave);
+  };
+
   // Mede o bloco para um nome, um corpo e um fator de respiro. Sem o
-  // agradecimento só no último recurso (ver o fim da função).
+  // agradecimento só no fim, quando nada coube com ele (ver o fim da função).
   const medirBloco = (nome, tCorpo, respiro, comAgradecimento = true) => {
     const tAgr = corpoAgradecimento(tCorpo);
-    const linhasCorpo = quebrarGuloso(palavrasCorpo, tCorpo, LARGURA_COLUNA);
-    const linhasAgr = comAgradecimento ? quebrarGuloso(palavrasAgradecimento, tAgr, LARGURA_COLUNA) : [];
+    const corpo = quebra(palavrasCorpo, tCorpo, LARGURA_COLUNA);
+    const linhasCorpo = corpo.linhas;
+    const medidaAgr = Math.min(LARGURA_COLUNA, Math.max(MEDIDA_AGRADECIMENTO, corpo.largura));
+    const linhasAgr = comAgradecimento ? quebra(palavrasAgradecimento, tAgr, medidaAgr).linhas : [];
     const g = {
-      fileteTitulo: 20 * respiro,
-      tituloAbertura: 24 * respiro,
       aberturaNome: 18 * respiro,
       nomeCorpo: 22 * respiro,
       corpoAgradecimento: 18 * respiro,
@@ -936,13 +916,11 @@ function comporCorpo(d, f, areaTopo, areaBase) {
     const lhCorpo = tCorpo * 1.55;
     const lhAgr = tAgr * 1.5;
     const lhNome = nome.tamanho * ENTRELINHA_NOME;
-    const tTitulo = tamanhoTitulo(nome.tamanho);
-    const altura = FILETE.espessura + g.fileteTitulo + CAP * tTitulo + DESC * tTitulo + g.tituloAbertura
-      + CAP * T_ABERTURA + DESC * T_ABERTURA + g.aberturaNome
+    const altura = CAP * T_ABERTURA + DESC * T_ABERTURA + g.aberturaNome
       + CAP * nome.tamanho + lhNome * (nome.linhas.length - 1) + DESC * nome.tamanho + g.nomeCorpo
       + CAP * tCorpo + lhCorpo * (linhasCorpo.length - 1) + DESC * tCorpo
       + (linhasAgr.length ? g.corpoAgradecimento + CAP * tAgr + lhAgr * (linhasAgr.length - 1) + DESC * tAgr : 0);
-    return { nome, altura, linhasCorpo, linhasAgr, g, lhCorpo, lhAgr, lhNome, tCorpo, tAgr, tTitulo };
+    return { nome, altura, linhasCorpo, linhasAgr, g, lhCorpo, lhAgr, lhNome, tCorpo, tAgr };
   };
 
   // Topo do bloco centrado no espaço livre com leve viés para cima (centro
@@ -950,11 +928,7 @@ function comporCorpo(d, f, areaTopo, areaBase) {
   const topoIdeal = (m) => areaTopo - (areaAltura - m.altura) * 0.42;
   const posicionar = (m, topo = topoIdeal(m)) => {
     const linhas = [];
-    let y = topo;
-    const filete = { x: CENTRO_X - (FILETE.azul + FILETE.laranja) / 2, y: y - FILETE.espessura };
-    y -= FILETE.espessura + m.g.fileteTitulo + CAP * m.tTitulo;
-    linhas.push(linhaCentrada([{ t: 'Certificado de participação', f: f.semibold, cor: CORES.tinta }], y, m.tTitulo, 'titulo'));
-    y -= DESC * m.tTitulo + m.g.tituloAbertura + CAP * T_ABERTURA;
+    let y = topo - CAP * T_ABERTURA;
     linhas.push(linhaCentrada([{ t: 'A Alun Business agradece a participação de', f: f.regular, cor: CORES.texto }], y, T_ABERTURA, 'abertura'));
     y -= DESC * T_ABERTURA + m.g.aberturaNome + CAP * m.nome.tamanho;
     m.nome.linhas.forEach((trechos, i) => {
@@ -973,13 +947,14 @@ function comporCorpo(d, f, areaTopo, areaBase) {
       const trechos = montarTrechos(linha).map((tr) => ({ ...tr, cor: tr.f === f.semibold ? CORES.tinta : CORES.texto }));
       linhas.push(linhaCentrada(trechos, y, m.tAgr, 'agradecimento'));
     });
-    return { linhas, filete, nome: m.nome, tCorpo: m.tCorpo, tAgr: m.tAgr };
+    return { linhas, topo, nome: m.nome, tCorpo: m.tCorpo, tAgr: m.tAgr };
   };
 
-  // Primeiro arranjo livre das zonas: no centro óptico ou, se o nome largo
-  // esbarrar numa zona, com o bloco deslocado até DESLOCAMENTO_MAX para o
-  // nome assentar na faixa livre (mais perto do centro primeiro). Sem
-  // arranjo livre, null.
+  // Primeiro arranjo livre das zonas: no centro óptico ou, se alguma linha
+  // esbarrar numa zona, com o bloco deslocado até DESLOCAMENTO_MAX, sem sair
+  // da faixa do bloco central (mais perto do centro primeiro). Com as zonas
+  // desta arte o centro óptico já é livre; o deslocamento fica para um fundo
+  // novo com grafismo no miolo. Sem arranjo livre, null.
   const arranjar = (m) => {
     const ideal = topoIdeal(m);
     const alto = Math.min(areaTopo, ideal + DESLOCAMENTO_MAX);
@@ -997,21 +972,20 @@ function comporCorpo(d, f, areaTopo, areaBase) {
   // Para cada versão do nome (na ordem de preferência acima), reduz primeiro
   // o corpo e depois os respiros até caber, sem nunca cortar, e só aceita o
   // arranjo em que nenhuma linha toca uma zona: a hierarquia pesa mais que um
-  // ponto de corpo. Com o agradecimento (medido em 09/12/2026), com o título
-  // real da sessão (56 caracteres): nome curto em 40 pt com o texto da
-  // palestra em 12 e o agradecimento em 10,5; nomes de 69 a 90 caracteres
-  // entre 34 e 27 pt (30 a 27 com signatário e cargo). Com o título de 180 e
-  // signatário e cargo: 69 caracteres em 30, 79 em 25, 90 em 22 (três
-  // linhas); o pior caso (nome de 150) em 22 pt, quatro linhas.
-  const tentar = (lista, respiros, corpos) => {
+  // ponto de corpo. Medido em 10/12/2026 com a arte nova e o título real da
+  // sessão (56 caracteres): nome curto em 40 pt com o texto da palestra em 12
+  // e o agradecimento em 10,5; nomes de 68 a 95 caracteres entre 33 e 27 pt,
+  // em duas linhas, com o texto em 11–11,5 e o agradecimento em 9,5–10
+  // (são os nomes do teste; nomes de largura parecida podem cair a ~24). Com
+  // o título de 180 (texto em quatro linhas): nome curto em 34 pt, nomes de
+  // duas linhas em 25; o pior caso (nome de 150) em 22 pt, três linhas, com
+  // o texto em 10 e o agradecimento em 8,5 (na passada apertado).
+  const tentar = (lista, respiros, corpos, comAgradecimento = true) => {
     for (const nome of lista) {
       for (const respiro of respiros) {
         for (const tCorpo of corpos) {
-          const m = medirBloco(nome, tCorpo, respiro);
+          const m = medirBloco(nome, tCorpo, respiro, comAgradecimento);
           if (m.altura > areaAltura) continue;
-          // Mesma quantidade de linhas, então a altura medida continua valendo.
-          m.linhasCorpo = quebrarEquilibrado(palavrasCorpo, tCorpo, LARGURA_COLUNA);
-          m.linhasAgr = quebrarEquilibrado(palavrasAgradecimento, m.tAgr, LARGURA_COLUNA);
           const r = arranjar(m);
           if (r) return r;
         }
@@ -1023,30 +997,47 @@ function comporCorpo(d, f, areaTopo, areaBase) {
   if (confortavel) return confortavel;
   const normal = tentar(noMinimo, [1, 0.85, 0.7, 0.55], [14, 13.5, 13, 12.5, 12, 11.5, 11]);
   if (normal) return normal;
-  // Fora do previsto. Texto comum dentro dos limites (inclusive o pior caso,
-  // nome de 150 e título de 180) cabe acima; aqui chegam nomes longos em
-  // maiúsculas perto do limite e campos do admin no limite e cheios de
-  // símbolos largos ("⟷", "‱"), que o envio de teste mostraria. Encolhe o
-  // corpo antes do nome: primeiro as versões de 22 pt ou mais com o corpo
-  // até 9; só então as menores que 22, por último até 12 pt na coluna.
+  // Fora do previsto. Aqui chegam o pior caso de texto comum (nome de 150 com
+  // título de 180, inclusive em maiúsculas, que sai com o texto em 10 ou 9),
+  // e os campos do admin no limite e cheios de símbolos largos ("⟷", "‱"),
+  // que o envio de teste mostraria. Encolhe o corpo antes do nome: primeiro
+  // as versões de 22 pt ou mais com o corpo até 9; só então as menores que
+  // 22, por último até 12 pt na coluna.
   const apertado = tentar(noMinimo, [0.55, 0.4], [10.5, 10, 9.5, 9]);
   if (apertado) return apertado;
   const nomeMinimo = ajustarNome(d.nome, f.bold, LARGURA_COLUNA, 12);
   const pequeno = tentar([...abaixoDoMinimo, nomeMinimo], [0.7, 0.55, 0.4], [11, 10.5, 10, 9.5, 9]);
   if (pequeno) return pequeno;
-  // Último recurso, para não falhar o envio: tudo no menor tamanho, na coluna
-  // (que nunca toca zona), com o topo logo abaixo do cabeçalho para o título
-  // nunca subir sobre ele. O bloco pode descer sobre o rodapé; transbordou
-  // marca isso no plano. Só entradas absurdas chegam aqui (glifo de uso
-  // privado de 2,66 em em todos os campos, ou símbolos largos também nas
-  // duas linhas do signatário); o teste de zonas exercita a primeira. Se nem
-  // assim o bloco termina dentro da moldura, o agradecimento (texto fixo)
-  // sai, em vez de descer para fora da página ou por cima do código.
-  const topoUltimo = (m) => Math.min(topoIdeal(m), areaTopo);
-  let m = medirBloco(nomeMinimo, 9, 0.4);
-  const semAgradecimento = topoUltimo(m) - m.altura < INTERIOR.y0;
-  if (semAgradecimento) m = medirBloco(nomeMinimo, 9, 0.4, false);
-  return { ...posicionar(m, topoUltimo(m)), transbordou: true, agradecimentoOmitido: semAgradecimento };
+  // Nada coube com o agradecimento. Só chegam aqui entradas fora do comum:
+  // um nome feito de símbolos de ~2,7 em de largura (setas como U+1F852, que
+  // a Inter desenha; o formulário aceita colá-los), sobretudo em palavras um
+  // pouco mais largas que a coluna, que gastam duas linhas cada; ou campos do
+  // admin no limite e cheios desses símbolos, que o envio de teste mostraria.
+  // O agradecimento, texto fixo, sai, e o resto tenta de novo nas mesmas
+  // versões do nome, com o texto até 9 pt e depois dois degraus abaixo (se o
+  // gargalo é o texto, o nome não precisa encolher junto). Se nem assim
+  // couber, nome e texto encolhem juntos, na coluna (o nome sempre acima do
+  // texto), até caber: o bloco nunca sobe no título nem desce sobre a
+  // assinatura.
+  const versoes = [...noMinimo, ...abaixoDoMinimo, nomeMinimo];
+  const semAgradecimento = tentar(versoes, [0.55, 0.4], [11, 10.5, 10, 9.5, 9], false);
+  if (semAgradecimento) return { ...semAgradecimento, agradecimentoOmitido: true };
+  for (const c of [8.5, 8]) {
+    const r = tentar(versoes.filter((n) => n.tamanho > c + 1), [0.55, 0.4], [c], false);
+    if (r) return { ...r, agradecimentoOmitido: true };
+  }
+  for (let s = 11; s >= 5; s -= 1) {
+    const corpos = [];
+    for (let c = s - 1; c >= Math.max(4, s - 4); c -= 0.5) corpos.push(c);
+    const r = tentar([ajustarNome(d.nome, f.bold, LARGURA_COLUNA, s, s)], [0.4], corpos, false);
+    if (r) return { ...r, agradecimentoOmitido: true };
+  }
+  // Inalcançável dentro dos limites de entrada: com nome de 5 pt e texto de
+  // 4, o pior caso medido ocupa menos de dois terços da faixa. Fica para o
+  // envio nunca falhar se alguém mexer nos limites ou nas zonas: desenha no
+  // menor tamanho, com o topo no máximo no alto da faixa, e marca o plano.
+  const m = medirBloco(ajustarNome(d.nome, f.bold, LARGURA_COLUNA, 5, 5), 4, 0.4, false);
+  return { ...posicionar(m, Math.min(topoIdeal(m), areaTopo)), transbordou: true, agradecimentoOmitido: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -1064,19 +1055,18 @@ function marcaDoCertificado(dados, opcoes, bytes) {
 
 /** Layout completo (posições de tudo), sem desenhar. */
 function comporLayout(d, f, marcaPng) {
-  const { bytes } = carregarRecursos();
-  const cabecalho = comporCabecalho(f, marcaPng ? dimensoesPng(marcaPng) : null, dimensoesPng(bytes.alun));
+  const marca = comporMarca(f, marcaPng ? dimensoesPng(marcaPng) : null);
   const rodape = comporRodape(d, f);
-  const corpo = comporCorpo(d, f, cabecalho.base - RESPIRO_CAB, rodape.topo + RESPIRO_ROD);
+  const corpo = comporCorpo(d, f, AREA.topo, AREA.base);
   return {
-    cabecalho,
-    filete: corpo.filete,
+    marca,
+    topoBloco: corpo.topo,
     nome: corpo.nome,
     tCorpo: corpo.tCorpo,
     tAgradecimento: corpo.tAgr,
     transbordou: corpo.transbordou === true,
     agradecimentoOmitido: corpo.agradecimentoOmitido === true,
-    linhas: [...cabecalho.linhas, ...corpo.linhas, ...rodape.linhas],
+    linhas: [...marca.linhas, ...corpo.linhas, ...rodape.linhas],
   };
 }
 
@@ -1102,7 +1092,6 @@ function planejar(dados = {}, opcoes = {}) {
  * @param {string} dados.titulo      título real da palestra/dinâmica
  * @param {string} dados.dataTexto   data já por extenso ("1º de dezembro de 2026")
  * @param {string} [dados.codigo]    código único "CX-XXXX-XXXX" (não é público)
- * @param {string|null} [dados.signatario] nome aprovado; 2ª linha opcional após "\n" ou " | "
  * @param {boolean} [dados.marcaAprovada] uso da marca Caixa aprovado para este certificado
  * @param {object} [opcoes] só para testes: { marcaCaixaPng: Uint8Array, agora: Date }
  * @returns {Promise<Uint8Array>}
@@ -1140,28 +1129,17 @@ async function gerarCertificado(dados = {}, opcoes = {}) {
   const fundo = await doc.embedJpg(bytes.fundo);
   pagina.drawImage(fundo, { x: 0, y: 0, width: LARGURA, height: ALTURA });
 
-  // Cabeçalho: logo Caixa (ou marcador), separador e logo Alun.
-  const cab = layout.cabecalho;
-  if (cab.caixa) {
+  // Marca Caixa sob "Em parceria com a": arquivo oficial ou marcador.
+  const { marca } = layout;
+  if (marca.caixa) {
     const img = await doc.embedPng(marcaPng);
-    pagina.drawImage(img, { x: cab.caixa.x, y: cab.caixa.y, width: cab.caixa.largura, height: cab.caixa.altura });
+    pagina.drawImage(img, { x: marca.caixa.x, y: marca.caixa.y, width: marca.caixa.largura, height: marca.caixa.altura });
   } else {
     pagina.drawRectangle({
-      x: cab.marcador.x, y: cab.marcador.y, width: cab.marcador.largura, height: cab.marcador.altura,
+      x: marca.marcador.x, y: marca.marcador.y, width: marca.marcador.largura, height: marca.marcador.altura,
       borderColor: CORES.marcador, borderWidth: 0.8, borderDashArray: [3, 2.5],
     });
   }
-  pagina.drawRectangle({
-    x: cab.separador.x, y: cab.separador.y, width: cab.separador.largura, height: cab.separador.altura,
-    color: CORES.separador,
-  });
-  const alun = await doc.embedPng(bytes.alun);
-  pagina.drawImage(alun, { x: cab.alun.x, y: cab.alun.y, width: cab.alun.largura, height: cab.alun.altura });
-
-  // Filete acima do título.
-  const { x: xf, y: yf } = layout.filete;
-  pagina.drawRectangle({ x: xf, y: yf, width: FILETE.azul, height: FILETE.espessura, color: CORES.azul });
-  pagina.drawRectangle({ x: xf + FILETE.azul, y: yf, width: FILETE.laranja, height: FILETE.espessura, color: CORES.laranja });
 
   // Textos: marcador, bloco central e rodapé.
   for (const l of layout.linhas) {
@@ -1185,7 +1163,6 @@ module.exports = {
   // O admin valida os textos da sessão com os mesmos limites (teste em
   // servidor.test.js); sem isso o worker só descobriria o excesso no envio.
   LIMITE_DATA,
-  LIMITE_SIGNATARIO,
   // Expostos só para os testes de layout (não fazem parte do contrato).
   _internos: {
     ajustarNome,
@@ -1194,6 +1171,7 @@ module.exports = {
     criarFonte,
     planejar,
     caixaDaLinha,
+    invasoes,
     NOME_MIN,
     NOME_MAX,
     LARGURA,
@@ -1205,9 +1183,10 @@ module.exports = {
     COLUNA,
     LARGURA_COLUNA,
     LARGURA_NOME_LARGA,
-    CAB,
+    MEDIDA_AGRADECIMENTO,
+    AREA,
+    MARCA,
     ROD,
-    FILETE,
     PROPORCAO_CAIXA,
   },
 };

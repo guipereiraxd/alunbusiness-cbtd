@@ -82,13 +82,26 @@ function validarEmail(e) {
   return RE_TLD.test(rotulos[rotulos.length - 1]);
 }
 
-/** Nome: 2–150 caracteres após normalizar espaços; Unicode; sem exigir sobrenome. */
+// Invisíveis que o certificado descarta (INVISIVEIS e limparTexto em
+// src/pdf/certificado.js, que não é importado aqui para não carregar o
+// pdf-lib nas funções públicas): larguras zero, marcas bidi, U+2060, BOM e
+// seletores de variação; os controles C1 viram espaço.
+const INVISIVEIS = /[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\uFE00-\uFE0F]|[\u{E0100}-\u{E01EF}]/gu;
+
+/**
+ * Nome: 2–150 caracteres após normalizar espaços; Unicode; sem exigir
+ * sobrenome. O mínimo e a letra obrigatória contam só o que é visível: "A"
+ * mais um invisível passava aqui e o gerador do certificado recusava o nome
+ * no worker, depois de quatro tentativas (o teste "cripto: nome aceito é
+ * nome que o certificado aceita" confere os dois lados).
+ */
 function validarNome(nome) {
   const n = normalizarEspacos(nome);
-  const tamanho = Array.from(n).length; // conta caracteres, não unidades UTF-16
-  if (tamanho < 2 || tamanho > 150) return false;
+  if (Array.from(n).length > 150) return false; // conta caracteres, não unidades UTF-16
+  const visivel = normalizarEspacos(n.replace(/[\u0080-\u009f]/g, " ").replace(INVISIVEIS, ""));
+  if (Array.from(visivel).length < 2) return false;
   // Precisa ter ao menos uma letra (de qualquer alfabeto).
-  return /\p{L}/u.test(n);
+  return /\p{L}/u.test(visivel);
 }
 
 function hmacEmail(email) {

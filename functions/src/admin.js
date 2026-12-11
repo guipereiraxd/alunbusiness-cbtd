@@ -384,12 +384,16 @@ function privacidadeSemLegado(priv) {
   return resto;
 }
 
-// Limites do texto do certificado. Precisam ser IGUAIS aos de
-// src/pdf/certificado.js (LIMITE_TITULO, LIMITE_DATA, LIMITE_SIGNATARIO):
-// gerarCertificado lança erro acima deles, e um valor aceito aqui e recusado
-// lá faria o worker falhar o envio de cada participante da sessão. Não
-// importamos o módulo do PDF para não carregar pdf-lib em toda chamada do
-// admin; o teste "admin: limites do certificado" confere a igualdade.
+// Limites do texto do certificado. Título e data precisam ser IGUAIS aos de
+// src/pdf/certificado.js (LIMITE_TITULO, LIMITE_DATA): gerarCertificado
+// lança erro acima deles, e um valor aceito aqui e recusado lá faria o
+// worker falhar o envio de cada participante da sessão. Não importamos o
+// módulo do PDF para não carregar pdf-lib em toda chamada do admin; o teste
+// "admin: limites do certificado" confere a igualdade. O signatário é campo
+// antigo: desde 10/12/2026 a assinatura vem impressa na arte do certificado,
+// o PDF não recebe mais este campo e o admin não o mostra. Ele continua
+// aceito (com o limite só daqui) e no conteúdo conferido pelo envio de
+// teste, para não quebrar sessões e chamadas antigas.
 const LIMITES_CERTIFICADO = Object.freeze({ titulo: 180, dataTexto: 60, signatario: 120 });
 const ASSUNTO_PADRAO = "Um agradecimento especial pela sua participação!";
 
