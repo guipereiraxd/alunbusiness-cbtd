@@ -3,8 +3,9 @@
 /**
  * Worker de entrega do certificado e manutenção diária.
  *
- * Por que um worker agendado e não um timer: o atraso de ~30 min precisa
- * sobreviver a abas fechadas, quedas e reinícios (PRD RF-08). O job nasce na
+ * Por que um worker agendado e não um timer: o atraso (por sessão, padrão de
+ * 1 min; ver POLITICA.atrasoCertificadoPadraoMin) precisa sobreviver a abas
+ * fechadas, quedas e reinícios (PRD RF-08). O job nasce na
  * MESMA transação da submissão (caixa_envios/{submissaoId}) e este worker,
  * a cada minuto, reivindica os vencidos com lease, gera o PDF em memória e
  * grava um documento em `mail` — a extensão Trigger Email faz o SMTP.

@@ -265,7 +265,8 @@ await passo("sessão real: criar, checklist barra abertura sem marca/teste", asy
   assert.equal(s.status, "rascunho");
   assert.equal(s.escolas.length, 21, "sessão real nasce com a lista oficial e as importadas");
   assert.ok(s.escolas.some((e) => e.id === "esc_outras"), "com a opção Outras");
-  assert.equal(s.certificado.atrasoMinutos, 30);
+  // Padrão de 1 min desde 10/12/2026 (antes, 30).
+  assert.equal(s.certificado.atrasoMinutos, 1);
   // Sem número mínimo por escola (09/12/2026): a sessão nasce sem k.
   assert.equal("k" in s.privacidade, false);
   assert.equal(s.privacidade.modo, "anonimo");
@@ -288,8 +289,12 @@ await passo("sessão real: criar, checklist barra abertura sem marca/teste", asy
 });
 
 await passo("envio de teste: gera PDF, grava mail/caixa_teste_* e marca testeEnviadoEm", async () => {
-  // Como o formulário desde 10/12/2026: sem signatário (a assinatura vem na arte).
-  await adm("sessoes.salvar", { sessaoId: T.sid, certificado: { marcaAprovada: true } }, T.admin);
+  // Como o formulário desde 10/12/2026: sem signatário (a assinatura vem na
+  // arte) e com o atraso, que só o rascunho muda. Esta sessão fica com 30
+  // min: os passos do worker abaixo contam com o envio dela vencendo depois
+  // dos de outras sessões (que nascem com o padrão de 1 min).
+  await adm("sessoes.salvar", { sessaoId: T.sid, certificado: { marcaAprovada: true, atrasoMinutos: 30 } }, T.admin);
+  assert.equal((await adm("sessoes.obter", { sessaoId: T.sid }, T.admin)).certificado.atrasoMinutos, 30);
   const r = await adm("envios.teste", { sessaoId: T.sid, nome: "Pessoa de Teste Com Nome Bem Comprido Para Quebrar", email: "teste-integracao@example.com" }, T.admin);
   assert.match(r.mailDocId, /^caixa_teste_/);
   const m = (await fsdb.collection("mail").doc(r.mailDocId).get()).data();

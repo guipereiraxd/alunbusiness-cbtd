@@ -113,3 +113,32 @@ test("telao.js: toda chamada a caixaAdmin passa { acao: \"…\" } literal (senã
   }
   assert.deepEqual(dinamicas, [], "Passe a ação como literal, antes de dados: chamar(\"caixaAdmin\", { acao: \"x.y\", dados: … }):\n" + dinamicas.join("\n"));
 });
+
+test("atraso do certificado: a tela usa os limites e o padrão do servidor e só manda o atraso em rascunho", () => {
+  const { POLITICA } = require("../src/config");
+  const js = semComentarios(ADMIN_JS);
+  const m = js.match(/var ATRASO_PADRAO = (\d+), ATRASO_MIN = (\d+), ATRASO_MAX = (\d+);/);
+  assert.ok(m, "constantes do atraso na tela");
+  assert.deepEqual(m.slice(1).map(Number),
+    [POLITICA.atrasoCertificadoPadraoMin, POLITICA.atrasoCertificadoMin, POLITICA.atrasoCertificadoMax]);
+
+  // Fora do rascunho o servidor recusa o atraso (congela na abertura): no
+  // payload de sessoes.salvar, ele só pode entrar no bloco "if (rasc) {…}".
+  const ini = js.indexOf("function payloadSalvarSessao(");
+  const corpo = js.slice(ini, js.indexOf("FORMS.config = function", ini));
+  const usos = [...corpo.matchAll(/atrasoMinutos/g)].map((x) => x.index);
+  assert.equal(usos.length, 1, "um ponto só monta o atraso");
+  const inicioRasc = corpo.indexOf("if (rasc) {");
+  assert.ok(inicioRasc > 0, "bloco de rascunho no payload");
+  let prof = 0, fimRasc = -1;
+  for (let i = corpo.indexOf("{", inicioRasc); i < corpo.length; i++) {
+    if (corpo[i] === "{") prof++;
+    else if (corpo[i] === "}" && --prof === 0) { fimRasc = i; break; }
+  }
+  assert.ok(usos[0] > inicioRasc && usos[0] < fimRasc, "atrasoMinutos fora do bloco de rascunho");
+
+  // Nenhum texto da tela nem do README promete "30 minutos" fixos.
+  assert.doesNotMatch(js, /30 minutos depois|\|\| 30\) \+ " minutos|até 25 por minuto/);
+  const readme = fs.readFileSync(path.join(__dirname, "..", "..", "caixa", "caixa-repositorio", "README.md"), "utf8");
+  assert.doesNotMatch(readme, /vencimento\s+30\s+minutos/);
+});

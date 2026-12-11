@@ -148,6 +148,19 @@
       .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
   }
   function nivelDaMedia(m) { return m < 1.5 ? 1 : m < 2.5 ? 2 : m < 3.5 ? 3 : 4; }
+  // Atraso do certificado: mesmos limites e padrão do servidor
+  // (POLITICA.atrasoCertificado* em functions/src/config.js).
+  var ATRASO_PADRAO = 1, ATRASO_MIN = 1, ATRASO_MAX = 1440;
+  function atrasoDe(cert) {
+    var a = cert && cert.atrasoMinutos;
+    return typeof a === "number" && isFinite(a) ? a : ATRASO_PADRAO;
+  }
+  // "entre 1 e 2 minutos": o worker roda a cada minuto, então o envio sai
+  // entre o atraso e o atraso + 1 min.
+  function textoAtraso(cert) {
+    var a = atrasoDe(cert);
+    return "entre " + a + " e " + (a + 1) + " minutos";
+  }
   function numeroDoCampo(id) {
     var el = $(id); if (!el) return null;
     var t = String(el.value || "").trim().replace(",", ".");
@@ -1026,8 +1039,8 @@
     return {
       abrir: { titulo: "Abrir a sessão para respostas?", ok: "Abrir sessão", perigo: false, motivo: false,
         texto: ["Ao abrir, os códigos anônimos das escolas (Escola A, B…) são sorteados e as versões de questionário, pontuação, práticas, recomendação, benchmarks e ROI ficam congeladas.",
-                "A lista de escolas e a permissão do modo nominal deixam de ser editáveis. Para mudar a metodologia depois, será preciso duplicar a sessão.",
-                real && cert.ativo ? "Sessão real com certificado ativo: cada conclusão agenda o e-mail de agradecimento com o certificado para 30 minutos depois." :
+                "A lista de escolas, a permissão do modo nominal e os minutos até o envio do certificado deixam de ser editáveis. Para mudar a metodologia depois, será preciso duplicar a sessão.",
+                real && cert.ativo ? "Sessão real com certificado ativo: cada conclusão agenda o e-mail de agradecimento com o certificado, que sai " + textoAtraso(cert) + " depois." :
                 real ? "Sessão real com o envio de certificado suspenso." :
                 cert.ativo ? "Sessão de demonstração: o certificado só sai para os destinatários de teste, e só com o item “Certificado configurado e testado” do checklist cumprido." :
                 "Sessão de demonstração com o envio do certificado desligado: nenhum certificado sai."]
@@ -1241,7 +1254,7 @@
     var foraRasc = st === "aberta" || st === "encerrada";
     var envioLigado = foraRasc && cert.ativo === true && !s.demo;
     var demoLigado = foraRasc && cert.ativo === true && !!s.demo;
-    var ajudaAtivo = "Sai " + (cert.atrasoMinutos || 30) + " minutos depois de cada conclusão válida.";
+    var ajudaAtivo = "Sai " + textoAtraso(cert) + " depois de cada conclusão válida.";
     if (s.demo) {
       ajudaAtivo += " Em demonstração, só para os destinatários de teste e só com o item “Certificado configurado e testado” do checklist cumprido: com ele pendente, a sessão abre e o envio pode ficar ligado, mas nenhum certificado sai." +
         (rasc ? "" : " Vale só para quem concluir com o envio ligado e o item cumprido: quem concluiu antes não recebe depois.");
@@ -1254,6 +1267,13 @@
               ajuda: ajudaAtivo }) +
       campo({ id: "cf-cert-titulo", rotulo: "Título da palestra no certificado", valor: cert.titulo, desab: !op, max: 180, largo: true, entrada: "a15" }) +
       campo({ id: "cf-cert-data", rotulo: "Data por extenso", valor: cert.dataTexto, desab: !op, max: 60, ajuda: "Ex.: 8 de dezembro de 2026", entrada: "a15" }) +
+      // Só o rascunho muda o atraso: o servidor congela na abertura, e o
+      // payload só o manda em rascunho (payloadSalvarSessao).
+      campo({ id: "cf-cert-atraso", rotulo: "Minutos até o envio", tipo: "number", min: ATRASO_MIN, maxv: ATRASO_MAX, passo: 1, modo: "numeric",
+              valor: atrasoDe(cert), obrig: rasc, desab: !op || !rasc,
+              ajuda: rasc ? "Contados da conclusão, de " + ATRASO_MIN + " a " + ATRASO_MAX + ". A fila roda a cada minuto: com 1, o certificado sai entre 1 e 2 minutos depois. Congela na abertura." +
+                              (atrasoDe(cert) !== ATRASO_PADRAO ? " Esta sessão guarda " + atrasoDe(cert) + " (o padrão das sessões novas é " + ATRASO_PADRAO + "): mude aqui se quiser o padrão." : "")
+                          : "Congelado na abertura: sai " + textoAtraso(cert) + " depois de cada conclusão." }) +
       '<p class="cxa-nota cxa-campo--largo">Assinatura: vem impressa na arte do certificado (Guilherme L. Pereira, Diretor de Inovação, ' +
       "Programas &amp; Experiências, Alun Business), igual em todas as sessões.</p>" +
       campo({ id: "cf-cert-marca", rotulo: "Uso das marcas Caixa e Alun Business aprovado para o certificado", tipo: "checkbox",
@@ -1357,6 +1377,9 @@
     if (rasc) {
       alt.data = valor("cf-data");
       alt.slug = valor("cf-slug").toLowerCase();
+      // Atraso do certificado: só em rascunho (fora dele o servidor recusa).
+      var atraso = numeroDoCampo("cf-cert-atraso");
+      if (atraso != null) alt.certificado.atrasoMinutos = atraso;
       alt.privacidade = { nominalPermitido: marcado("cf-nominal") };
       // Só manda a lista quando o catálogo carregou (senão iria vazia e
       // apagaria as escolas da sessão).
@@ -1378,6 +1401,10 @@
     if (meta != null && (isNaN(meta) || meta < 1 || meta > 100000 || meta !== Math.round(meta))) return erroNoForm(form, "Meta de público: número inteiro de 1 a 100.000, ou vazio."), $("cf-meta").focus();
     if (rasc) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(valor("cf-data"))) return erroNoForm(form, "Informe a data."), $("cf-data").focus();
+      var atraso = numeroDoCampo("cf-cert-atraso");
+      if (atraso == null || isNaN(atraso) || atraso < ATRASO_MIN || atraso > ATRASO_MAX || atraso !== Math.round(atraso)) {
+        return erroNoForm(form, "Minutos até o envio: número inteiro de " + ATRASO_MIN + " a " + ATRASO_MAX + "."), $("cf-cert-atraso").focus();
+      }
       var sl = valor("cf-slug").toLowerCase();
       if (!RE_SLUG.test(sl) || sl.length < 3) return erroNoForm(form, "Slug inválido: letras minúsculas, números e hífen (3 a 60)."), $("cf-slug").focus();
       if (document.querySelector(".cf-escola") && !document.querySelector(".cf-escola:checked")) {
@@ -1639,7 +1666,7 @@
         texto.push(st === "encerrada"
           ? "Coleta encerrada: ninguém conclui enquanto ela não for reaberta, então ligar o envio agora não gera certificado para ninguém."
           : "Ligar o envio agenda o certificado só para " + (atual.demo ? "os destinatários de teste que concluírem" : "quem concluir") + " daqui em diante, " +
-            (cert.atrasoMinutos || 30) + " minutos depois de cada conclusão" +
+            textoAtraso(cert) + " depois de cada conclusão" +
             (atual.demo ? ", e só com o item “Certificado configurado e testado” cumprido." : "."));
         if (n === 0) {
           // Demonstração com pendência: quem concluir antes de cumprir o item
@@ -1780,6 +1807,9 @@
     return '<section class="cxa-sec" aria-labelledby="h-ij"><h2 id="h-ij">Invalidar respostas por período</h2>' +
       '<p class="cxa-nota">Para um lote de respostas que não deve contar (robô, QR code que circulou fora da sala, teste feito com o link real). ' +
       "As respostas válidas enviadas no período deixam de contar nos agregados, e os certificados delas que ainda não saíram são cancelados. " +
+      (s.certificado && s.certificado.ativo
+        ? "Como os certificados saem " + esc(textoAtraso(s.certificado)) + " depois de cada conclusão, quase todos já terão saído: para segurar os próximos enquanto confere, pause os envios na " + linkEnvios(s) + " antes. "
+        : "") +
       "Simule antes para ver quantas seriam invalidadas.</p>" +
       '<form class="cxa-form" data-form="invJanela" onsubmit="return false" novalidate><div class="cxa-grade">' +
         campo({ id: "ij-de", rotulo: "Início (horário de Brasília)", tipo: "datetime-local", obrig: true, entrada: "ij",
@@ -2401,7 +2431,11 @@
     return '<div class="cxa-alerta cxa-alerta--erro" id="pn-ritmo"><p><b>Alerta de ritmo:</b> ' + fmtInt(r.ultimoMinuto) +
       (r.ultimoMinuto === 1 ? " conclusão" : " conclusões") + " no último minuto, acima do limite de " + fmtInt(r.limite) +
       ". Pode ser um lote falso (robô, QR code que circulou fora da sala) ou um pico legítimo da dinâmica: confira antes de agir.</p>" +
-      (eAdmin() && sid ? '<p>Se for lote falso, use “Invalidar respostas por período” na <a class="cxa-lk" href="#/sessoes/' + encodeURIComponent(sid) +
+      // A visão do painel não traz a configuração do certificado (é a mesma
+      // do telão), então o aviso não cita o atraso da sessão.
+      (eAdmin() && sid ? "<p>Para segurar os certificados enquanto confere, pause os envios na " + linkEnvios(ses) +
+          ": a invalidação só cancela os que ainda não saíram, e eles saem poucos minutos depois de cada conclusão.</p>" +
+        '<p>Se for lote falso, use “Invalidar respostas por período” na <a class="cxa-lk" href="#/sessoes/' + encodeURIComponent(sid) +
         '">página da sessão</a>, simulando antes. Este alerta não aparece no telão.</p>' : "<p>Este alerta não aparece no telão.</p>") + "</div>";
   }
   function kpi(rotulo, valorTxt, nota) {
@@ -2701,7 +2735,7 @@
     dialogo({
       titulo: pausar ? "Pausar todos os envios?" : "Retomar os envios?",
       texto: pausar ? ["Vale para todas as sessões. O worker para de pegar envios novos; os que já estão em voo continuam sendo conferidos. A fila fica guardada e volta a andar quando você retomar."]
-                    : ["Os envios que venceram durante a pausa saem em seguida, aos poucos (até 25 por minuto)."],
+                    : ["Os envios que venceram durante a pausa voltam a sair nas próximas rodadas do worker, que roda a cada minuto."],
       campos: [{ nome: "motivo", rotulo: "Motivo (vai para a auditoria)", tipo: "textarea", obrig: pausar, min: pausar ? MOTIVO_MIN : 0 }],
       rotuloOk: pausar ? "Pausar envios" : "Retomar envios", perigo: pausar,
       executar: function (v) { return admin("envios.pausa", { pausar: pausar, motivo: v.motivo || null }); }

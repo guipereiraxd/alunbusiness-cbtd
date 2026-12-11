@@ -97,6 +97,16 @@ const POLITICA = {
   // Worker de envios.
   leaseMin: 5,
   conferirAposMin: 1,
+  // Atraso do certificado: minutos entre a conclusão e o envio. Padrão de
+  // 1 min desde 10/12/2026 (pedido do responsável; antes, 30). Cada sessão
+  // guarda o seu (certificado.atrasoMinutos), editável só em rascunho e
+  // congelado na abertura. O padrão só vale para sessões novas: as criadas
+  // antes, e as cópias delas (sessoes.duplicar herda), guardam 30. O worker roda a cada minuto, então o certificado
+  // sai entre o atraso e o atraso + 1 min. Com atraso curto, a invalidação
+  // de uma resposta quase nunca alcança o certificado antes de ele sair.
+  atrasoCertificadoPadraoMin: 1,
+  atrasoCertificadoMin: 1,
+  atrasoCertificadoMax: 1440,
   semRespostaMin: 30, // em "sending" há mais que isso sem retorno → unknown_delivery
   retentativasMin: [2, 10, 30, 120], // PRD RF-08: +2, +10, +30, +120 min
   jitterMaxMs: 60 * 1000,

@@ -404,7 +404,7 @@ function certificadoPadrao(titulo, data) {
     dataTexto: dataPorExtenso(data),
     signatario: null,
     marcaAprovada: false,
-    atrasoMinutos: 30,
+    atrasoMinutos: POLITICA.atrasoCertificadoPadraoMin,
     testeEnviadoEm: null,
     suspensoMotivo: null,
   };
@@ -604,7 +604,8 @@ async function montarAtualizacaoSessao(sessao, campos) {
     if ("atrasoMinutos" in x) {
       if (!rascunho) throw erro("failed-precondition", "O atraso só pode mudar com a sessão em rascunho.", { motivo: "congelado" });
       const a = Number(x.atrasoMinutos);
-      if (!Number.isInteger(a) || a < 1 || a > 1440) throw erro("invalid-argument", "Atraso inválido (1–1440 min).", { campo: "certificado.atrasoMinutos" });
+      const { atrasoCertificadoMin: amin, atrasoCertificadoMax: amax } = POLITICA;
+      if (!Number.isInteger(a) || a < amin || a > amax) throw erro("invalid-argument", `Atraso inválido (${amin}–${amax} min).`, { campo: "certificado.atrasoMinutos" });
       upd["certificado.atrasoMinutos"] = a;
     }
   }

@@ -497,7 +497,7 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   checklist completo (título, data, escolas reais em sessão não-demo, versões,
   benchmarks publicados, chaves de criptografia válidas, configuração do
   envio pós-conclusão), sorteia os códigos anônimos das escolas e congela
-  as versões. Em sessão de demonstração, os itens de certificado e e-mail
+  as versões e os minutos até o envio do certificado. Em sessão de demonstração, os itens de certificado e e-mail
   não impedem abrir (ver "Demonstração sem a trava do certificado"). Mudança
   de metodologia depois disso = duplicar a sessão.
   Reabrir uma sessão encerrada só vale dentro do prazo de retenção (90 dias
@@ -679,7 +679,9 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
     nada. Depois execute com motivo (ao menos 5 caracteres) e confirmação:
     o servidor invalida até 500 submissões por chamada, das mais antigas
     para as mais novas (`haMais: true` pede outra chamada), cancela os
-    envios pós-conclusão que ainda não saíram, recalcula o agregado e grava
+    envios pós-conclusão que ainda não saíram (com o atraso de 1 min,
+    quase todos já saíram: para segurar os próximos enquanto confere,
+    pause os envios na aba Envios antes), recalcula o agregado e grava
     na auditoria a contagem e o motivo, sem e-mail em claro. Cada submissão
     fica como na invalidação individual (`valida: false`,
     `motivoInvalidacao`, `invalidadaEm`, `invalidadaPor`), mais
@@ -687,8 +689,14 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
     também é invalidado: filtre pela escola, use a janela mais estreita
     possível e confira a simulação antes de executar.
 - **Envio pós-conclusão**: com o envio ativo na sessão, cada conclusão válida
-  cria, na mesma transação, um item em `caixa_envios` com vencimento 30
-  minutos depois. O `caixaWorkerEnvios` reivindica os vencidos, gera o PDF
+  cria, na mesma transação, um item em `caixa_envios` que vence
+  `certificado.atrasoMinutos` depois da conclusão. O valor é de cada sessão,
+  de 1 a 1440, no campo "Minutos até o envio" da configuração do
+  certificado: editável só em rascunho e congelado na abertura. O padrão é
+  de 1 min para as sessões criadas desde 10/12/2026 (antes, 30); as criadas
+  antes, e as cópias delas, guardam 30 até alguém mudar o campo. Como o
+  worker roda a cada minuto, o certificado sai entre o atraso e o atraso
+  + 1 min. O `caixaWorkerEnvios` reivindica os vencidos, gera o PDF
   nominal e grava o documento em `mail`; a extensão Trigger Email entrega por
   SMTP e o worker concilia o estado (aceito, nova tentativa com espera
   crescente, devolvido, falha ou entrega incerta). Em sessão de demonstração,

@@ -2981,6 +2981,47 @@ test("conclusão em demonstração: só cria envio para destinatário de teste e
   });
 });
 
+test("certificado: atraso padrão de 1 min; só o rascunho muda, entre 1 e 1440; a conclusão agenda pelo atraso da sessão", async () => {
+  // Padrão das sessões novas (pedido do responsável em 10/12/2026; antes, 30).
+  assert.equal(config.POLITICA.atrasoCertificadoPadraoMin, 1);
+  await comMemDb({}, async (banco) => {
+    await chamarAdmin("sementes.garantir", {});
+    for (const demo of [false, true]) {
+      const s = await chamarAdmin("sessoes.criar", { titulo: "Edição com atraso", slug: `edicao-atraso-${demo}`, data: "2026-12-10", demo });
+      assert.equal(s.certificado.atrasoMinutos, 1, `demo=${demo}`);
+      assert.equal(banco.ler(`caixa_sessoes/${s.id}`).certificado.atrasoMinutos, 1, `gravado, demo=${demo}`);
+    }
+  });
+
+  // Limites: inteiros de 1 a 1440, só em rascunho.
+  const rasc = sessaoDeTeste("rascunho");
+  for (const a of [1, 30, 1440]) {
+    assert.deepEqual(await adminMod.montarAtualizacaoSessao(rasc, { certificado: { atrasoMinutos: a } }), { "certificado.atrasoMinutos": a });
+  }
+  for (const a of [0, -1, 1441, 1.5, "abc", null, NaN]) {
+    await assert.rejects(adminMod.montarAtualizacaoSessao(rasc, { certificado: { atrasoMinutos: a } }), (e) => e.code === "invalid-argument", String(a));
+  }
+  for (const st of ["aberta", "encerrada"]) {
+    await assert.rejects(adminMod.montarAtualizacaoSessao(sessaoDeTeste(st), { certificado: { atrasoMinutos: 1 } }), (e) => e.code === "failed-precondition", st);
+  }
+
+  // A conclusão agenda pelo atraso gravado na sessão; sem o campo, pelo padrão.
+  const sid = "ses_abertaaaaa";
+  for (const [atraso, esperadoMin] of [[undefined, 1], [1, 1], [7, 7], [30, 30]]) {
+    const sessao = sessaoA15("aberta", { atrasoMinutos: atraso });
+    if (atraso === undefined) delete sessao.certificado.atrasoMinutos; // sessão antiga, sem o campo
+    await comMemDb({ [`caixa_sessoes/${sid}`]: sessao }, (banco) =>
+      comMarcaNoDeploy(async () => {
+        const h = await concluirPeloPublico(banco, sid, "pessoa.real@example.com");
+        const [env] = banco.listar("caixa_envios").filter((x) => x.participanteId === h);
+        assert.ok(env, `envio criado (atraso ${atraso})`);
+        assert.equal(util.ms(env.venceEm) - util.ms(env.criadoEm), esperadoMin * 60 * 1000, `atraso ${atraso}`);
+        assert.equal(util.ms(env.filaVence), util.ms(env.venceEm));
+      })
+    );
+  }
+});
+
 test("worker: envio de demonstração sai com o item cumprido e é cancelado, sem PDF nem e-mail, quando a sessão passou a ter pendência (relida antes de cancelar pelo cache da rodada)", async () => {
   const T0 = Date.parse("2026-12-09T15:00:00Z");
   const D_OK = "ses_demookaaaa";

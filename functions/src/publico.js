@@ -442,7 +442,7 @@ async function enviar(request) {
     const demoLiberada = teste.includes(hmac) && pendenciasEnvioDemo(sessao, marcaCaixaDisponivel()).length === 0;
     const geraEnvio = cert.ativo === true && (sessao.demo !== true || demoLiberada);
     if (geraEnvio) {
-      const atraso = Number.isFinite(cert.atrasoMinutos) ? cert.atrasoMinutos : 30;
+      const atraso = Number.isFinite(cert.atrasoMinutos) ? cert.atrasoMinutos : POLITICA.atrasoCertificadoPadraoMin;
       const vence = ts(ms(agora) + atraso * 60 * 1000);
       tx.create(banco.collection(COL.envios).doc(subId), {
         sessaoId: sessao.id,
