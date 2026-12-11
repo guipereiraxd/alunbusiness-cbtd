@@ -95,7 +95,9 @@
   --cx-azul-escuro:#001364;    /* blue-900 (background deep) */
   --cx-azul-claro:#D8E0FF;     /* blue-100 a 60% sobre branco (brand primary subtle alpha 60) */
   --cx-laranja:#FF8A16;        /* orange-500 (brand secondary): acento, nunca texto no claro */
-  --cx-laranja-txt:#AE4201;    /* orange-950: laranja que passa 4,5:1 no claro */
+  --cx-laranja-txt:#AE4201;    /* orange-950: laranja que passa 4,5:1 no claro. NÃO usar como
+                                  destaque (número, rótulo, borda): destoa da paleta (decisão do
+                                  responsável, 10/12/2026). Número vai em .num-circ; rótulo, em .rot */
   --cx-laranja-sobre-azul:#FFA743; /* orange-450: destaque de texto GRANDE sobre o azul */
   --cx-cta-fundo:#0033FF;      /* blue-500: botão primário */
   --cx-cta-tx:#FFFFFF;
@@ -172,9 +174,19 @@ strong,b{font-weight:700;color:var(--cx-tinta)}
   padding-left:20px;padding-right:20px}
 @media (min-width:720px){ .wrap{padding-left:32px;padding-right:32px} }
 
-/* rótulo pequeno acima de títulos */
-.rot{display:block;font-size:12.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
-  color:var(--cx-laranja-txt);line-height:1.4}
+/* rótulo pequeno acima de títulos: texto no azul da marca (6,60 no fundo,
+   7,20 na superfície) com o quadradinho laranja da marca, como o rótulo da
+   faixa azul da entrada. Vazio (tema da pergunta antes de carregar), some. */
+.rot{display:flex;align-items:baseline;gap:8px;font-size:12.5px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--cx-azul);line-height:1.4}
+.rot::before{content:"";flex:none;width:7px;height:7px;border-radius:1px;background:var(--cx-laranja);
+  transform:translateY(-1px)}
+.rot:empty::before{content:none}
+
+/* número de passo, seção ou pergunta: círculo no laranja da marca com o
+   algarismo em marinho (6,97:1). Cada página define o tamanho. */
+.num-circ{flex:none;display:grid;place-items:center;border-radius:50%;background:var(--cx-laranja);
+  color:var(--cx-tinta);font-weight:700;line-height:1;letter-spacing:0;font-variant-numeric:tabular-nums}
 
 /* botão primário: pílula no azul da marca, texto branco (7,20:1); alvo ≥ 48px */
 .bt{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;

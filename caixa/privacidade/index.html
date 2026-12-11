@@ -34,8 +34,9 @@ layout: none
 
     .doc section{margin-top:38px;padding-top:24px;border-top:1px solid var(--cx-linha)}
     .doc h2{display:flex;align-items:baseline;gap:12px;font-size:clamp(20px,3.6vw,24px);letter-spacing:-.008em;line-height:1.25}
-    .doc h2 span{flex:none;font-size:14px;font-weight:750;letter-spacing:.04em;color:var(--cx-laranja-txt);
-      font-variant-numeric:tabular-nums}
+    /* número da seção: .num-circ (caixa.css), centrado na 1ª linha do título.
+       Fica com dois dígitos porque o texto cita "seção 06", "seção 03"… */
+    .doc h2 .num-circ{width:32px;height:32px;font-size:13.5px;transform:translateY(-3.5px)}
     .doc section p,.doc section li{font-size:16.5px;line-height:1.65;color:var(--cx-tx)}
     .doc section p{margin-top:12px}
     .doc section ul{margin:12px 0 0;padding-left:1.25em}
@@ -71,7 +72,7 @@ layout: none
       </div>
 
       <section aria-labelledby="s1">
-        <h2 id="s1"><span>01</span>Quem é responsável</h2>
+        <h2 id="s1"><span class="num-circ">01</span>Quem é responsável</h2>
         <ul>
           <li>Realização: Alun Business, em conjunto com a Caixa.</li>
           <li>Controlador dos dados: AOVS Sistemas de Informática S.A. (Grupo Alun, do qual a Alun Business faz parte), CNPJ 05.555.382/0001-33, com sede na Rua Vergueiro, 3.195, conjunto 133, Vila Mariana, São Paulo/SP, CEP 04101-300.</li>
@@ -83,7 +84,7 @@ layout: none
       </section>
 
       <section aria-labelledby="s2">
-        <h2 id="s2"><span>02</span>Quais dados são coletados</h2>
+        <h2 id="s2"><span class="num-circ">02</span>Quais dados são coletados</h2>
         <ul>
           <li><strong>Nome completo</strong> e <strong>endereço de e-mail</strong>, informados por você no cadastro.</li>
           <li><strong>Escola temática</strong> à qual você pertence, escolhida numa lista fechada.</li>
@@ -94,7 +95,7 @@ layout: none
       </section>
 
       <section aria-labelledby="s3">
-        <h2 id="s3"><span>03</span>Para que os dados são usados</h2>
+        <h2 id="s3"><span class="num-circ">03</span>Para que os dados são usados</h2>
         <ul>
           <li>Registrar sua participação na atividade e evitar respostas duplicadas na mesma edição.</li>
           <li>Consolidar percepções sobre educação corporativa nas escolas temáticas da Caixa.</li>
@@ -104,7 +105,7 @@ layout: none
       </section>
 
       <section aria-labelledby="s4">
-        <h2 id="s4"><span>04</span>Como os resultados são apresentados</h2>
+        <h2 id="s4"><span class="num-circ">04</span>Como os resultados são apresentados</h2>
         <ul>
           <li>De forma agregada, por escola temática e para o conjunto das escolas participantes.</li>
           <li>Os resultados de cada escola aparecem a partir da primeira resposta válida. Em escolas com poucas respostas, os números da escola podem refletir as percepções de uma única pessoa e, quando a escola é exibida pelo nome, quem conhece o grupo pode reconhecer quem respondeu.</li>
@@ -116,13 +117,13 @@ layout: none
       </section>
 
       <section aria-labelledby="s5">
-        <h2 id="s5"><span>05</span>Base legal</h2>
+        <h2 id="s5"><span class="num-circ">05</span>Base legal</h2>
         <p>Legítimo interesse (art. 7º, IX, da LGPD), para realizar esta atividade de educação corporativa, limitado às finalidades da seção 03 e às salvaguardas deste aviso.</p>
         <p>A confirmação de ciência no cadastro registra que você teve acesso a este aviso. Ela não é um pedido de consentimento.</p>
       </section>
 
       <section aria-labelledby="s6">
-        <h2 id="s6"><span>06</span>Onde os dados ficam e quem tem acesso</h2>
+        <h2 id="s6"><span class="num-circ">06</span>Onde os dados ficam e quem tem acesso</h2>
         <ul>
           <li>Infraestrutura: Google Cloud / Firebase. O banco de dados e o processamento das respostas ficam na região de São Paulo, no Brasil.</li>
           <li>Envio de e-mails: quando há comunicações e materiais relacionados à atividade, a entrega é feita por um provedor de e-mail, que atua como operador e recebe apenas o necessário para entregar a mensagem: nome e endereço de e-mail de quem recebe e o conteúdo enviado.</li>
@@ -135,7 +136,7 @@ layout: none
       </section>
 
       <section aria-labelledby="s7">
-        <h2 id="s7"><span>07</span>Segurança</h2>
+        <h2 id="s7"><span class="num-circ">07</span>Segurança</h2>
         <ul>
           <li>No banco de dados da atividade, nome e e-mail são guardados cifrados e separados das respostas. A exceção são as cópias das comunicações enviadas por e-mail (seção 08): para a mensagem ser entregue, elas guardam o nome, o endereço e o material enviado sem essa cifragem, com acesso restrito, até serem apagadas.</li>
           <li>Para impedir respostas duplicadas, o e-mail é comparado por meio de uma chave criptográfica protegida, e não em texto aberto.</li>
@@ -145,7 +146,7 @@ layout: none
       </section>
 
       <section aria-labelledby="s8">
-        <h2 id="s8"><span>08</span>Por quanto tempo</h2>
+        <h2 id="s8"><span class="num-circ">08</span>Por quanto tempo</h2>
         <p>Os dados são guardados apenas pelo tempo necessário às finalidades deste aviso, salvo quando a lei exigir guarda por mais tempo. Os prazos abaixo valem para o banco de dados desta atividade:</p>
         <ul>
           <li>Respostas em andamento, não enviadas: apagadas automaticamente 7 dias após o início.</li>
@@ -157,7 +158,7 @@ layout: none
       </section>
 
       <section aria-labelledby="s9">
-        <h2 id="s9"><span>09</span>Seus direitos</h2>
+        <h2 id="s9"><span class="num-circ">09</span>Seus direitos</h2>
         <p>Pela Lei Geral de Proteção de Dados Pessoais (art. 18), você pode solicitar:</p>
         <ul>
           <li>confirmação de que seus dados são tratados e acesso a eles;</li>
@@ -171,7 +172,7 @@ layout: none
       </section>
 
       <section aria-labelledby="s10">
-        <h2 id="s10"><span>10</span>Contato</h2>
+        <h2 id="s10"><span class="num-circ">10</span>Contato</h2>
         <p>Canal para titulares de dados e contato com o encarregado: <a href="mailto:privacidade@alura.com.br">privacidade@alura.com.br</a>, o canal de privacidade do Grupo Alun.</p>
         <p>Política de Privacidade do Grupo Alun: <a href="https://www.fiap.com.br/politica-de-privacidade/" rel="noopener">fiap.com.br/politica-de-privacidade</a>.</p>
         <p>Referência: <a href="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm" rel="noopener">Lei nº 13.709/2018 (LGPD)</a>.</p>

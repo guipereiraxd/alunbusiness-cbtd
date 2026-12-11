@@ -83,8 +83,12 @@ test("aviso: sem promessa de número mínimo por escola; diz que uma escola pode
   assert.match(texto, /quando a escola é exibida pelo nome, quem conhece o grupo pode reconhecer quem respondeu/);
   assert.match(texto, /atualizados ao vivo/);
   assert.match(texto, /diferença entre duas atualizações seguidas pode mostrar as percepções de quem acabou de responder/);
-  assert.doesNotMatch(textoDe(ENTRADA), /nunca individualmente|de forma consolidada/);
-  assert.match(textoDe(ENTRADA), /podem refletir as percepções de uma única pessoa/);
+  // A entrada só resume (pedido do responsável em 10/12/2026): o aviso de
+  // que uma escola pode refletir uma única pessoa fica no aviso curto, que o
+  // formulário mostra antes da identificação (AVISO_PADRAO, conferido acima
+  // contra AVISO_PRIVACIDADE.curto), e na página do aviso. Por isso a
+  // entrada também não pode prometer anonimato.
+  assert.doesNotMatch(textoDe(ENTRADA), /nunca individualmente|de forma consolidada|anônim|sem nome nem e-mail/i);
 });
 
 test("aviso: sem pendência institucional e com os dados oficiais do Grupo Alun", () => {

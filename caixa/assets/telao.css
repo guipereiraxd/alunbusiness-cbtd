@@ -491,7 +491,7 @@ body.tl{
 
 /* fechamento da aba E: a frase de mudança de paradigma em destaque */
 .tl-paradigma{display:flex;flex-direction:column;justify-content:center;gap:1.1em;padding:0 3%}
-.tl-paradigma-rot{margin:0;font-size:max(.75rem,.78em);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--tl-laranja-txt)}
+.tl-paradigma-rot{margin:0;font-size:max(.75rem,.78em);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--tl-azul)}
 .tl-paradigma-frase{margin:0;max-width:50em;font-family:var(--tl-fonte-disp);font-size:2.05em;font-weight:500;line-height:1.28;
   letter-spacing:-.015em;color:var(--tl-tx);border-left:.16em solid var(--tl-laranja);padding-left:.7em;text-wrap:pretty}
 .tl-paradigma-frase strong{font-weight:700;color:var(--tl-tinta)}

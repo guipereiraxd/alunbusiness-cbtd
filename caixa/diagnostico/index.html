@@ -15,7 +15,7 @@ layout: none
        ("Refused to execute inline script ... 'sha256-...'"). connect-src:
        funções (*.cloudfunctions.net; o id do projeto fica fora do repositório)
        e o emulador local (127.0.0.1:5001, só com ?emu=1 em localhost). -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-MWtSri8ZFqt/DzQQa2rKUDdztEynN8Qz3sTtjFnd1XU='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com/firebasejs/10.13.2/ 'sha256-6sVbhfC3VvwtLtnMI391Gb/ORwKa3/e74TghrEp2TtQ='; connect-src https://*.cloudfunctions.net http://127.0.0.1:5001; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Diagnóstico · Caixa × Alun Business</title>
   <meta name="description" content="Dez perguntas sobre a realidade atual da sua escola temática.">
@@ -55,7 +55,7 @@ layout: none
     /* ── estados (encerrada, indisponível, sem conexão…) ─────────── */
     .est{padding:26px 22px;border:1px solid var(--cx-linha);border-top:4px solid var(--cx-azul);
       border-radius:var(--cx-raio);background:var(--cx-superficie);box-shadow:var(--cx-sombra)}
-    .est.encerrada{border-top-color:var(--cx-laranja-txt)}
+    .est.encerrada{border-top-color:var(--cx-laranja)}
     .est h1{font-size:clamp(23px,4.6vw,30px)}
     .est-acoes{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
     .est-acoes > *{flex:1 1 220px}
@@ -162,7 +162,7 @@ layout: none
     .rev-item .rev-alt{grid-area:bt}
     .rev-enun{grid-area:enun}
     .rev-resp{grid-area:resp}
-    .rev-num{color:var(--cx-laranja-txt);font-variant-numeric:tabular-nums}
+    .rev-num{width:26px;height:26px;font-size:13px}  /* + .num-circ (caixa.css) */
     .rev-enun{margin-top:6px;font-size:15px;line-height:1.5;color:var(--cx-tx-2)}
     .rev-resp{margin-top:10px;padding-left:12px;border-left:3px solid var(--cx-azul);font-size:16px;font-weight:500;
       line-height:1.5;color:var(--cx-tinta)}
@@ -384,7 +384,6 @@ layout: none
     function $(id) { return document.getElementById(id); }
     function tem(obj, k) { return Object.prototype.hasOwnProperty.call(obj, k); }
     function vazio(obj) { for (var k in obj) if (tem(obj, k)) return false; return true; }
-    function doisDigitos(n) { return (n < 10 ? "0" : "") + n; }
 
     /* ── estado da página (nome e e-mail só aqui, nunca no armazenamento) ── */
     var E = {
@@ -1095,8 +1094,8 @@ layout: none
         var meta = document.createElement("p");
         meta.className = "rev-meta";
         var num = document.createElement("span");
-        num.className = "rev-num";
-        num.textContent = doisDigitos(i + 1);
+        num.className = "rev-num num-circ";
+        num.textContent = String(i + 1);
         meta.appendChild(num);
         meta.appendChild(document.createTextNode(p.titulo));
 
