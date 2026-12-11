@@ -172,4 +172,6 @@ function recomendar({ mediasQ, n, praticasVersao, media, questionarioVersao, cat
   };
 }
 
-module.exports = { RECOMENDACAO_ATUAL, recomendar, formatarDecimal, salvaguardasDa };
+// As constantes saem também para o relatório em PDF, que descreve a regra em
+// texto (relatorio/gerador.js, notaAlgoritmo) sem repetir os números.
+module.exports = { RECOMENDACAO_ATUAL, recomendar, formatarDecimal, salvaguardasDa, CORTE_N4, MAX_PRIORIDADES, MAX_CONSOLIDACAO, MAX_PRATICAS_POR_DIMENSAO };

@@ -43,6 +43,15 @@ exports.caixaAdmin = onCall(
   (req) => require("./src/admin").admin(req)
 );
 
+// Relatório consolidado em PDF (ação exportar.pdf, só admin): o mesmo
+// despacho do caixaAdmin, mas numa função com Chrome headless (Puppeteer),
+// que pede 2 GiB e uma página por vez. Nenhuma outra ação passa por aqui, e
+// o caixaAdmin recusa esta (admin.js, ACOES_RELATORIO).
+exports.caixaRelatorio = onCall(
+  { region: REGIAO, cors: CORS_ORIGENS, memory: "2GiB", cpu: 1, concurrency: 1, timeoutSeconds: 300, maxInstances: 3 },
+  (req) => require("./src/admin").admin(req, { funcao: "relatorio" })
+);
+
 // Worker do certificado: a cada minuto reivindica os envios vencidos, gera o
 // PDF e grava o documento em `mail` (a extensão Trigger Email faz o SMTP).
 exports.caixaWorkerEnvios = onSchedule(

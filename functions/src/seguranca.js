@@ -87,6 +87,9 @@ const PERMISSOES = {
   "submissoes.invalidarJanela": ["admin"],
   "titulares.excluir": ["admin"],
   "exportar.csv": ["admin"],
+  // Relatório em PDF: atendido só pela função caixaRelatorio (admin.js,
+  // ACOES_RELATORIO), com o mesmo papel do CSV.
+  "exportar.pdf": ["admin"],
   "historico.listar": ["admin"],
   "historico.comparar": ["admin"],
   "auditoria.listar": ["admin"],

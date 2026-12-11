@@ -163,6 +163,9 @@ function resumoSessao(s, cfg) {
     // A aba Envios do admin parte desta lista e mostra "Último teste"; sem
     // este campo ela dizia "nenhum" mesmo depois do envio de teste.
     certificado: { testeEnviadoEm: (s.certificado && s.certificado.testeEnviadoEm) || null },
+    // O Painel e o relatório em PDF partem desta lista para saber se o modo
+    // nominal está liberado (só a flag; o resto da privacidade não sai).
+    privacidade: { nominalPermitido: !!(s.privacidade && s.privacidade.nominalPermitido === true) },
   };
 }
 
@@ -2778,6 +2781,83 @@ async function exportarCsv(ctx, d) {
   return { nomeArquivo: nomeArquivoCsv(s, new Date()), conteudo };
 }
 
+// Relatório consolidado em PDF (PRD RF-07): o mesmo recorte do CSV (VISAO
+// do admin, sem "em andamento"), impresso pelo Chrome da função
+// caixaRelatorio. Sai de sessão que chegou a abrir: aberta (resultados
+// parciais), encerrada ou arquivada. O modo vem do pedido, não do painel:
+// nominal só com nominalPermitido.
+const ESTADOS_RELATORIO = ["aberta", "encerrada", "arquivada"];
+// O PDF volta em base64 na resposta da callable, que no Cloud Run tem teto
+// de 32 MiB (HTTP/1). 22 MiB de PDF dão ~29,3 MiB em base64. Com as 15
+// escolas oficiais o PDF fica perto de 1,5 MiB; o teto só pega sessões com
+// centenas de escolas.
+const LIMITE_PDF_BYTES = 22 * 1024 * 1024;
+
+function nomeArquivoPdf(sessao, agora, modo) {
+  const base = String((sessao && (sessao.slug || sessao.id)) || "sessao")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60) || "sessao";
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(agora)
+      .map((x) => [x.type, x.value])
+  );
+  const parcial = sessao && sessao.status === "aberta" ? "-parcial" : "";
+  return `caixa-relatorio-${base}${parcial}-${modo}-${p.year}${p.month}${p.day}-${p.hour}${p.minute}.pdf`;
+}
+
+async function exportarPdf(ctx, d) {
+  // O Chrome precisa da memória da função própria; o caixaAdmin recusa antes
+  // (ver admin()), isto é a segunda tranca.
+  if (ctx.funcao !== "relatorio") throw erro("failed-precondition", "O relatório em PDF sai pela função caixaRelatorio.", { motivo: "funcao" });
+  const s = await exigirSessao(d.sessaoId);
+  if (!ESTADOS_RELATORIO.includes(s.status) || !s.abertaEm) {
+    throw erro("failed-precondition", "O relatório sai de sessão aberta (resultados parciais), encerrada ou arquivada depois de encerrada.", { motivo: "status" });
+  }
+  if (d.modo !== "nominal" && d.modo !== "anonimo") throw erro("invalid-argument", "Escolha o modo do relatório: nominal ou anônimo.", { campo: "modo" });
+  const nominalPermitido = !!(s.privacidade && s.privacidade.nominalPermitido === true);
+  if (d.modo === "nominal" && !nominalPermitido) {
+    throw erro("failed-precondition", "Esta sessão não permite o modo nominal (configuração de privacidade).", { motivo: "nominal" });
+  }
+  // Exportação nunca leva "em andamento" (dado operacional, não resultado).
+  const visao = await painel.construirVisao(s, { papel: "admin", incluirAndamento: false, modo: d.modo });
+  if (!visao.sessao || visao.sessao.modo !== d.modo) throw erro("internal", MSG.interno);
+  // "dados até": o encerramento da coleta; aberta, a hora da geração.
+  const encerrada = s.status !== "aberta" && ms(s.encerradaEm);
+  const retratoEm = encerrada ? new Date(encerrada).toISOString() : null;
+  const logoCaixa = (s.certificado || {}).marcaAprovada === true;
+  const r = await require("./relatorio/pdf").gerarPdf(visao, { logoCaixa, retratoEm });
+  // Antes da auditoria: uma exportação que não chega ao admin não é registrada como feita.
+  if (r.pdf.length > LIMITE_PDF_BYTES) {
+    logger.warn("Relatório PDF acima do teto da resposta", { sessaoId: s.id, bytes: r.pdf.length, paginas: r.paginas });
+    throw erro("resource-exhausted", `O relatório ficou grande demais para baixar de uma vez (${r.paginas} páginas). Fale com a equipe técnica.`, { motivo: "tamanho" });
+  }
+  await auditar(ctx, {
+    entidade: { tipo: "sessao", id: s.id },
+    detalhes: {
+      exportacao: "pdf",
+      modo: visao.sessao.modo,
+      status: s.status,
+      revisao: visao.revisao,
+      paginas: r.paginas,
+      versaoRelatorio: r.versao,
+      ...(r.avisos.length ? { avisosLayout: r.avisos.slice(0, 10) } : {}),
+    },
+  });
+  if (r.avisos.length) logger.warn("Relatório PDF com avisos de layout", { sessaoId: s.id, avisos: r.avisos, ajustes: r.ajustes });
+  return {
+    nomeArquivo: nomeArquivoPdf(s, new Date(), visao.sessao.modo),
+    pdfBase64: r.pdf.toString("base64"),
+    paginas: r.paginas,
+    avisos: r.avisos,
+    parcial: s.status === "aberta",
+  };
+}
+
 async function resumosHistorico(ids) {
   const { resumirSessao } = require("./motor/historico");
   let docs;
@@ -2873,18 +2953,29 @@ const ACOES = {
   "submissoes.invalidarJanela": submissoesInvalidarJanela,
   "titulares.excluir": titularesExcluir,
   "exportar.csv": exportarCsv,
+  "exportar.pdf": exportarPdf,
   "historico.listar": historicoListar,
   "historico.comparar": historicoComparar,
   "auditoria.listar": auditoriaListar,
 };
 
-async function admin(request) {
+// Ações que só a função caixaRelatorio atende (Chrome, 2 GiB, uma por vez);
+// ela, por sua vez, só atende estas.
+const ACOES_RELATORIO = new Set(["exportar.pdf"]);
+
+/**
+ * opcoes.funcao: "admin" (caixaAdmin, padrão) ou "relatorio" (caixaRelatorio).
+ */
+async function admin(request, { funcao = "admin" } = {}) {
   if (!request.auth || !request.auth.uid) throw erro("unauthenticated", MSG.naoAutenticado);
   const { acao, dados } = request.data || {};
   if (!seg.acaoExiste(acao) || !ACOES[acao]) throw erro("invalid-argument", "Ação desconhecida.", { campo: "acao" });
+  if (ACOES_RELATORIO.has(acao) !== (funcao === "relatorio")) {
+    throw erro("invalid-argument", funcao === "relatorio" ? "Esta função só gera o relatório em PDF." : "O relatório em PDF sai pela função caixaRelatorio.", { campo: "acao" });
+  }
   const uid = request.auth.uid;
   const info = await seg.papelDe(uid);
-  const ctx = { uid, info, papel: info ? info.papel : null, acao };
+  const ctx = { uid, info, papel: info ? info.papel : null, acao, funcao };
   if (!seg.permitido(acao, ctx.papel)) throw await negar(ctx, null, { motivo: "papel" });
   const d = dados && typeof dados === "object" && !Array.isArray(dados) ? dados : {};
   try {
@@ -2910,4 +3001,6 @@ module.exports = {
   montarAtualizacaoSessao,
   extrairCampos,
   LIMITES_CERTIFICADO,
+  ACOES_RELATORIO,
+  LIMITE_PDF_BYTES,
 };

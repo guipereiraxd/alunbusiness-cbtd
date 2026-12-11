@@ -469,14 +469,14 @@ test("permissões: regras do DESIGN §4/§6.3", () => {
   // palestrante: painel, modo, projeção; nada de envios, exportação, PII
   assert.equal(seg.permitido("painel.modo", "palestrante"), true);
   assert.equal(seg.permitido("apresentacao.criar", "palestrante"), true);
-  for (const a of ["envios.resumo", "suporte.buscar", "exportar.csv", "sessoes.transicionar", "titulares.excluir", "sessoes.excluir", "escolas.salvar", "escolas.retirarFicticias"]) {
+  for (const a of ["envios.resumo", "suporte.buscar", "exportar.csv", "exportar.pdf", "sessoes.transicionar", "titulares.excluir", "sessoes.excluir", "escolas.salvar", "escolas.retirarFicticias"]) {
     assert.equal(seg.permitido(a, "palestrante"), false, a);
   }
   // suporte: envios.* exceto pausa (e teste/statusMail, que são do admin), suporte.*
   for (const a of ["envios.resumo", "envios.cancelar", "envios.reenviar", "suporte.buscar", "suporte.corrigirContato"]) {
     assert.equal(seg.permitido(a, "suporte"), true, a);
   }
-  for (const a of ["envios.pausa", "painel.modo", "exportar.csv", "submissoes.invalidar", "sessoes.salvar", "sessoes.excluir", "escolas.salvar", "escolas.retirarFicticias"]) {
+  for (const a of ["envios.pausa", "painel.modo", "exportar.csv", "exportar.pdf", "submissoes.invalidar", "sessoes.salvar", "sessoes.excluir", "escolas.salvar", "escolas.retirarFicticias"]) {
     assert.equal(seg.permitido(a, "suporte"), false, a);
   }
 });
@@ -1181,6 +1181,143 @@ test("admin: sessoes.atualizarRoi troca só o modelo de ROI da sessão aberta, c
 // ---------------------------------------------------------------------------
 
 /** Submissão completa e válida, montada pela pontuação real. */
+// ---------------------------------------------------------------------------
+// Relatório consolidado em PDF (exportar.pdf, função caixaRelatorio)
+// ---------------------------------------------------------------------------
+
+const chamarRelatorio = (acao, dados, uid = UID_ADMIN) => adminMod.admin({ auth: uid ? { uid } : null, data: { acao, dados } }, { funcao: "relatorio" });
+
+/** Troca o gerarPdf (Chrome) por um registro das chamadas, durante fn. */
+async function comPdfFalso(fn) {
+  const mod = require("../src/relatorio/pdf");
+  const original = mod.gerarPdf;
+  const chamadas = [];
+  // chamadas.proximoPdf: troca o conteúdo da próxima geração (ex.: PDF enorme).
+  mod.gerarPdf = async (V, opcoes) => {
+    chamadas.push({ V, opcoes });
+    const pdf = chamadas.proximoPdf || Buffer.from("%PDF-1.7 teste");
+    chamadas.proximoPdf = null;
+    return { pdf, paginas: 24, voltas: 1, ajustes: {}, avisos: [], versao: "rel-v1" };
+  };
+  try {
+    return await fn(chamadas);
+  } finally {
+    mod.gerarPdf = original;
+  }
+}
+
+test("admin: exportar.pdf sai só pela caixaRelatorio, de sessão que abriu, no modo pedido e auditado", async () => {
+  const agora = Date.now();
+  const aberta = { abertaEm: util.ts(agora - 3600000) };
+  const encerrada = { ...aberta, encerradaEm: util.ts(agora - 600000) };
+  const subA = submissaoCompleta("esc_aaaa1111", [3, 3, 3, 3, 3, 3, 3, 3, 3, 3], agora - 5000);
+  await comMemDb(
+    {
+      "caixa_sessoes/ses_abertaaaaa": sessaoDeTeste("aberta", aberta),
+      "caixa_sessoes/ses_abertaaaaa/submissoes/sub_umaaaaaa": subA,
+      "caixa_sessoes/ses_encerrada1": sessaoDeTeste("encerrada", {
+        ...encerrada,
+        privacidade: { modo: "anonimo", nominalPermitido: true },
+        certificado: { marcaAprovada: true },
+      }),
+      "caixa_sessoes/ses_encerrada1/submissoes/sub_doisaaaa": submissaoCompleta("esc_aaaa1111", [2, 2, 2, 2, 2, 2, 2, 2, 2, 2], agora - 900000),
+      "caixa_sessoes/ses_arquivada1": sessaoDeTeste("arquivada", { ...encerrada, arquivadaEm: util.ts(agora - 60000) }),
+      // Reaberta: status aberta com o encerradaEm antigo guardado.
+      "caixa_sessoes/ses_reaberta01": sessaoDeTeste("aberta", { ...encerrada, reabertaEm: util.ts(agora - 300000) }),
+      "caixa_sessoes/ses_reaberta01/submissoes/sub_reabaaaa": submissaoCompleta("esc_aaaa1111", [3, 3, 3, 3, 3, 3, 3, 3, 3, 3], agora - 5000),
+      // Arquivada direto do rascunho: nunca abriu, não há resultado.
+      "caixa_sessoes/ses_arquivada2": sessaoDeTeste("arquivada", { arquivadaEm: util.ts(agora - 60000) }),
+      "caixa_sessoes/ses_rascunhoaa": sessaoDeTeste("rascunho"),
+      "caixa_papeis/uid-pal": { papel: "palestrante", sessoes: ["ses_abertaaaaa"], ativo: true },
+      "caixa_papeis/uid-sup": { papel: "suporte", sessoes: ["*"], ativo: true },
+    },
+    async (banco) => {
+      await chamarAdmin("sementes.garantir", {});
+      await comPdfFalso(async (chamadas) => {
+        // O caixaAdmin (512 MiB) não gera PDF, e a caixaRelatorio não faz mais nada.
+        await assert.rejects(chamarAdmin("exportar.pdf", { sessaoId: "ses_abertaaaaa", modo: "anonimo" }), recusa(null, "invalid-argument"));
+        await assert.rejects(chamarRelatorio("exportar.csv", { sessaoId: "ses_abertaaaaa" }), recusa(null, "invalid-argument"));
+        await assert.rejects(chamarRelatorio("sessoes.listar", {}), recusa(null, "invalid-argument"));
+        await assert.rejects(adminMod.ACOES["exportar.pdf"]({ funcao: "admin" }, { sessaoId: "ses_abertaaaaa", modo: "anonimo" }), recusa("funcao"));
+        // Só admin.
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_abertaaaaa", modo: "anonimo" }, null), recusa(null, "unauthenticated"));
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_abertaaaaa", modo: "anonimo" }, "uid-pal"), recusa(null, "permission-denied"));
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_abertaaaaa", modo: "anonimo" }, "uid-sup"), recusa(null, "permission-denied"));
+        // Estados: rascunho e arquivada que nunca abriu ficam de fora.
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_rascunhoaa", modo: "anonimo" }), recusa("status"));
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_arquivada2", modo: "anonimo" }), recusa("status"));
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_naoexiste1", modo: "anonimo" }), recusa(null, "not-found"));
+        // Modo: obrigatório, e nominal só com nominalPermitido.
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_abertaaaaa" }), recusa(null, "invalid-argument"));
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_abertaaaaa", modo: "nominal" }), recusa("nominal"));
+        assert.equal(chamadas.length, 0, "nenhuma recusa chega ao Chrome");
+
+        // Aberta: resultados parciais, "dados até" = hora da geração, sem logo da Caixa.
+        const r1 = await chamarRelatorio("exportar.pdf", { sessaoId: "ses_abertaaaaa", modo: "anonimo" });
+        assert.equal(Buffer.from(r1.pdfBase64, "base64").toString(), "%PDF-1.7 teste");
+        assert.equal(r1.parcial, true);
+        assert.equal(r1.paginas, 24);
+        assert.deepEqual(r1.avisos, []);
+        assert.match(r1.nomeArquivo, /^caixa-relatorio-sessao-aberta-parcial-anonimo-\d{8}-\d{4}\.pdf$/);
+        const c1 = chamadas.at(-1);
+        assert.equal(c1.V.sessao.status, "aberta");
+        assert.equal(c1.V.sessao.modo, "anonimo");
+        assert.equal(c1.opcoes.retratoEm, null);
+        assert.equal(c1.opcoes.logoCaixa, false);
+        assert.ok(!("emAndamento" in c1.V.pulso) || c1.V.pulso.emAndamento == null, "exportação sem dado operacional");
+        assert.equal(c1.V.escolas[0].chave, "A");
+        assert.ok(!JSON.stringify(c1.V).includes("esc_aaaa1111"), "anônimo: sem id real da escola");
+
+        // Encerrada, nominal permitido: modo nominal, "dados até" = encerramento, marca aprovada.
+        const r2 = await chamarRelatorio("exportar.pdf", { sessaoId: "ses_encerrada1", modo: "nominal" });
+        assert.equal(r2.parcial, false);
+        assert.match(r2.nomeArquivo, /^caixa-relatorio-sessao-encerrada-nominal-\d{8}-\d{4}\.pdf$/);
+        const c2 = chamadas.at(-1);
+        assert.equal(c2.V.sessao.modo, "nominal");
+        assert.equal(c2.V.escolas[0].chave, "esc_aaaa1111");
+        assert.equal(c2.opcoes.retratoEm, new Date(agora - 600000).toISOString());
+        assert.equal(c2.opcoes.logoCaixa, true);
+        // O modo do relatório não muda o modo do painel.
+        assert.equal(banco.ler("caixa_sessoes/ses_encerrada1").privacidade.modo, "anonimo");
+
+        // Arquivada depois de encerrada: sai, com o encerramento como retrato.
+        const r3 = await chamarRelatorio("exportar.pdf", { sessaoId: "ses_arquivada1", modo: "anonimo" });
+        assert.equal(r3.parcial, false);
+        assert.equal(chamadas.at(-1).opcoes.retratoEm, new Date(agora - 600000).toISOString());
+
+        // Reaberta: parcial de novo, e "dados até" volta a ser a hora da geração.
+        const r4 = await chamarRelatorio("exportar.pdf", { sessaoId: "ses_reaberta01", modo: "anonimo" });
+        assert.equal(r4.parcial, true);
+        assert.match(r4.nomeArquivo, /-parcial-anonimo-/);
+        assert.equal(chamadas.at(-1).opcoes.retratoEm, null, "sessão reaberta não usa o encerramento antigo");
+
+        // Acima do teto da resposta (32 MiB em base64 no Cloud Run): recusa
+        // clara e nada na auditoria.
+        const antes = auditoriaDe(banco).length;
+        chamadas.proximoPdf = Buffer.alloc(adminMod.LIMITE_PDF_BYTES + 1);
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_encerrada1", modo: "anonimo" }), (e) => recusa("tamanho", "resource-exhausted")(e) && /grande demais/.test(e.message));
+        assert.equal(auditoriaDe(banco).length, antes, "exportação recusada não entra na auditoria");
+        assert.ok(adminMod.LIMITE_PDF_BYTES * 4 / 3 < 32 * 1024 * 1024 - 64 * 1024, "base64 do teto cabe nos 32 MiB");
+
+        const todas = auditoriaDe(banco).filter((a) => a.acao === "exportar.pdf");
+        assert.deepEqual(todas.filter((a) => a.resultado === "negado").map((a) => a.ator).sort(), ["uid-pal", "uid-sup"], "negativas de papel ficam na auditoria");
+        const aud = todas.filter((a) => a.detalhes && a.detalhes.exportacao);
+        assert.equal(aud.length, 4);
+        assert.deepEqual(
+          aud.map((a) => [a.entidade.id, a.detalhes.exportacao, a.detalhes.modo, a.detalhes.status, a.detalhes.paginas, a.detalhes.versaoRelatorio]),
+          [
+            ["ses_abertaaaaa", "pdf", "anonimo", "aberta", 24, "rel-v1"],
+            ["ses_encerrada1", "pdf", "nominal", "encerrada", 24, "rel-v1"],
+            ["ses_arquivada1", "pdf", "anonimo", "arquivada", 24, "rel-v1"],
+            ["ses_reaberta01", "pdf", "anonimo", "aberta", 24, "rel-v1"],
+          ]
+        );
+        assert.ok(aud.every((a) => a.ator === UID_ADMIN && a.resultado !== "negado"));
+      });
+    }
+  );
+});
+
 function submissaoCompleta(escolaId, pts, atualizadoEmMs) {
   const { pontuar } = require("../src/motor/pontuacao");
   const q = conteudoQ.QUESTIONARIOS[conteudoQ.QUESTIONARIO_ATUAL];
@@ -1905,9 +2042,9 @@ test("config: região, CORS e política", () => {
   assert.equal("kMaximo" in config.POLITICA, false);
 });
 
-test("index: exporta as nove funções em southamerica-east1", () => {
+test("index: exporta as dez funções em southamerica-east1", () => {
   const idx = require("../index.js");
-  const nomes = ["caixaSessaoPublica", "caixaRascunhoCriar", "caixaRascunhoObter", "caixaRascunhoSalvar", "caixaEnviar", "caixaPainel", "caixaAdmin", "caixaWorkerEnvios", "caixaManutencao"];
+  const nomes = ["caixaSessaoPublica", "caixaRascunhoCriar", "caixaRascunhoObter", "caixaRascunhoSalvar", "caixaEnviar", "caixaPainel", "caixaAdmin", "caixaRelatorio", "caixaWorkerEnvios", "caixaManutencao"];
   assert.deepEqual(Object.keys(idx).sort(), [...nomes].sort());
   for (const n of nomes) {
     const ep = idx[n].__endpoint;
@@ -1919,6 +2056,14 @@ test("index: exporta as nove funções em southamerica-east1", () => {
   assert.equal((idx.caixaSessaoPublica.__endpoint.secretEnvironmentVariables || []).length, 0);
   assert.equal((idx.caixaPainel.__endpoint.secretEnvironmentVariables || []).length, 0);
   assert.equal(idx.caixaEnviar.__endpoint.secretEnvironmentVariables.length, 2);
+  // Relatório em PDF: Chrome headless com memória própria, uma página por
+  // vez e sem os segredos (só lê o agregado).
+  const rel = idx.caixaRelatorio.__endpoint;
+  assert.ok(rel.callableTrigger, "callable");
+  assert.equal(rel.availableMemoryMb, 2048);
+  assert.equal(rel.concurrency, 1);
+  assert.ok(rel.timeoutSeconds >= 120);
+  assert.equal((rel.secretEnvironmentVariables || []).length, 0);
 });
 
 // ---------------------------------------------------------------------------

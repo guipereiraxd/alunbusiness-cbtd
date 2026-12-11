@@ -69,6 +69,7 @@ participante não mostram nível, pontuação, benchmark nem resultado individua
 | `caixaEnviar` | callable pública | conclusão idempotente, uma resposta por e-mail por sessão |
 | `caixaPainel` | callable com login ou token de projeção | visão agregada (painel e telão) |
 | `caixaAdmin` | callable com login | administração (`{ acao, dados }`, permissões por papel em `src/seguranca.js`) |
+| `caixaRelatorio` | callable com login (admin) | relatório consolidado em PDF (`exportar.pdf`), impresso por um Chrome headless; 2 GiB, uma geração por vez (ver Operação) |
 | `caixaWorkerEnvios` | agendada, a cada minuto | ver Operação |
 | `caixaManutencao` | agendada, 03:00 de Brasília | limpa rascunhos expirados e cópias antigas em `mail` e exclui os dados pessoais das sessões encerradas há mais de 90 dias (ver Operação) |
 
@@ -174,6 +175,10 @@ qualitativo.
   Muda só a apresentação do potencial de valor: nenhuma resposta, nível ou
   recomendação.
 - Despublicar um modelo tira os números de toda sessão que o usa.
+- **Relatório em PDF**: ele usa o modelo congelado na sessão. Para que as
+  faixas numéricas apareçam, publique o modelo e aplique-o à sessão
+  **antes de arquivar**: `sessoes.atualizarRoi` aceita sessão aberta ou
+  encerrada, não arquivada.
 
 ## Testes
 
@@ -183,6 +188,12 @@ Unitários, sem emulador:
 cd functions
 node --test test/          # ou: npm test
 ```
+
+Os testes do relatório em PDF (`test/relatorio.test.js`) conferem o HTML
+sempre (sem script, sem rede, texto do admin escapado, regras de parcial e
+de "Outras") e, com o Chrome do Puppeteer instalado em
+`functions/node_modules/.puppeteer_cache` (vem com o `npm install`), também
+imprimem o PDF e conferem a medição das páginas e as fontes embutidas.
 
 Os testes do certificado conferem o layout planejado sempre e, com o
 poppler instalado (`pdftotext` e `pdftoppm`; no macOS, `brew install
@@ -247,6 +258,15 @@ fica no repositório (o `.firebaserc` é ignorado pelo git).
    Sem codebase próprio, as funções do `/caixa/` dividiriam o `default` com
    ela, e cada deploy a compararia com o código de `functions/`, onde ela não
    existe.
+
+   O relatório em PDF usa o Chrome do Puppeteer (versão exata em
+   `functions/package.json`). No deploy, o Cloud Build roda o `npm install`
+   e o Puppeteer baixa o Chrome para `functions/node_modules/.puppeteer_cache`
+   (caminho definido em `functions/puppeteer.config.cjs`, que precisa ir no
+   deploy). Por isso o primeiro deploy depois desta mudança demora mais, e
+   todas as funções do codebase passam a carregar o Chrome na imagem; só a
+   `caixaRelatorio` o abre. Depois do deploy, gere o relatório de uma sessão
+   de demonstração para conferir que o Chrome sobe no servidor.
 4. **Marca oficial no certificado**: `functions/assets/marca/caixa-oficial.png`
    está no repositório desde 09/12/2026. É o SVG intacto da Central da Marca
    (`caixa/assets/marca/caixa-logotipo.svg`, o mesmo do cabeçalho, uso
@@ -660,6 +680,24 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
 - **Telão**: login com papel ou link de projeção com validade de até 12 h,
   revogável. CSV agregado na página da sessão, com o mesmo recorte do painel
   (inclusive o modo anônimo).
+- **Relatório consolidado em PDF** (só admin): botão **Baixar relatório
+  (PDF)** na página da sessão e no Painel. Sai de sessão que chegou a abrir:
+  aberta (marcado como resultados parciais, com os dados do momento),
+  encerrada ou arquivada; rascunho não. O admin escolhe na hora as escolas
+  pelo nome (modo nominal, padrão quando a sessão permite) ou por código;
+  a escolha não muda o modo do painel. Mesmo recorte do CSV, sem "em
+  andamento". "Dados até" é o encerramento da coleta (ou a hora da
+  geração, com a sessão aberta). "Outras" entra na tabela e no mapa de
+  calor; no modo nominal não ganha ficha própria (no anônimo ganha, para
+  não revelar qual código é "Outras"). O logo da Caixa só entra com
+  `certificado.marcaAprovada`, como no certificado. O arquivo é gerado no
+  servidor pela `caixaRelatorio` (Chrome headless, `src/relatorio/`) a
+  partir do layout aprovado em 10/12/2026, com a Fira Sans embutida
+  (`functions/assets/fontes`, licença OFL), e baixado direto. Se a medição
+  ainda acusar página estourada depois dos ajustes automáticos, o PDF sai
+  mesmo assim e o admin vê o aviso com as páginas. Cada geração vai para a
+  auditoria (`exportar.pdf`: modo, status, revisão, páginas, versão do
+  modelo do relatório).
 - **Lote falso no telão (robô, QR vazado)**: não há App Check; a defesa é
   operacional, em dois passos.
   - *Alerta*: na aba Painel do admin, o Pulso traz `ritmo`, com as

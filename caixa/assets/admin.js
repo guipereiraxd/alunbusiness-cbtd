@@ -841,6 +841,7 @@
       h += btn("duplicar", "Duplicar configuração");
       if (st !== "arquivada" || padrao) h += btn("padrao", padrao ? "Deixar de ser a padrão" : "Definir como sessão padrão");
       h += btn("exportar", "Exportar CSV agregado", "sec", { sessao: s.id });
+      h += btnRelatorio(s);
     }
     if (pode(["admin", "palestrante"])) h += '<a class="cxa-bt cxa-bt--sec" href="#/painel/' + encodeURIComponent(s.id) + '">Painel da sessão</a>';
     if (pode(["admin", "suporte"])) h += '<a class="cxa-bt cxa-bt--sec" href="#/envios/' + encodeURIComponent(s.id) + '">Envios</a>';
@@ -1140,6 +1141,76 @@
       anunciar("CSV agregado baixado: " + nome);
     }).catch(function (e) { anunciar("Exportação falhou: " + textoErro(e), "erro"); })
       .then(function () { ocupado(el, false); });
+  };
+
+  /* Relatório consolidado em PDF: gerado no servidor pela função
+     caixaRelatorio (Chrome headless) e baixado direto. Sai de sessão que
+     chegou a abrir: aberta (resultados parciais), encerrada ou arquivada.
+     Mesmas regras no servidor (admin.js, exportarPdf). */
+  function podeRelatorio(s) {
+    return !!s && !!s.abertaEm && ["aberta", "encerrada", "arquivada"].indexOf(s.status) >= 0;
+  }
+  function btnRelatorio(s) {
+    return podeRelatorio(s) ? btn("relatorioPdf", "Baixar relatório (PDF)", s.status === "encerrada" ? "pri" : "sec", { sessao: s.id }) : "";
+  }
+  function bytesDeBase64(b64) {
+    var bin = atob(String(b64 || "")), u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+  function chamarRelatorio(sessaoId, modo) {
+    if (!API || typeof API.chamar !== "function") return Promise.reject({ codigo: "unavailable", mensagem: "Ponte com o servidor não carregou." });
+    return API.chamar("caixaRelatorio", { acao: "exportar.pdf", dados: { sessaoId: sessaoId, modo: modo } }, { timeoutMs: 300000 })
+      .catch(function (e) {
+        // O caixa-api já normalizou: sem resposta do servidor (função ainda
+        // não publicada, instância que caiu por memória, CORS) chega como
+        // "unavailable" com rede=true; erro não tratado no servidor, como
+        // "internal" com a mensagem genérica. Frases do servidor (sessão não
+        // encontrada, relatório grande demais…) passam como vieram.
+        var rede = !!(e && e.rede);
+        var offline = typeof navigator !== "undefined" && navigator.onLine === false;
+        e = normalizarErro(e);
+        if (e.codigo === "deadline-exceeded") {
+          e.mensagem = "A geração do PDF passou do tempo limite. Tente de novo; se repetir, veja os logs da função caixaRelatorio.";
+        } else if (e.codigo === "unavailable" && rede && !offline) {
+          e.mensagem = "Não foi possível falar com o gerador de PDF. Confira a conexão; se ela estiver normal, confira se a função caixaRelatorio foi publicada e veja os logs dela.";
+        } else if (e.codigo === "internal") {
+          e.mensagem = "O servidor não conseguiu gerar o PDF. Veja os logs da função caixaRelatorio e tente de novo.";
+        }
+        throw e;
+      });
+  }
+  ACOES.relatorioPdf = function (el) {
+    var id = el.getAttribute("data-sessao") || (ST.sessaoAtual && ST.sessaoAtual.id); if (!id) return;
+    var s = (ST.sessaoAtual && ST.sessaoAtual.id === id ? ST.sessaoAtual : null) || sessaoDaLista(id);
+    var nominalOk = !!(s && s.privacidade && s.privacidade.nominalPermitido === true);
+    var opcoes = nominalOk
+      ? [["nominal", "Pelo nome (modo nominal)"], ["anonimo", "Por código (modo anônimo)"]]
+      : [["anonimo", "Por código (modo anônimo)"]];
+    dialogo({
+      titulo: "Baixar o relatório consolidado (PDF)",
+      texto: [
+        s && s.status === "aberta"
+          ? "A coleta ainda está aberta: o relatório sai marcado como resultados parciais, com os dados deste momento."
+          : "O relatório traz os resultados da sessão até o encerramento da coleta.",
+        nominalOk
+          ? "No modo nominal as escolas aparecem pelo nome. Nenhum nome ou e-mail de participante aparece em nenhum modo, mas, em escolas com poucas respostas, os números podem refletir as percepções de uma única pessoa."
+          : "Esta sessão não permite o modo nominal: as escolas aparecem por código.",
+        "A geração leva de alguns segundos a cerca de um minuto."
+      ],
+      campos: [{ nome: "modo", rotulo: "Escolas no relatório", tipo: "select", valor: nominalOk ? "nominal" : "anonimo", opcoes: opcoes, obrig: true }],
+      rotuloOk: "Gerar PDF",
+      executar: function (v) { return chamarRelatorio(id, v.modo === "nominal" && nominalOk ? "nominal" : "anonimo"); }
+    }).then(function (r) {
+      if (!r || !r.resposta) return;
+      var res = r.resposta;
+      if (!res.pdfBase64) { anunciar("O servidor devolveu um PDF vazio.", "erro"); return; }
+      var nome = nomeArquivo(res.nomeArquivo || ("caixa-relatorio-" + id), "pdf");
+      baixar(nome, bytesDeBase64(res.pdfBase64), "application/pdf");
+      var avisos = Array.isArray(res.avisos) ? res.avisos : [];
+      if (avisos.length) anunciar("Relatório baixado (" + nome + "), mas o layout acusou: " + avisos.join("; ") + ". Confira essas páginas.", "erro");
+      else anunciar("Relatório baixado: " + nome + (res.paginas ? " (" + res.paginas + " páginas)." : "."));
+    });
   };
 
   /* Ação nova do servidor: Cloud Functions publicadas antes dela respondem
@@ -2271,7 +2342,7 @@
           '<button type="button" class="cxa-bt cxa-bt--alt" data-acao="modo" data-modo="nominal" id="pn-nom" aria-pressed="false">Nominal</button></div>' +
         btn("atualizarPainel", "Atualizar agora") +
         '<label class="cxa-check"><input type="checkbox" id="pn-auto" data-muda="autoPainel"' + (ST.painel.auto ? " checked" : "") + "> Atualizar a cada 5 s</label>" +
-        (eAdmin() ? btn("exportar", "Exportar CSV agregado", "sec", { sessao: s.id }) : "") +
+        (eAdmin() ? btn("exportar", "Exportar CSV agregado", "sec", { sessao: s.id }) + btnRelatorio(s) : "") +
         '<a class="cxa-bt cxa-bt--sec" href="' + esc(BASE + "apresentacao/?sessao=" + encodeURIComponent(s.id)) + '" target="_blank" rel="noopener">Abrir telão ↗</a>';
       $("pn-corpo").innerHTML = htmlCarregando("Calculando a visão agregada…");
       buscarVisao(g, s.id);

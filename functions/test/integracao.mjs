@@ -810,6 +810,25 @@ await passo("exportação CSV agregada: anônima, sem PII, com a escola de uma r
   assert.ok(r.conteudo.includes("sem nome nem e-mail de quem respondeu"));
 });
 
+await passo("relatório PDF: só pela caixaRelatorio, só admin, Chrome de verdade, parcial com a sessão aberta (RF-07)", async () => {
+  const dados = { sessaoId: T.sid, modo: "anonimo" };
+  await falha("caixaAdmin", { acao: "exportar.pdf", dados }, T.admin, "INVALID_ARGUMENT");
+  await falha("caixaRelatorio", { acao: "exportar.csv", dados: { sessaoId: T.sid } }, T.admin, "INVALID_ARGUMENT");
+  await falha("caixaRelatorio", { acao: "exportar.pdf", dados }, null, "UNAUTHENTICATED");
+  await falha("caixaRelatorio", { acao: "exportar.pdf", dados }, T.palestrante, "PERMISSION_DENIED");
+  await falha("caixaRelatorio", { acao: "exportar.pdf", dados: { ...dados, modo: "nominal" } }, T.admin, "FAILED_PRECONDITION");
+  const r = await ok("caixaRelatorio", { acao: "exportar.pdf", dados }, T.admin);
+  const pdf = Buffer.from(r.pdfBase64, "base64");
+  assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+  assert.equal(r.parcial, true);
+  assert.match(r.nomeArquivo, /^caixa-relatorio-integracao-real-parcial-anonimo-\d{8}-\d{4}\.pdf$/);
+  assert.deepEqual(r.avisos, [], "medição sem problemas");
+  assert.ok(r.paginas >= 8, `${r.paginas} páginas`);
+  const aud = (await fsdb.collection("caixa_auditoria").where("acao", "==", "exportar.pdf").get()).docs.map((d) => d.data()).filter((a) => a.detalhes && a.detalhes.exportacao === "pdf");
+  assert.equal(aud.length, 1);
+  assert.equal(aud[0].detalhes.modo, "anonimo");
+});
+
 await passo("encerrar: landing avisa, novas conclusões bloqueadas, jobs seguem (RF-11)", async () => {
   const pendente = await participar(T.sid, T.escolas[3].id, { nome: "Atrasada", email: "atrasada@x.com", pontos: [2, 2, 2, 2, 2, 2, 2, 2, 2, 2], enviarAgora: false });
   const antes = (await fsdb.collection("caixa_envios").where("sessaoId", "==", T.sid).get()).docs.map((d) => [d.id, d.get("status")]);

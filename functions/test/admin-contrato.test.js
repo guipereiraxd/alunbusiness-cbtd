@@ -114,6 +114,28 @@ test("telao.js: toda chamada a caixaAdmin passa { acao: \"…\" } literal (senã
   assert.deepEqual(dinamicas, [], "Passe a ação como literal, antes de dados: chamar(\"caixaAdmin\", { acao: \"x.y\", dados: … }):\n" + dinamicas.join("\n"));
 });
 
+// Relatório em PDF: o admin.js chama a função caixaRelatorio direto,
+// API.chamar("caixaRelatorio", { acao: "exportar.pdf", … }). Ela só atende
+// as ações de ACOES_RELATORIO, e o caixaAdmin as recusa.
+const RE_REL_CHAMADA = /["']caixaRelatorio["']/g;
+const RE_REL_ACAO = /^["']caixaRelatorio["']\s*,\s*\{[^{}]*?\bacao:\s*["']([^"']+)["']/;
+
+test("admin.js: a caixaRelatorio recebe só ações literais dela, e nenhuma delas vai por admin(\"…\")", () => {
+  const { ACOES_RELATORIO } = require("../src/admin");
+  const codigo = semComentarios(ADMIN_JS);
+  const chamadas = [...codigo.matchAll(RE_REL_CHAMADA)];
+  assert.ok(chamadas.length >= 1, "a extração deveria achar a chamada à caixaRelatorio");
+  for (const m of chamadas) {
+    const linha = codigo.slice(0, m.index).split("\n").length;
+    const a = RE_REL_ACAO.exec(codigo.slice(m.index));
+    assert.ok(a, `admin.js:${linha}: passe a ação como literal, antes de dados: API.chamar("caixaRelatorio", { acao: "x.y", dados: … })`);
+    assert.ok(Object.prototype.hasOwnProperty.call(PERMISSOES, a[1]), `admin.js:${linha}: ${a[1]} não está em PERMISSOES`);
+    assert.ok(ACOES_RELATORIO.has(a[1]), `admin.js:${linha}: a caixaRelatorio não atende ${a[1]}`);
+  }
+  const viaAdmin = acoesDoAdmin(codigo).filter((a) => ACOES_RELATORIO.has(a));
+  assert.deepEqual(viaAdmin, [], "Ações do relatório vão pela caixaRelatorio, não por admin(\"…\") (o caixaAdmin as recusa)");
+});
+
 test("atraso do certificado: a tela usa os limites e o padrão do servidor e só manda o atraso em rascunho", () => {
   const { POLITICA } = require("../src/config");
   const js = semComentarios(ADMIN_JS);
