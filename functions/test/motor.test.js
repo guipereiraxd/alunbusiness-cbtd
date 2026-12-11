@@ -23,7 +23,7 @@ const Q = require("../src/conteudo/questionario");
 const NV = require("../src/conteudo/niveis");
 const { NIVEIS, FUNDAMENTOS } = NV;
 const PR = require("../src/conteudo/praticas");
-const { SEMENTES, NOTA_MODELO, validarPercentuais } = require("../src/conteudo/benchmarks");
+const { SEMENTES, NOTA_MODELO, NOTA_BR, NOTA_EUA, validarPercentuais, sementeDoGrupo, sementePorId } = require("../src/conteudo/benchmarks");
 const ROI = require("../src/conteudo/roi");
 const { AVISO_PRIVACIDADE } = require("../src/conteudo/aviso");
 const { PONTUACAO_ATUAL, nivelDaMedia, mediaExibicao, pontuar } = require("../src/motor/pontuacao");
@@ -234,19 +234,44 @@ describe("conteúdo versionado", () => {
   });
 
   test("benchmarks semente e validarPercentuais", () => {
-    const br = SEMENTES.find((s) => s.grupo === "br");
-    const eua = SEMENTES.find((s) => s.grupo === "eua");
+    // Fontes de 11/12/2026: mesmos números; v1 (já congelada em sessões) e
+    // v2 (id novo, a que as sessões novas congelam) com a mesma descrição.
+    assert.deepEqual(SEMENTES.map((s) => [s.id, s.grupo, s.versao]), [
+      ["br-educorp-v1", "br", 1],
+      ["eua-bersin-v1", "eua", 1],
+      ["br-alun-2026-v2", "br", 2],
+      ["eua-bersin-2026-v2", "eua", 2],
+    ]);
+    const br = sementeDoGrupo("br");
+    const eua = sementeDoGrupo("eua");
+    assert.equal(br.id, "br-alun-2026-v2", "a semente mais recente do grupo");
+    assert.equal(eua.id, "eua-bersin-2026-v2");
+    assert.equal(sementePorId("br-educorp-v1").versao, 1);
+    assert.equal(sementePorId("nao-existe"), null);
     assert.deepEqual(br.percentuais, [46, 32, 14, 8]);
     assert.deepEqual(eua.percentuais, [15, 38, 35, 12]);
-    assert.equal(br.rotulo, "Brasil — amostra EduCorp (modelo anterior)");
-    assert.equal(eua.rotulo, "Referência EUA* (modelo anterior)");
-    assert.equal(br.modeloOrigem, "Nomenclatura anterior (2025)");
-    assert.equal(eua.modeloOrigem, "Nomenclatura anterior (The Josh Bersin Company, 2025)");
-    assert.equal(br.nota, "Não é amostra nacional representativa de empresas.");
-    assert.equal(eua.nota, "Fonte primária, ano, universo e geografia não confirmados independentemente.");
+    assert.equal(br.rotulo, "Brasil — pesquisa Alun Business, 2026");
+    assert.equal(eua.rotulo, "EUA — The Josh Bersin Company, 2026");
+    for (const s of SEMENTES) {
+      const { id: _i, versao: _v, ...desc } = s;
+      const { id: _j, versao: _w, ...ref } = sementeDoGrupo(s.grupo);
+      assert.deepEqual(desc, ref, `${s.id}: mesma descrição e números da v2`);
+      assert.equal(s.modeloOrigem, "Modelo atual (níveis de 2026)");
+      assert.equal(s.ano, 2026);
+      assert.equal(s.verificacao, "verificado");
+      assert.equal(s.nota, null);
+      assert.equal(s.publicacao, "publicado");
+      // O id da v1 continua o antigo (sessões já o congelaram); a descrição, não.
+      assert.doesNotMatch(JSON.stringify(desc), /EduCorp|FIAP|\*|n[ãa]o verificad|anterior|2025/i, s.id);
+    }
+    assert.equal(br.universo, "Cerca de 150 empresas");
+    assert.equal(eua.origem, "The Josh Bersin Company, 2026 – dados da pesquisa nos EUA");
+    // Textos do usuário (11/12/2026).
+    assert.equal(NOTA_BR, "Brasil: participantes da amostra da pesquisa Alun Business realizada em 2026 com cerca de 150 empresas.");
+    assert.equal(NOTA_EUA, "The Josh Bersin Company, 2026 – Dados da pesquisa nos EUA.");
     assert.equal(
       NOTA_MODELO,
-      "Benchmarks levantados com a nomenclatura anterior do modelo (2025). Não há equivalência estatística comprovada entre os modelos; a comparação por nível é contextual."
+      "Benchmarks de pesquisas de 2026 (Alun Business no Brasil, The Josh Bersin Company nos EUA), com instrumentos próprios; a comparação por nível é contextual."
     );
     for (const s of SEMENTES) assert.equal(validarPercentuais(s.percentuais).ok, true);
     assert.equal(validarPercentuais([33.3, 33.3, 33.4, 0]).ok, true);
@@ -839,8 +864,8 @@ describe("visão — modo anônimo e nominal", () => {
     assert.equal(v.dimensoes.colunas.length, 10);
     assert.equal(v.catalogo.length, 66);
     assert.deepEqual(v.benchmark.series.map((s) => s.id), ["br", "eua", "caixa"]);
-    assert.equal(v.benchmark.series[0].rotulo, "Brasil — amostra EduCorp (modelo anterior)");
-    assert.equal(v.benchmark.series[1].rotulo, "Referência EUA* (modelo anterior)");
+    assert.equal(v.benchmark.series[0].rotulo, "Brasil — pesquisa Alun Business, 2026");
+    assert.equal(v.benchmark.series[1].rotulo, "EUA — The Josh Bersin Company, 2026");
     assert.equal(v.benchmark.series[2].rotulo, "Caixa — percepções de participantes");
     assert.deepEqual(v.benchmark.agrupado.baixo, { br: 78, eua: 53, caixa: v.benchmark.agrupado.baixo.caixa });
     assert.deepEqual(v.benchmark.agrupado.alto.br, 22);
@@ -848,8 +873,10 @@ describe("visão — modo anônimo e nominal", () => {
     const notas = v.notas.metodologia.join(" ");
     assert.match(notas, /percepções/);
     assert.match(notas, /amostragem representativa/);
-    assert.match(notas, /Referência EUA\*: números fornecidos, fonte não verificada/);
-    assert.match(notas, /EduCorp/);
+    assert.ok(v.notas.metodologia.includes(NOTA_EUA));
+    assert.ok(v.notas.metodologia.includes(NOTA_BR));
+    assert.ok(v.notas.metodologia.indexOf(NOTA_EUA) + 1 === v.notas.metodologia.indexOf(NOTA_BR), "EUA e Brasil no lugar das notas antigas");
+    assert.doesNotMatch(notas, /EduCorp|FIAP|EUA\*|fonte não verificada|não amostra nacional/);
     assert.match(notas, /contextual e exploratória/);
     assert.match(notas, /ao menos uma resposta completa tem seus resultados exibidos/);
     assert.match(notas, /única pessoa/);
@@ -1714,7 +1741,7 @@ describe("ROI — calculadora (roi-calculadora-v1)", () => {
 
 // ---------------------------------------------------------------- VISAO: campos do modelo 2026
 
-describe("visão — modelo 2026 e benchmarks do modelo anterior", () => {
+describe("visão — modelo 2026 e benchmarks das pesquisas de 2026", () => {
   const subs = [...repetir(10, GOVERNANCA, uniforme(3)), ...repetir(6, TECNOLOGIA, uniforme(2))];
 
   test("níveis 2026 com original e foco; nenhum nome antigo em VISAO.niveis", () => {
@@ -1742,40 +1769,63 @@ describe("visão — modelo 2026 e benchmarks do modelo anterior", () => {
     assert.deepEqual(
       v.benchmark.series.map((s) => [s.id, s.modeloOrigem]),
       [
-        ["br", "Nomenclatura anterior (2025)"],
-        ["eua", "Nomenclatura anterior (The Josh Bersin Company, 2025)"],
+        ["br", "Modelo atual (níveis de 2026)"],
+        ["eua", "Modelo atual (níveis de 2026)"],
         ["caixa", null],
       ]
     );
     assert.equal(v.benchmark.notaModelo, NOTA_MODELO);
-    assert.ok(v.benchmark.notas.includes(NOTA_MODELO));
-    // Texto aprovado da nota da referência EUA, escrito por extenso.
-    assert.ok(
-      v.benchmark.notas.includes("Referência EUA*: números fornecidos, fonte não verificada (atribuídos, no material, à The Josh Bersin Company, 2025).")
-    );
-    assert.ok(!v.benchmark.notas.some((n) => /a Josh Bersin Company/.test(n)));
+    assert.deepEqual(v.benchmark.notas.slice(0, 3), [NOTA_BR, NOTA_EUA, NOTA_MODELO]);
+    assert.ok(!v.benchmark.notas.some((n) => /a Josh Bersin Company|EduCorp|EUA\*|não verificad|anterior/.test(n)));
+    assert.deepEqual(v.benchmark.series.slice(0, 2).map((s) => [s.verificacao, s.origem]), [
+      ["verificado", "Pesquisa Alun Business realizada em 2026 (participantes da amostra)"],
+      ["verificado", "The Josh Bersin Company, 2026 – dados da pesquisa nos EUA"],
+    ]);
   });
 
-  test("documento-semente antigo ganha rótulo e origem do código; percentuais do documento", () => {
-    const antigoEua = { id: "eua-bersin-v1", grupo: "eua", versao: 1, rotulo: "Referência EUA*", percentuais: [15, 38, 35, 12] };
-    const antigoBr = { id: "br-educorp-v1", grupo: "br", versao: 1, rotulo: "Brasil — amostra Alura + FIAP / Alun Business", percentuais: [46, 32, 14, 8] };
+  test("documento-semente antigo ganha a descrição do código; percentuais do documento", () => {
+    // Como os documentos v1 estão gravados em produção antes da troca das fontes.
+    const antigoEua = {
+      id: "eua-bersin-v1", grupo: "eua", versao: 1, rotulo: "Referência EUA* (modelo anterior)", percentuais: [15, 38, 35, 12],
+      origem: "Josh Bersin Company, 2025 — conforme material fornecido pelo contratante", verificacao: "nao_verificado",
+      nota: "Fonte primária, ano, universo e geografia não confirmados independentemente.", modeloOrigem: "Nomenclatura anterior (The Josh Bersin Company, 2025)",
+    };
+    const antigoBr = {
+      id: "br-educorp-v1", grupo: "br", versao: 1, rotulo: "Brasil — amostra EduCorp (modelo anterior)", percentuais: [46, 32, 14, 8],
+      origem: "Participantes do curso EduCorp Alura + FIAP, conforme rodapé do slide", verificacao: "nao_verificado",
+      nota: "Não é amostra nacional representativa de empresas.", modeloOrigem: "Nomenclatura anterior (2025)",
+    };
     const v = visaoDe(subs, {}, { benchmarks: { br: antigoBr, eua: antigoEua } });
     const [br, eua] = v.benchmark.series;
-    assert.equal(br.rotulo, "Brasil — amostra EduCorp (modelo anterior)");
-    assert.equal(eua.rotulo, "Referência EUA* (modelo anterior)");
-    assert.equal(eua.modeloOrigem, "Nomenclatura anterior (The Josh Bersin Company, 2025)");
+    assert.equal(br.rotulo, "Brasil — pesquisa Alun Business, 2026");
+    assert.equal(eua.rotulo, "EUA — The Josh Bersin Company, 2026");
+    for (const s of [br, eua]) {
+      assert.equal(s.modeloOrigem, "Modelo atual (níveis de 2026)");
+      assert.equal(s.verificacao, "verificado");
+      assert.equal(s.nota, null);
+      assert.equal(s.versao, 1);
+      assert.doesNotMatch(s.origem, /EduCorp|2025/);
+    }
     assert.deepEqual(eua.percentuais, [15, 38, 35, 12]);
+    // Os percentuais vêm sempre do documento, mesmo de uma semente.
+    const v2 = visaoDe(subs, {}, { benchmarks: { br: { ...antigoBr, percentuais: [40, 30, 20, 10] }, eua: antigoEua } });
+    assert.deepEqual(v2.benchmark.series[0].percentuais, [40, 30, 20, 10]);
   });
 
-  test("benchmark cadastrado no admin: usa rótulo e origem próprios; EUA mantém o asterisco", () => {
-    const novo = { id: "eua-x-v2", grupo: "eua", versao: 2, rotulo: "Referência EUA* verificada", modeloOrigem: "Modelo 2026", percentuais: [10, 40, 40, 10] };
-    const semAsterisco = { ...novo, id: "eua-x-v3", rotulo: "EUA", modeloOrigem: null };
+  test("benchmark cadastrado no admin: usa rótulo, origem e verificação próprios; sem regra de asterisco", () => {
+    const novo = { id: "eua-v3-abcd", grupo: "eua", versao: 3, rotulo: "EUA — outra pesquisa", modeloOrigem: "Modelo 2027", percentuais: [10, 40, 40, 10],
+      origem: "Outra fonte", verificacao: "nao_verificado", nota: "Nota própria." };
     const v1 = visaoDe(subs, {}, { benchmarks: { br: SEMENTES[0], eua: novo } });
-    assert.equal(v1.benchmark.series[1].rotulo, "Referência EUA* verificada");
-    assert.equal(v1.benchmark.series[1].modeloOrigem, "Modelo 2026");
-    const v2 = visaoDe(subs, {}, { benchmarks: { br: SEMENTES[0], eua: semAsterisco } });
-    assert.equal(v2.benchmark.series[1].rotulo, "Referência EUA* (modelo anterior)");
-    assert.equal(v2.benchmark.series[1].modeloOrigem, "Nomenclatura anterior (The Josh Bersin Company, 2025)");
+    const s1 = v1.benchmark.series[1];
+    assert.deepEqual([s1.rotulo, s1.modeloOrigem, s1.origem, s1.verificacao, s1.nota], ["EUA — outra pesquisa", "Modelo 2027", "Outra fonte", "nao_verificado", "Nota própria."]);
+    // Sem rótulo: vem da semente mais recente do grupo. Modelo de origem e
+    // verificação nunca são herdados: ninguém afirmou que esta versão usa o
+    // modelo atual (o admin a trata como de modelo anterior).
+    const semRotulo = { ...novo, id: "eua-v4-abcd", rotulo: "  ", modeloOrigem: null, verificacao: undefined };
+    const s2 = visaoDe(subs, {}, { benchmarks: { br: SEMENTES[0], eua: semRotulo } }).benchmark.series[1];
+    assert.equal(s2.rotulo, "EUA — The Josh Bersin Company, 2026");
+    assert.equal(s2.modeloOrigem, null);
+    assert.equal(s2.verificacao, "nao_verificado");
   });
 
   test("A23: catálogo com salvaguarda (texto ou null); SALVAGUARDA_IA só em C19–C24, a mesma dos cartões da Q09", () => {
@@ -1826,11 +1876,14 @@ describe("CSV — modelo 2026", () => {
     assert.ok(csv.includes(NV.FONTE_MODELO));
     assert.ok(csv.includes("3 — Desenvolvimento Integrado"));
     assert.ok(csv.includes("2 — Aprendizagem em Escala"));
-    assert.ok(csv.includes("Brasil — amostra EduCorp (modelo anterior)"));
-    assert.ok(csv.includes("Nomenclatura anterior (2025)"));
+    assert.ok(csv.includes("Brasil — pesquisa Alun Business, 2026"));
+    assert.ok(csv.includes("EUA — The Josh Bersin Company, 2026"));
+    assert.ok(csv.includes("Modelo atual (níveis de 2026)"));
+    assert.ok(csv.includes(`Nota;${NOTA_BR}`) && csv.includes(`Nota;${NOTA_EUA}`));
+    assert.doesNotMatch(csv, /EduCorp|EUA\*|Nomenclatura anterior/);
     // Verificação dos benchmarks com rótulo legível, não o código interno.
-    assert.ok(csv.includes(";Não verificado;"), "coluna Verificação legível");
-    assert.ok(!csv.includes("nao_verificado"));
+    assert.ok(csv.includes(";Verificado;"), "coluna Verificação legível");
+    assert.ok(!csv.includes("nao_verificado") && !csv.includes(";verificado;"));
     for (const nome of NOMES_ANTIGOS) assert.ok(!csv.includes(nome), nome);
     // Q09 recomendada → salvaguarda de IA na exportação.
     assert.ok(csv.includes(`Salvaguarda (IA);${PR.SALVAGUARDA_IA}`));

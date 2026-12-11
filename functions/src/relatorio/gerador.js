@@ -34,7 +34,9 @@ const { mediaExibicao, nivelDaMedia } = require('../motor/pontuacao');
 const { ESCOLA_OUTRAS_ID } = require('../conteudo/escolas');
 const REC = require('../motor/recomendacoes');
 
-const VERSAO_RELATORIO = 'rel-v1';
+// rel-v2 (11/12/2026): fontes dos benchmarks nomeadas, sem o asterisco da
+// referência EUA nem a menção ao modelo anterior.
+const VERSAO_RELATORIO = 'rel-v2';
 const CSS = fs.readFileSync(path.join(__dirname, 'relatorio.css'), 'utf8');
 
 // ------------------------------------------------------------------ util
@@ -460,10 +462,10 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
       `<b>Na percepção dos participantes, a Caixa está no nível ${P.nivel}, ${esc(N[P.nivel].nome)}</b>: média ${med(P.media)} de 4, com ${plural(P.respostas, 'resposta', 'respostas')} de ${plural(nEscolas, 'escola', 'escolas')}. O nível descreve como as pessoas percebem a educação corporativa da Caixa hoje; não é auditoria.`,
     ];
     if (ag && finito(ag.baixo.caixa)) {
-      const refs = [['br', 'na amostra Brasil'], ['eua', 'na referência EUA*']]
+      const refs = [['br', 'na amostra Brasil'], ['eua', 'na referência EUA']]
         .filter(([id]) => temRef(id))
         .map(([id, r], i) => (i === 0 ? `${r} são ${pct(ag.baixo[id])}` : `${r}, ${pct(ag.baixo[id])}`));
-      leituras.push(`<b>${pct(ag.baixo.caixa)} das pessoas ficaram nos níveis 1 e 2.</b>${refs.length ? ` ${juntarE(refs).replace(/^./, (c) => c.toUpperCase())} (comparação contextual, com benchmarks do modelo anterior).` : ''}`);
+      leituras.push(`<b>${pct(ag.baixo.caixa)} das pessoas ficaram nos níveis 1 e 2.</b>${refs.length ? ` ${juntarE(refs).replace(/^./, (c) => c.toUpperCase())} (comparação contextual; fontes na página 4).` : ''}`);
     }
     const partesD = [
       dv.fortes.length ? `<b>Mais fortes:</b> ${listaQ(dv.fortes)}.` : null,
@@ -486,8 +488,9 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
       ? `<p class="kpi-num kpi-num--m">${dec(P.desvioPadrao)}</p><p class="kpi-nota">Desvio padrão das médias individuais, na escala de 1 a 4.</p>`
       : '<p class="kpi-num kpi-num--m">—</p><p class="kpi-nota">Precisa de ao menos 2 respostas.</p>';
     const notasPe = [
-      temRef('eua') ? '* Referência EUA: números fornecidos no material de 2025, fonte não verificada.' : null,
-      temRef('br') || temRef('eua') ? 'Os benchmarks usam a nomenclatura anterior dos níveis; a comparação é contextual (página 4).' : null,
+      temRef('br') || temRef('eua')
+        ? `Benchmarks: ${seriesOk.filter((s) => s.id !== 'caixa' && temRef(s.id)).map((s) => esc(s.rotulo)).join('; ')}. A comparação é contextual (página 4).`
+        : null,
     ].filter(Boolean);
     const conteudo = `
   <div class="resumo">
@@ -579,7 +582,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
       <div class="ag-barra">${ag.baixo[s.id] > 0 ? `<div class="ag-baixo" style="flex:${ag.baixo[s.id]} 1 0"><span>${pct(ag.baixo[s.id])}</span></div>` : ''}${ag.alto[s.id] > 0 ? `<div class="ag-alto" style="flex:${ag.alto[s.id]} 1 0"><span>${pct(ag.alto[s.id])}</span></div>` : ''}</div></div>`;
     const comp = [
       temRef('br') ? `${difPP(pctN(ag.alto.caixa) - pctN(ag.alto.br))} da amostra Brasil (${pct(ag.alto.br)})` : null,
-      temRef('eua') ? `${difPP(pctN(ag.alto.caixa) - pctN(ag.alto.eua))} da referência EUA* (${pct(ag.alto.eua)})` : null,
+      temRef('eua') ? `${difPP(pctN(ag.alto.caixa) - pctN(ag.alto.eua))} da referência EUA (${pct(ag.alto.eua)})` : null,
     ].filter(Boolean);
     const faltam = V.benchmark.series.filter((s) => !Array.isArray(s.percentuais)).map((s) => esc(s.rotulo));
     const conteudo = `
@@ -600,7 +603,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
   </div>`;
     const titulo = refsOk.length ? series.map((s) => SERIE_CURTA[s.id] || s.rotulo).join(' × ') : 'Distribuição da Caixa por nível';
     const sub = refsOk.length
-      ? `Distribuição das pessoas por nível, comparada com ${refsOk.length > 1 ? 'as referências' : 'a referência'} do material de 2025.`
+      ? `Distribuição das pessoas por nível, comparada com ${refsOk.length > 1 ? 'as referências do Brasil e dos EUA' : refsOk[0].id === 'br' ? 'a referência do Brasil' : 'a referência dos EUA'}.`
       : 'Distribuição das pessoas por nível. Não há referências nesta sessão.';
     return pagina(conteudo, { secao: 'Benchmark', titulo, subtitulo: sub, tipo: 'benchmark' });
   }

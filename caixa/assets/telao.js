@@ -55,7 +55,7 @@
   ];
   var NIVEL_VAR = ["--tl-nivel-1", "--tl-nivel-2", "--tl-nivel-3", "--tl-nivel-4"];
   var SERIE_VAR = { br: "--tl-serie-br", eua: "--tl-serie-eua", caixa: "--tl-serie-caixa", escola: "--tl-serie-escola" };
-  var SERIE_CURTO = { br: "Brasil", eua: "EUA*", caixa: "Caixa" };
+  var SERIE_CURTO = { br: "Brasil", eua: "EUA", caixa: "Caixa" };
   var STATUS_TXT = { sem_respostas: "Sem respostas" };
   var NOTA_ABA = {
     // O "poucas respostas" vira "menos de N respostas" em notaPulso(), com o
@@ -842,10 +842,15 @@
     var br = series.filter(function (s) { return s.id === "br"; })[0];
     var eua = series.filter(function (s) { return s.id === "eua"; })[0];
     var ag = b.agrupado || {};
+    // Referência sem dados na sessão fica fora da frase: "Caixa − null"
+    // daria o próprio percentual da Caixa como diferença.
+    var refsAlto = [["br", "Brasil", "ao Brasil"], ["eua", "referência EUA", "à referência EUA"]].filter(function (r) {
+      return ag.alto && ag.alto[r[0]] != null && isFinite(ag.alto[r[0]]);
+    });
     var resumo = cx && cx.valores && ag.alto && ag.alto.caixa != null ?
-      "Níveis 3 + 4: Caixa " + G.pct(ag.alto.caixa) + ", Brasil " + G.pct(ag.alto.br) + " e referência EUA* " + G.pct(ag.alto.eua) +
-      " (" + G.pp(ag.alto.caixa - ag.alto.br) + " em relação ao Brasil; " + G.pp(ag.alto.caixa - ag.alto.eua) + " em relação à referência EUA*)." :
-      "Caixa: " + msgCaixaNula().toLowerCase() + ". Brasil e referência EUA* aparecem como contexto.";
+      "Níveis 3 + 4: Caixa " + G.pct(ag.alto.caixa) + refsAlto.map(function (r, i) { return (i === refsAlto.length - 1 ? " e " : ", ") + r[1] + " " + G.pct(ag.alto[r[0]]); }).join("") +
+      (refsAlto.length ? " (" + refsAlto.map(function (r) { return G.pp(ag.alto.caixa - ag.alto[r[0]]) + " em relação " + r[2]; }).join("; ") + ")." : ".") :
+      "Caixa: " + msgCaixaNula().toLowerCase() + ". Brasil e referência EUA aparecem como contexto.";
 
     var col = h("div", { attrs: { style: "min-height:0;display:flex;flex-direction:column" } });
     bench.appendChild(col);
@@ -895,20 +900,21 @@
         sec.appendChild(h("div", { cls: "tl-ag-l" }, [sw, h("span", { cls: "tl-ag-n", text: s.id === "escola" ? s.curto : SERIE_CURTO[s.id] || s.rotulo }), tr,
           h("span", { cls: "tl-ag-v" + (val == null ? " tl-ag-vazio" : ""), text: val == null ? "aguard." : G.pct(val) })]));
       });
-      if (vals.caixa != null && br && eua) {
-        sec.appendChild(h("p", { cls: "tl-ag-dif", text: "Caixa − Brasil: " + G.pp(vals.caixa - vals.br) + " · Caixa − EUA*: " + G.pp(vals.caixa - vals.eua) }));
+      var difs = [["br", "Brasil"], ["eua", "EUA"]].filter(function (r) { return vals[r[0]] != null && isFinite(vals[r[0]]); });
+      if (vals.caixa != null && difs.length) {
+        sec.appendChild(h("p", { cls: "tl-ag-dif", text: difs.map(function (r) { return "Caixa − " + r[1] + ": " + G.pp(vals.caixa - vals[r[0]]); }).join(" · ") }));
       }
       agBox.appendChild(sec);
     });
     lado.appendChild(agBox);
 
     var notas = h("div", { cls: "tl-notas-b" }, [h("h3", { text: "Notas" })]);
-    // Nota de modelo em destaque, antes das outras: Brasil e EUA* foram
-    // levantados com outra nomenclatura. Ela também pode vir dentro de
-    // `notas`; aqui aparece uma vez só.
+    // Nota de modelo em destaque, antes das outras: diz de onde vêm as
+    // referências e que a comparação é contextual. Ela também pode vir
+    // dentro de `notas`; aqui aparece uma vez só.
     if (b.notaModelo) notas.appendChild(h("p", { cls: "tl-nota-modelo", text: b.notaModelo }));
     var ul = h("ul");
-    // As notas da VISAO já trazem as ressalvas de Brasil e EUA*; a nota de
+    // As notas da VISAO já trazem as fontes de Brasil e EUA; a nota de
     // cada série só entra se não houver lista geral (sem repetir a mesma coisa).
     if (!(b.notas || []).length) b.series.forEach(function (s) { if (s.nota) ul.appendChild(h("li", null, [h("b", { text: (SERIE_CURTO[s.id] || s.rotulo) + ": " }), s.nota])); });
     (b.notas || []).forEach(function (n) { if (n !== b.notaModelo) ul.appendChild(h("li", { text: n })); });
@@ -1854,8 +1860,6 @@
     vazio(c);
     var ul = h("ul");
     (n.metodologia || []).forEach(function (t) { ul.appendChild(h("li", { text: t })); });
-    var bm = V().benchmark || {};
-    if (bm.notaModelo && (n.metodologia || []).indexOf(bm.notaModelo) < 0) ul.appendChild(h("li", { text: bm.notaModelo }));
     c.appendChild(ul);
     if (n.interpretacao) c.appendChild(h("p", { text: n.interpretacao }));
     var mm = modeloMat();

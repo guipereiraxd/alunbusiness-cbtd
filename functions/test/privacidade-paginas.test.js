@@ -139,6 +139,15 @@ test("CSP: o hash do script inline de /caixa/ e /caixa/diagnostico/ confere", ()
   }
 });
 
+test("front: a referência EUA não leva mais asterisco nem 'fonte não verificada' (11/12/2026)", () => {
+  const semComentarios = (arq) =>
+    fs.readFileSync(arq, "utf8").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|\s)\/\/[^\n]*/g, "$1");
+  for (const arq of ["admin.js", "telao.js", "graficos.js"]) {
+    const t = semComentarios(path.join(CAIXA, "assets", arq));
+    assert.doesNotMatch(t, /EUA\*|fonte não verificada|EduCorp|material de 2025/, arq);
+  }
+});
+
 test("front: admin e telão não mostram nem mandam o k", () => {
   // Sem comentários, para que uma explicação que cite o k não conte.
   const semComentarios = (arq) =>

@@ -963,37 +963,59 @@ const semId = (s) => {
 const auditoriaDe = (banco) => banco.listar("caixa_auditoria");
 const publicados = (banco) => banco.listar("caixa_roi").filter((m) => m.status === "publicado").map((m) => m.id);
 
-test("admin: sementes gravam os dois modelos de ROI e corrigem só rótulo, nota e modelo de origem dos benchmarks", async () => {
-  const br = SEMENTES_BM.find((s) => s.grupo === "br");
-  const eua = SEMENTES_BM.find((s) => s.grupo === "eua");
-  const { modeloOrigem: _a, ...brAntigo } = semId(br);
-  const { modeloOrigem: _b, ...euaAntigo } = semId(eua);
+test("admin: sementes gravam os dois modelos de ROI e as v2 dos benchmarks e corrigem só os campos descritivos das v1", async () => {
+  // Documentos v1 como estão gravados em produção antes da troca das fontes
+  // (11/12/2026): mesmos números, descrição antiga.
+  const brAntigo = {
+    grupo: "br", versao: 1, rotulo: "Brasil — amostra EduCorp (modelo anterior)", percentuais: [46, 32, 14, 8],
+    origem: "Participantes do curso EduCorp Alura + FIAP, conforme rodapé do slide", universo: "Participantes do curso EduCorp", ano: null,
+    verificacao: "nao_verificado", nota: "Não é amostra nacional representativa de empresas.", modeloOrigem: "Nomenclatura anterior (2025)",
+    publicacao: "publicado", criadoPor: "semente",
+  };
+  const euaAntigo = {
+    grupo: "eua", versao: 1, rotulo: "Referência EUA* (modelo anterior)", percentuais: [15, 38, 35, 12],
+    origem: "Josh Bersin Company, 2025 — conforme material fornecido pelo contratante", universo: null, ano: 2025,
+    verificacao: "nao_verificado", nota: "Fonte primária, ano, universo e geografia não confirmados independentemente.",
+    modeloOrigem: "Nomenclatura anterior (The Josh Bersin Company, 2025)", publicacao: "publicado", criadoPor: "semente",
+  };
+  const br = SEMENTES_BM.find((s) => s.id === "br-educorp-v1");
   await comMemDb(
     {
-      // Semente gravada antes da revisão: mesmos números, rótulo e nota antigos.
-      "caixa_benchmarks/br-educorp-v1": { ...brAntigo, rotulo: "Rótulo antigo", nota: "Nota antiga", criadoPor: "semente" },
+      "caixa_benchmarks/br-educorp-v1": brAntigo,
       // Documento que já não coincide com a semente (percentuais diferentes): intocável.
-      "caixa_benchmarks/eua-bersin-v1": { ...euaAntigo, rotulo: "Rótulo antigo EUA", percentuais: [10, 40, 40, 10], criadoPor: "semente" },
+      "caixa_benchmarks/eua-bersin-v1": { ...euaAntigo, percentuais: [10, 40, 40, 10] },
     },
     async (banco) => {
       const r = await chamarAdmin("sementes.garantir", {});
       assert.deepEqual([...r.roi].sort(), conteudoRoi.SEMENTES_ROI.map((s) => s.id).sort());
       assert.deepEqual([...r.roi].sort(), ["roi-calculadora-v1", "roi-v1"]);
-      assert.deepEqual(r.benchmarks, []);
+      assert.deepEqual(r.benchmarks, ["br-alun-2026-v2", "eua-bersin-2026-v2"]);
       assert.deepEqual(r.benchmarksAtualizados, ["br-educorp-v1"]);
+      assert.deepEqual(r.benchmarksIgnorados, []);
       assert.equal(r.escolas, ESCOLAS_OFICIAIS.length);
 
       const docBr = banco.ler("caixa_benchmarks/br-educorp-v1");
-      assert.equal(docBr.rotulo, br.rotulo);
-      assert.equal(docBr.nota, br.nota);
-      assert.equal(docBr.modeloOrigem, br.modeloOrigem);
-      assert.ok(docBr.modeloOrigem, "a semente traz o modelo de origem");
-      assert.deepEqual(docBr.percentuais, br.percentuais, "percentuais nunca mudam");
+      for (const campo of ["rotulo", "origem", "universo", "ano", "verificacao", "nota", "modeloOrigem"]) {
+        assert.deepEqual(docBr[campo], br[campo], campo);
+      }
+      assert.equal(docBr.rotulo, "Brasil — pesquisa Alun Business, 2026");
+      assert.equal(docBr.verificacao, "verificado");
+      assert.equal(docBr.nota, null);
+      assert.deepEqual(docBr.percentuais, [46, 32, 14, 8], "percentuais nunca mudam");
+      assert.equal(docBr.versao, 1);
+      assert.equal(docBr.criadoPor, "semente");
       assert.equal(docBr.atualizadoPor, "semente");
       const docEua = banco.ler("caixa_benchmarks/eua-bersin-v1");
-      assert.equal(docEua.rotulo, "Rótulo antigo EUA");
+      assert.equal(docEua.rotulo, "Referência EUA* (modelo anterior)");
+      assert.equal(docEua.verificacao, "nao_verificado");
       assert.deepEqual(docEua.percentuais, [10, 40, 40, 10]);
-      assert.equal("modeloOrigem" in docEua, false);
+      assert.equal("atualizadoPor" in docEua, false);
+      for (const id of ["br-alun-2026-v2", "eua-bersin-2026-v2"]) {
+        const d = banco.ler(`caixa_benchmarks/${id}`);
+        const s = semId(SEMENTES_BM.find((x) => x.id === id));
+        for (const [campo, valor] of Object.entries(s)) assert.deepEqual(d[campo], valor, `${id}.${campo}`);
+        assert.equal(d.criadoPor, "semente");
+      }
 
       const calc = banco.ler("caixa_roi/roi-calculadora-v1");
       assert.equal(calc.status, "validado", "nasce validado; só aparece depois de publicado");
@@ -1011,6 +1033,32 @@ test("admin: sementes gravam os dois modelos de ROI e corrigem só rótulo, nota
       const aud = auditoriaDe(banco).filter((a) => a.acao === "sementes.garantir");
       assert.equal(aud.length, 2);
       assert.ok(aud.some((a) => a.detalhes.benchmarksAtualizados.includes("br-educorp-v1")));
+    }
+  );
+});
+
+test("admin: semente v2 não nasce sobre versão de número igual ou maior criada na aba Referências", async () => {
+  const brV1 = semId(SEMENTES_BM.find((s) => s.id === "br-educorp-v1"));
+  const euaV1 = semId(SEMENTES_BM.find((s) => s.id === "eua-bersin-v1"));
+  const doAdmin = { grupo: "br", versao: 2, rotulo: "Brasil — versão do admin", percentuais: [40, 30, 20, 10], publicacao: "publicado", criadoPor: "uid-admin" };
+  await comMemDb(
+    {
+      "caixa_benchmarks/br-educorp-v1": { ...brV1, criadoPor: "semente" },
+      "caixa_benchmarks/eua-bersin-v1": { ...euaV1, criadoPor: "semente" },
+      "caixa_benchmarks/br-v2-abcd": doAdmin,
+    },
+    async (banco) => {
+      const r = await chamarAdmin("sementes.garantir", {});
+      assert.deepEqual(r.benchmarks, ["eua-bersin-2026-v2"]);
+      assert.deepEqual(r.benchmarksIgnorados, ["br-alun-2026-v2"]);
+      assert.equal(banco.ler("caixa_benchmarks/br-alun-2026-v2"), undefined);
+      // A versão do admin continua a que as sessões congelam; nada some sem aviso.
+      assert.deepEqual((await adminMod.versoesAtuais()).benchmarks, { br: "br-v2-abcd", eua: "eua-bersin-2026-v2" });
+      const aud = auditoriaDe(banco).find((a) => a.acao === "sementes.garantir");
+      assert.deepEqual(aud.detalhes.benchmarksIgnorados, ["br-alun-2026-v2"]);
+      // A próxima versão do admin segue a numeração (v3), sem colidir.
+      const nova = await chamarAdmin("benchmarks.criarVersao", { grupo: "eua", rotulo: "EUA — teste", percentuais: [25, 25, 25, 25], publicacao: "rascunho" });
+      assert.equal(nova.versao, 3);
     }
   );
 });
@@ -1942,7 +1990,7 @@ test("admin: sessão nova congela q-caixa-v2 e prat-v3; sem publicado, o ROI é 
     assert.equal(v.questionario, "q-caixa-v2");
     assert.equal(v.praticas, "prat-v3");
     assert.equal(v.roi, conteudoRoi.SEMENTE_ROI.id, "nada publicado: hipótese qualitativa, nunca a calculadora em validação");
-    assert.deepEqual(v.benchmarks, { br: "br-educorp-v1", eua: "eua-bersin-v1" });
+    assert.deepEqual(v.benchmarks, { br: "br-alun-2026-v2", eua: "eua-bersin-2026-v2" }, "a maior versão publicada de cada grupo");
     const s = await chamarAdmin("sessoes.criar", { titulo: "Sessão da revisão", data: "2026-12-08", demo: true });
     assert.equal(s.versoes.questionario, "q-caixa-v2");
     assert.equal(s.versoes.praticas, "prat-v3");

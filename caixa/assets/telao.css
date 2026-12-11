@@ -275,7 +275,7 @@ body.tl{
 .tl-tabela thead th{font-size:max(.75rem,.86em);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--tl-tx2);border-bottom-color:var(--tl-linha-2)}
 .tl-tabela tbody th{font-weight:700;color:var(--tl-tinta)}
 .tl-tabela .tl-num-c{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-/* cabeçalhos de série são longos ("… (modelo anterior) (n não informado)"): quebram */
+/* cabeçalhos de série são longos ("EUA — The Josh Bersin Company, 2026 (n não informado)"): quebram */
 .tl-tabela thead th.tl-num-c,.tl-tabela .tl-linha-texto td{white-space:normal}
 
 /* nome original do nível (modelo de origem, em inglês): menor e em

@@ -20,23 +20,20 @@
 const { NIVEIS, FONTE_MODELO, EVIDENCIAS_NIVEL4, PARADIGMA } = require("../conteudo/niveis");
 const { obter, QUESTIONARIO_ATUAL } = require("../conteudo/questionario");
 const { PRATICAS_ATUAL, obterPraticas, COM_SALVAGUARDA, SALVAGUARDA } = require("../conteudo/praticas");
-const { validarPercentuais, sementeDoGrupo, NOTA_MODELO } = require("../conteudo/benchmarks");
+const { validarPercentuais, sementeDoGrupo, sementePorId, NOTA_MODELO, NOTA_BR, NOTA_EUA } = require("../conteudo/benchmarks");
 const { MATRIZ, SEMENTE_ROI, AVISO, PROXIMO_N4, roiNumericoDisponivel } = require("../conteudo/roi");
 const { mediaIgualitaria } = require("./agregacao");
 const { recomendar, salvaguardasDa } = require("./recomendacoes");
 const { protegerAgregado } = require("./protecao");
 const { outrasPorUltimo } = require("../conteudo/escolas");
 
-// A série EUA sempre leva o asterisco: os números foram fornecidos e a fonte
-// não foi verificada (PRD §3.2).
-const PREFIXO_EUA = "Referência EUA*";
 const ROTULO_CAIXA = "Caixa — percepções de participantes";
 const AVISO_ROI_NUMERICO =
   "Faixas de referência do modelo publicado, com as premissas indicadas; não são ROI efetivamente obtido pela Caixa nem resultado garantido.";
 
 const NOTAS_BENCHMARK = Object.freeze([
-  "Brasil: distribuição de participantes do curso EduCorp Alura + FIAP; não é amostra nacional representativa de empresas.",
-  "Referência EUA*: números fornecidos, fonte não verificada (atribuídos, no material, à The Josh Bersin Company, 2025).",
+  NOTA_BR,
+  NOTA_EUA,
   NOTA_MODELO,
   "Caixa: percepções de participantes desta sessão; cada pessoa é uma observação.",
   "Comparação contextual e exploratória entre instrumentos potencialmente distintos; diferenças em pontos percentuais, sem significância estatística nem relação causal.",
@@ -67,8 +64,8 @@ function notasMetodologia(limiteAmostra) {
     "Os resultados expressam percepções de participantes presentes, sujeitas a seleção e autoavaliação; não são auditoria de maturidade institucional nem medida de desempenho individual.",
     "Não há amostragem representativa: os resultados não devem ser extrapolados para todas as escolas nem para toda a Caixa.",
     "Os benchmarks vêm de outras unidades, amostras e instrumentos; a comparação é contextual e exploratória.",
-    "Referência EUA*: números fornecidos, fonte não verificada.",
-    "Brasil: participantes do curso EduCorp Alura + FIAP, não amostra nacional representativa.",
+    NOTA_EUA,
+    NOTA_BR,
     `Toda escola com ao menos uma resposta completa tem seus resultados exibidos; em escolas com poucas respostas, os números podem refletir as percepções de uma única pessoa. Escolas com menos de ${limiteAmostra} respostas levam o selo “amostra limitada”, que só pede cautela. Os totais da Caixa incluem todas as escolas com respostas.`,
     "Média Caixa ponderada pelo número de respondentes (equivale à média de todas as respostas válidas); a média das escolas com peso igual, quando exibida, é rotulada à parte.",
     "Percentuais inteiros calculados pelo método dos maiores restos para somarem 100.",
@@ -169,26 +166,27 @@ function textoOuNulo(v) {
   return typeof v === "string" && v.trim() !== "" ? v : null;
 }
 
-// Percentuais sempre do documento congelado na sessão. Rótulo, nota e
-// modelo de origem do documento-SEMENTE vêm do código: o documento pode ter
-// sido gravado antes da revisão desses textos, e uma série histórica não
-// pode aparecer sem a marca "(modelo anterior)". Nos demais documentos, o
-// modelo de origem que faltar vem da semente do grupo.
+// Percentuais sempre do documento congelado na sessão. Os campos
+// descritivos de um documento-SEMENTE (rótulo, nota, origem, verificação e
+// modelo de origem) vêm do código: o documento pode ter sido gravado antes
+// da revisão desses textos (como a troca das fontes em 11/12/2026), e a
+// sessão mostra a descrição corrigida mesmo antes de `sementes.garantir`
+// regravar o documento. Nos demais documentos, só o rótulo que faltar vem da
+// semente mais recente do grupo; modelo de origem ausente fica ausente (o
+// admin trata documento sem o campo como de modelo anterior).
 function serieReferencia(doc, grupo) {
   const semente = sementeDoGrupo(grupo) || {};
   const ok = doc && validarPercentuais(doc.percentuais).ok;
-  const meta = doc && semente.id && doc.id === semente.id ? semente : doc || {};
-  let rotulo = textoOuNulo(meta.rotulo) || semente.rotulo || grupo;
-  if (grupo === "eua" && !rotulo.startsWith(PREFIXO_EUA)) rotulo = semente.rotulo;
+  const meta = (doc && sementePorId(doc.id)) || doc || {};
   return {
     id: grupo,
-    rotulo,
+    rotulo: textoOuNulo(meta.rotulo) || semente.rotulo || grupo,
     percentuais: ok ? doc.percentuais.slice() : null,
     n: null,
     nota: textoOuNulo(meta.nota),
-    verificacao: (doc && doc.verificacao) || "nao_verificado",
-    origem: (doc && doc.origem) || null,
-    modeloOrigem: textoOuNulo(meta.modeloOrigem) || semente.modeloOrigem || null,
+    verificacao: meta.verificacao || "nao_verificado",
+    origem: meta.origem || null,
+    modeloOrigem: textoOuNulo(meta.modeloOrigem),
     versao: doc && doc.versao != null ? doc.versao : null,
   };
 }

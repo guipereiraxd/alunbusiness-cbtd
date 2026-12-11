@@ -2,17 +2,19 @@
 
 // Benchmarks iniciais (PRD §3.2). Ficam como SEMENTES porque a fonte de
 // verdade em produção é a coleção caixa_benchmarks: a ação
-// `sementes.garantir` grava estes documentos. Rótulo, nota e modelo de
-// origem de uma semente podem ser atualizados no mesmo documento; os
-// percentuais nunca — corrigir um número vira documento NOVO com versão
-// nova, para não alterar em silêncio um histórico já congelado numa sessão.
+// `sementes.garantir` grava estes documentos. Os campos descritivos de uma
+// semente (rótulo, origem, universo, ano, verificação, nota e modelo de
+// origem) podem ser corrigidos no mesmo documento; os percentuais nunca —
+// corrigir um número vira documento NOVO com versão nova, para não alterar
+// em silêncio um histórico já congelado numa sessão.
 //
-// As notas deixam explícito o que não está confirmado: Brasil não é amostra
-// nacional representativa e a referência EUA foi fornecida pelo contratante
-// sem verificação independente da fonte primária. As duas distribuições
-// foram levantadas com a nomenclatura de níveis de 2025, daí o rótulo
-// "(modelo anterior)" e o `modeloOrigem`: a comparação com os níveis de 2026
-// é feita pelo número do nível e é só contextual.
+// Fontes (decisão de 11/12/2026, mesmos percentuais de antes): Brasil é a
+// amostra da pesquisa Alun Business de 2026, com cerca de 150 empresas; EUA
+// são os dados da pesquisa da The Josh Bersin Company de 2026. As duas
+// usam os quatro níveis do modelo atual. A v1 de cada grupo guarda a
+// descrição corrigida para as sessões que já a congelaram; a v2 traz os
+// mesmos números com um id que não carrega o nome da fonte antiga, e é a
+// que as sessões novas congelam ao abrir (maior versão publicada).
 
 function congelar(obj) {
   if (obj && typeof obj === "object" && !Object.isFrozen(obj)) {
@@ -22,39 +24,47 @@ function congelar(obj) {
   return obj;
 }
 
-const SEMENTES = congelar([
-  {
-    id: "br-educorp-v1",
-    grupo: "br",
-    versao: 1,
-    rotulo: "Brasil — amostra EduCorp (modelo anterior)",
+// Uma frase por fonte, usada nas notas da página Benchmark e nas notas
+// metodológicas (texto do usuário, 11/12/2026).
+const NOTA_BR = "Brasil: participantes da amostra da pesquisa Alun Business realizada em 2026 com cerca de 150 empresas.";
+const NOTA_EUA = "The Josh Bersin Company, 2026 – Dados da pesquisa nos EUA.";
+
+const MODELO_ATUAL = "Modelo atual (níveis de 2026)";
+
+const DESCRICAO = {
+  br: {
+    rotulo: "Brasil — pesquisa Alun Business, 2026",
     percentuais: [46, 32, 14, 8],
-    origem: "Participantes do curso EduCorp Alura + FIAP, conforme rodapé do slide",
-    universo: "Participantes do curso EduCorp",
-    ano: null,
-    verificacao: "nao_verificado",
-    nota: "Não é amostra nacional representativa de empresas.",
-    modeloOrigem: "Nomenclatura anterior (2025)",
+    origem: "Pesquisa Alun Business realizada em 2026 (participantes da amostra)",
+    universo: "Cerca de 150 empresas",
+    ano: 2026,
+    verificacao: "verificado",
+    nota: null,
+    modeloOrigem: MODELO_ATUAL,
     publicacao: "publicado",
   },
-  {
-    id: "eua-bersin-v1",
-    grupo: "eua",
-    versao: 1,
-    rotulo: "Referência EUA* (modelo anterior)",
+  eua: {
+    rotulo: "EUA — The Josh Bersin Company, 2026",
     percentuais: [15, 38, 35, 12],
-    origem: "Josh Bersin Company, 2025 — conforme material fornecido pelo contratante",
+    origem: "The Josh Bersin Company, 2026 – dados da pesquisa nos EUA",
     universo: null,
-    ano: 2025,
-    verificacao: "nao_verificado",
-    nota: "Fonte primária, ano, universo e geografia não confirmados independentemente.",
-    modeloOrigem: "Nomenclatura anterior (The Josh Bersin Company, 2025)",
+    ano: 2026,
+    verificacao: "verificado",
+    nota: null,
+    modeloOrigem: MODELO_ATUAL,
     publicacao: "publicado",
   },
+};
+
+const SEMENTES = congelar([
+  { id: "br-educorp-v1", grupo: "br", versao: 1, ...DESCRICAO.br },
+  { id: "eua-bersin-v1", grupo: "eua", versao: 1, ...DESCRICAO.eua },
+  { id: "br-alun-2026-v2", grupo: "br", versao: 2, ...DESCRICAO.br },
+  { id: "eua-bersin-2026-v2", grupo: "eua", versao: 2, ...DESCRICAO.eua },
 ]);
 
 const NOTA_MODELO =
-  "Benchmarks levantados com a nomenclatura anterior do modelo (2025). Não há equivalência estatística comprovada entre os modelos; a comparação por nível é contextual.";
+  "Benchmarks de pesquisas de 2026 (Alun Business no Brasil, The Josh Bersin Company nos EUA), com instrumentos próprios; a comparação por nível é contextual.";
 
 // Quatro valores numéricos finitos, não negativos, somando 100. A soma é
 // conferida com tolerância mínima porque o admin pode cadastrar decimais
@@ -78,8 +88,16 @@ function validarPercentuais(arr) {
   return { ok: true };
 }
 
+// Semente mais recente do grupo (a de maior versão): referência para os
+// campos que um documento não-semente deixar sem valor.
 function sementeDoGrupo(grupo) {
-  return SEMENTES.find((s) => s.grupo === grupo) || null;
+  let melhor = null;
+  for (const s of SEMENTES) if (s.grupo === grupo && (!melhor || s.versao > melhor.versao)) melhor = s;
+  return melhor;
 }
 
-module.exports = { SEMENTES, NOTA_MODELO, validarPercentuais, sementeDoGrupo };
+function sementePorId(id) {
+  return SEMENTES.find((s) => s.id === id) || null;
+}
+
+module.exports = { SEMENTES, NOTA_MODELO, NOTA_BR, NOTA_EUA, validarPercentuais, sementeDoGrupo, sementePorId };

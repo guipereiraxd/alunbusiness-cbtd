@@ -15,7 +15,7 @@ const { pontuar, PONTUACAO_ATUAL } = require("../src/motor/pontuacao");
 const REC = require("../src/motor/recomendacoes");
 const Q = require("../src/conteudo/questionario");
 const { PRATICAS_ATUAL } = require("../src/conteudo/praticas");
-const { SEMENTES } = require("../src/conteudo/benchmarks");
+const { SEMENTES, NOTA_BR, NOTA_EUA, NOTA_MODELO } = require("../src/conteudo/benchmarks");
 const ROI = require("../src/conteudo/roi");
 const { ESCOLAS_OFICIAIS, ESCOLA_OUTRAS_ID } = require("../src/conteudo/escolas");
 const { gerarHtml, pessoasAbaixoDe, VERSAO_RELATORIO } = require("../src/relatorio/gerador");
@@ -67,7 +67,7 @@ function roiPublicado(extra = {}) {
   return { ...structuredClone(ROI.SEMENTE_CALCULADORA), status: "publicado", responsavel: "uid-teste", aprovadoEm: "2026-12-08T12:00:00Z", ...extra };
 }
 
-function visao({ status = "encerrada", modo = "anonimo", titulo = "Qual é o próximo nível da educação corporativa da Caixa?", rotulos = {}, roiModelo = roiPublicado(), subs = submissoesOficiais() } = {}) {
+function visao({ status = "encerrada", modo = "anonimo", titulo = "Qual é o próximo nível da educação corporativa da Caixa?", rotulos = {}, roiModelo = roiPublicado(), subs = submissoesOficiais(), bm = [SEMENTES[0], SEMENTES[1]] } = {}) {
   const escolas = ESCOLAS_OFICIAIS.map((e, i) => ({ id: e.id, rotulo: rotulos[e.id] || e.nome, codigo: String.fromCharCode(65 + ((i * 7) % 15)), ordem: e.ordem }));
   return montarVisao({
     sessao: {
@@ -82,14 +82,14 @@ function visao({ status = "encerrada", modo = "anonimo", titulo = "Qual é o pr�
         pontuacao: PONTUACAO_ATUAL,
         praticas: PRATICAS_ATUAL,
         recomendacao: REC.RECOMENDACAO_ATUAL,
-        benchmarks: { br: SEMENTES[0].id, eua: SEMENTES[1].id },
+        benchmarks: { br: bm[0].id, eua: bm[1].id },
         roi: roiModelo.id,
       },
       privacidade: { modo, nominalPermitido: modo === "nominal" },
       metaPublico: null,
     },
     agregado: { revisao: 4, ...AG.agregar(subs) },
-    benchmarks: { br: SEMENTES[0], eua: SEMENTES[1] },
+    benchmarks: { br: bm[0], eua: bm[1] },
     roiModelo,
     papel: "admin",
     agora: new Date("2026-12-01T21:30:00Z"),
@@ -158,9 +158,9 @@ test("relatório: 'dados até' segue o retrato pedido e 'gerado em' a hora da ge
   assert.match(notas, /Dados até 01\/12\/2026, 18h05\./);
   // Revisão do agregado e modelo do relatório são do momento da geração, não
   // "congelados na sessão".
-  assert.match(notas, /Relatório gerado em 01\/12\/2026, 18h30, com o agregado na revisão 4 \(modelo do relatório\s*rel-v1\s*\)\./);
+  assert.match(notas, /Relatório gerado em 01\/12\/2026, 18h30, com o agregado na revisão 4 \(modelo do relatório\s*rel-v2\s*\)\./);
   const congeladas = notas.slice(notas.indexOf("Versões congeladas na sessão:"), notas.indexOf("Dados até 01/12"));
-  assert.ok(congeladas.length > 20 && !congeladas.includes("rel-v1"), congeladas);
+  assert.ok(congeladas.length > 20 && !congeladas.includes("rel-v2"), congeladas);
   assert.ok(!/Retrato do agregado/.test(notas));
   const sem = semTags(gerarHtml(V, {}).html);
   assert.match(sem, /dados até 18h30/, "sem retrato (sessão aberta): a própria geração");
@@ -279,4 +279,40 @@ test("relatório: PDF de verdade (Chrome), só Fira Sans, sem página estourada"
   } finally {
     await fecharNavegador();
   }
+});
+
+test("relatório: fontes dos benchmarks nomeadas (pesquisas de 2026), sem asterisco nem modelo anterior", () => {
+  const v2 = [SEMENTES.find((x) => x.id === "br-alun-2026-v2"), SEMENTES.find((x) => x.id === "eua-bersin-2026-v2")];
+  for (const bm of [[SEMENTES[0], SEMENTES[1]], v2]) {
+    const txt = semTags(gerarHtml(visao({ bm })).html).replace(/\s+/g, " ");
+    // Sem "i": o id antigo `br-educorp-v1` segue nas versões congeladas das
+    // sessões que congelaram a v1, e a calculadora de ROI (outro assunto)
+    // tem a própria "nomenclatura anterior".
+    assert.doesNotMatch(txt, /EUA\*|\* Refer|material de 2025|modelo anterior|usam a nomenclatura anterior|EduCorp|FIAP|[Nn]ão verificad/);
+    // Resumo: nota de rodapé com as duas fontes, na ordem das séries.
+    assert.match(txt, /Benchmarks: Brasil — pesquisa Alun Business, 2026; EUA — The Josh Bersin Company, 2026\. A comparação é contextual \(página 4\)\./);
+    assert.match(txt, /na referência EUA, \d+%/);
+    assert.match(txt, /\(comparação contextual; fontes na página 4\)\./);
+    // Página Benchmark: subtítulo, leitura e notas "Como ler" (só o trecho
+    // da página: as duas frases também estão nas notas metodológicas).
+    assert.match(txt, /comparada com as referências do Brasil e dos EUA\./);
+    assert.match(txt, /da referência EUA \(\d+%\)/);
+    const ini = txt.indexOf("Como ler ");
+    const comoLer = txt.slice(ini, txt.indexOf("Diagnóstico de Maturidade em Educação Corporativa · Relatório consolidado", ini));
+    assert.ok(ini > 0 && comoLer.length < 1200, comoLer.slice(0, 200));
+    assert.ok(comoLer.startsWith(`Como ler ${NOTA_BR} ${NOTA_EUA} ${NOTA_MODELO} `), comoLer);
+    // Notas metodológicas: o texto do usuário no lugar das notas antigas.
+    assert.ok(txt.includes(`${NOTA_EUA} ${NOTA_BR}`), "EUA e depois Brasil, como antes");
+  }
+  // Versões congeladas: a v2 aparece com o id novo.
+  const notas = semTags(gerarHtml(visao({ bm: v2 })).html).replace(/\s+/g, " ");
+  assert.match(notas, /benchmark Brasil\s*br-alun-2026-v2/);
+  assert.match(notas, /referência EUA\s*eua-bersin-2026-v2/);
+  // Só uma referência: subtítulo no singular, com o país.
+  const soBr = visao();
+  soBr.benchmark.series = soBr.benchmark.series.map((x) => (x.id === "eua" ? { ...x, percentuais: null } : x));
+  soBr.benchmark.agrupado = { baixo: { ...soBr.benchmark.agrupado.baixo, eua: null }, alto: { ...soBr.benchmark.agrupado.alto, eua: null } };
+  const tBr = semTags(gerarHtml(soBr).html).replace(/\s+/g, " ");
+  assert.match(tBr, /comparada com a referência do Brasil\./);
+  assert.match(tBr, /Benchmarks: Brasil — pesquisa Alun Business, 2026\. A comparação/);
 });

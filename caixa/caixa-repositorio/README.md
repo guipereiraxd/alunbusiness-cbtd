@@ -106,8 +106,8 @@ Fontes:
 
 As evidências do nível 4 (10×, 6× e 16×) aparecem no telão sempre com a
 fonte e a ressalva de que são associações da pesquisa, não garantia de
-retorno. Os nomes de 2025 só aparecem como rótulo de origem dos benchmarks e
-da calculadora de ROI.
+retorno. Os nomes de 2025 só aparecem como rótulo de origem da calculadora de
+ROI (os benchmarks são das pesquisas de 2026, no modelo atual).
 
 ### Instrumento `q-caixa-v2`
 
@@ -122,21 +122,28 @@ para a Q05, e a nova Q09 trata de IA aplicada à aprendizagem. Pontuação
 `prat-v2` (C02 e os indicadores percentuais, agora "% de …"); sessões que
 congelaram a `prat-v2` continuam com os textos dela.
 
-### Benchmarks (modelo anterior)
+### Benchmarks
 
 | Id | Série | N1 / N2 / N3 / N4 |
 |---|---|---|
-| `br-educorp-v1` | Brasil — amostra EduCorp (modelo anterior) | 46 / 32 / 14 / 8 |
-| `eua-bersin-v1` | Referência EUA* (modelo anterior) | 15 / 38 / 35 / 12 |
+| `br-alun-2026-v2` | Brasil — pesquisa Alun Business, 2026 | 46 / 32 / 14 / 8 |
+| `eua-bersin-2026-v2` | EUA — The Josh Bersin Company, 2026 | 15 / 38 / 35 / 12 |
 
-As duas distribuições foram levantadas com a nomenclatura de 2025, e cada
-documento tem o campo `modeloOrigem`. A comparação com o diagnóstico é pelo
-número do nível e vem sempre com a nota: "Benchmarks levantados com a
-nomenclatura anterior do modelo (2025). Não há equivalência estatística
-comprovada entre os modelos; a comparação por nível é contextual." A série
-Brasil não é amostra nacional representativa; a fonte primária da série EUA
-não foi verificada. Novas versões são criadas na aba **Referências** do
-admin (com "Modelo de origem" opcional); os percentuais de uma versão nunca
+Brasil: participantes da amostra da pesquisa Alun Business realizada em
+2026 com cerca de 150 empresas. EUA: dados da pesquisa da The Josh Bersin
+Company de 2026. As duas usam os quatro níveis do modelo atual, e a
+comparação com o diagnóstico vem com a nota: "Benchmarks de pesquisas de
+2026 (Alun Business no Brasil, The Josh Bersin Company nos EUA), com
+instrumentos próprios; a comparação por nível é contextual."
+
+As versões `br-educorp-v1` e `eua-bersin-v1` têm os mesmos números e,
+desde 11/12/2026, a mesma descrição; ficam para as sessões que já as
+congelaram. Sessões novas congelam a v2 ao abrir (maior versão publicada).
+O código manda nos campos descritivos das sementes (rótulo, origem,
+universo, ano, verificação, nota e modelo de origem): o painel já mostra o
+texto corrigido, e "Preparar referências e escolas" regrava esses campos
+nos documentos. Novas versões são criadas na aba **Referências** do admin
+(com "Modelo de origem" opcional); os percentuais de uma versão nunca
 mudam.
 
 ### ROI

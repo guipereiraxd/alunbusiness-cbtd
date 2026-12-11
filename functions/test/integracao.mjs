@@ -206,9 +206,9 @@ await passo("acesso: sem login e sem papel são barrados (A23)", async () => {
   await falha("caixaAdmin", { acao: "acao.que.nao.existe", dados: {} }, T.admin, "INVALID_ARGUMENT");
 });
 
-await passo("sementes: benchmarks (modelo anterior), os dois modelos de ROI e a lista oficial de escolas (14 + Outras)", async () => {
+await passo("sementes: benchmarks v1 e v2 (pesquisas de 2026), os dois modelos de ROI e a lista oficial de escolas (14 + Outras)", async () => {
   const r = await adm("sementes.garantir", {}, T.admin);
-  assert.equal(r.benchmarks.length, 2);
+  assert.deepEqual([...r.benchmarks].sort(), ["br-alun-2026-v2", "br-educorp-v1", "eua-bersin-2026-v2", "eua-bersin-v1"]);
   assert.deepEqual([...r.roi].sort(), ["roi-calculadora-v1", "roi-v1"]);
   assert.deepEqual(r.benchmarksAtualizados, []);
   assert.equal(r.escolas, 15);
@@ -224,13 +224,19 @@ await passo("sementes: benchmarks (modelo anterior), os dois modelos de ROI e a 
   assert.deepEqual(r2.roi, []);
   assert.deepEqual(r2.benchmarksAtualizados, []);
   const bms = await adm("benchmarks.listar", {}, T.admin);
-  const br = bms.find((b) => b.id === "br-educorp-v1");
-  const eua = bms.find((b) => b.id === "eua-bersin-v1");
-  assert.deepEqual(br.percentuais, [46, 32, 14, 8]);
-  assert.deepEqual(eua.percentuais, [15, 38, 35, 12]);
-  for (const b of [br, eua]) {
-    assert.match(b.rotulo, /\(modelo anterior\)$/);
-    assert.match(b.modeloOrigem, /^Nomenclatura anterior/);
+  for (const id of ["br-educorp-v1", "br-alun-2026-v2"]) {
+    const b = bms.find((x) => x.id === id);
+    assert.deepEqual(b.percentuais, [46, 32, 14, 8]);
+    assert.equal(b.rotulo, "Brasil — pesquisa Alun Business, 2026");
+  }
+  for (const id of ["eua-bersin-v1", "eua-bersin-2026-v2"]) {
+    const b = bms.find((x) => x.id === id);
+    assert.deepEqual(b.percentuais, [15, 38, 35, 12]);
+    assert.equal(b.rotulo, "EUA — The Josh Bersin Company, 2026");
+  }
+  for (const b of bms) {
+    assert.equal(b.modeloOrigem, "Modelo atual (níveis de 2026)");
+    assert.equal(b.verificacao, "verificado");
   }
   const modelos = await adm("roi.listar", {}, T.admin);
   assert.equal(modelos.find((m) => m.id === "roi-calculadora-v1").status, "validado", "só aparece depois de publicado");
@@ -325,7 +331,7 @@ await passo("abrir: checklist ok, códigos sorteados, versões congeladas, sess�
   assert.equal(s.versoes.questionario, "q-caixa-v2");
   assert.equal(s.versoes.praticas, "prat-v3");
   assert.equal(s.versoes.pontuacao, "pont-v1");
-  assert.deepEqual(s.versoes.benchmarks, { br: "br-educorp-v1", eua: "eua-bersin-v1" }, "a versão em rascunho não entra");
+  assert.deepEqual(s.versoes.benchmarks, { br: "br-alun-2026-v2", eua: "eua-bersin-2026-v2" }, "a maior versão publicada; a v3 em rascunho não entra");
   assert.equal(s.versoes.roi, "roi-v1", "sem modelo publicado, congela o qualitativo");
   T.escolas = s.escolas; // com rótulo e código
   await adm("config.salvar", { sessaoPadrao: T.sid }, T.admin);

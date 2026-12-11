@@ -206,19 +206,20 @@ async function criarSeAusente(ref, dados) {
   }
 }
 
-// Campos de apresentação de uma semente de benchmark que podem ser corrigidos
-// no próprio documento. Todo o resto (percentuais inclusive) só muda com
-// versão nova, porque sessões já abertas congelaram o id.
-const CAMPOS_ROTULO_SEMENTE = ["rotulo", "nota", "modeloOrigem"];
+// Campos descritivos de uma semente de benchmark, que podem ser corrigidos
+// no próprio documento (como a troca das fontes em 11/12/2026). Grupo,
+// versão, publicação e percentuais só mudam com versão nova, porque sessões
+// já abertas congelaram o id.
+const CAMPOS_ROTULO_SEMENTE = ["rotulo", "nota", "modeloOrigem", "origem", "universo", "ano", "verificacao"];
 
 function mesmoValor(a, b) {
   return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
 }
 
 /**
- * Atualiza rótulo, nota e modelo de origem de um benchmark-semente já
- * gravado, desde que o documento coincida com a semente em todos os demais
- * campos. Se qualquer outro campo diverge, o documento não é mais "a
+ * Atualiza os campos descritivos (CAMPOS_ROTULO_SEMENTE) de um
+ * benchmark-semente já gravado, desde que o documento coincida com a
+ * semente em todos os demais campos. Se qualquer outro campo diverge, o documento não é mais "a
  * semente" e fica intocado. → true se gravou.
  */
 async function atualizarRotulosSemente(ref, semente, agora) {
@@ -240,13 +241,29 @@ async function atualizarRotulosSemente(ref, semente, agora) {
   });
 }
 
+// Uma semente de versão posterior (as v2 de 11/12/2026) não nasce se o
+// grupo já tem, com outro id, uma versão de número igual ou maior criada na
+// aba Referências: com o mesmo número, maiorVersao desempataria pela ordem
+// dos ids e a sessão trocaria de referência sem ninguém pedir; com número
+// maior, a semente nunca seria usada. Semente já gravada segue o caminho
+// normal (correção dos campos descritivos).
+async function versaoTomada(ref, semente) {
+  if ((await ref.get()).exists) return false;
+  const snap = await col("benchmarks").where("grupo", "==", semente.grupo).get();
+  return snap.docs.some((d) => d.id !== ref.id && (d.get("versao") || 0) >= semente.versao);
+}
+
 async function garantirSementes({ escolas = true } = {}) {
   const agora = agoraTs();
-  const criados = { benchmarks: [], benchmarksAtualizados: [], roi: [], escolas: 0, config: false };
+  const criados = { benchmarks: [], benchmarksAtualizados: [], benchmarksIgnorados: [], roi: [], escolas: 0, config: false };
   for (const s of SEMENTES) {
     const { id, ...resto } = s;
     const semente = JSON.parse(JSON.stringify(resto));
     const ref = col("benchmarks").doc(id);
+    if (s.versao > 1 && (await versaoTomada(ref, s))) {
+      criados.benchmarksIgnorados.push(id);
+      continue;
+    }
     if (await criarSeAusente(ref, { ...semente, criadoEm: agora, criadoPor: "semente" })) {
       criados.benchmarks.push(id);
     } else if (await atualizarRotulosSemente(ref, semente, agora)) {
@@ -2905,7 +2922,13 @@ const ACOES = {
     const r = await garantirSementes({ escolas: true });
     await auditar(ctx, {
       entidade: { tipo: "sementes", id: null },
-      detalhes: { benchmarks: r.benchmarks, benchmarksAtualizados: r.benchmarksAtualizados, roi: r.roi, escolas: r.escolas },
+      detalhes: {
+        benchmarks: r.benchmarks,
+        benchmarksAtualizados: r.benchmarksAtualizados,
+        ...(r.benchmarksIgnorados.length ? { benchmarksIgnorados: r.benchmarksIgnorados } : {}),
+        roi: r.roi,
+        escolas: r.escolas,
+      },
     });
     return r;
   },

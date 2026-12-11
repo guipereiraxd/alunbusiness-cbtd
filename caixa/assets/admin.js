@@ -730,8 +730,8 @@
   ACOES.sementes = function (el) {
     dialogo({
       titulo: "Preparar referências e escolas?",
-      texto: ["Cria o que ainda não existir: os benchmarks iniciais (Brasil e Referência EUA*, do modelo anterior), os modelos de ROI e a lista oficial das Escolas de Negócios da Caixa (14 siglas e a opção “Outras”).",
-              "Nos benchmarks iniciais já gravados, só rótulo, nota e modelo de origem são atualizados; os percentuais nunca mudam. Os modelos de ROI entram sem publicação: o potencial segue qualitativo até alguém publicar um modelo na aba Referências.",
+      texto: ["Cria o que ainda não existir: os benchmarks iniciais (Brasil: pesquisa Alun Business, 2026; EUA: The Josh Bersin Company, 2026), os modelos de ROI e a lista oficial das Escolas de Negócios da Caixa (14 siglas e a opção “Outras”).",
+              "Nos benchmarks iniciais já gravados, os campos descritivos (rótulo, origem, universo, ano, verificação, nota e modelo de origem) são atualizados para o texto atual; os percentuais nunca mudam. Os benchmarks v2 entram publicados e passam a ser os que as sessões congelam ao abrir. Os modelos de ROI entram sem publicação: o potencial segue qualitativo até alguém publicar um modelo na aba Referências.",
               "Escola oficial já cadastrada não muda (nome corrigido, inativa ou com outra ordem). Escola oficial removida volta por aqui."],
       rotuloOk: "Preparar",
       executar: function () { return admin("sementes.garantir", {}, { timeoutMs: 30000 }); }
@@ -1305,7 +1305,7 @@
     h += '<fieldset class="cxa-fs"><legend>Versões ' + (rasc ? "(previstas; congeladas ao abrir)" : "congeladas") + "</legend>" +
       '<p class="cxa-meta">Questionário <code>' + esc(vs.questionario || "—") + "</code> · pontuação <code>" + esc(vs.pontuacao || "—") +
       "</code> · práticas <code>" + esc(vs.praticas || "—") + "</code> · recomendação <code>" + esc(vs.recomendacao || "—") +
-      "</code> · benchmark Brasil <code>" + esc(bm.br || "—") + "</code> · Referência EUA* <code>" + esc(bm.eua || "—") +
+      "</code> · benchmark Brasil <code>" + esc(bm.br || "—") + "</code> · benchmark EUA <code>" + esc(bm.eua || "—") +
       "</code> · ROI <code>" + esc(vs.roi || "—") + "</code>" +
       (s.roiAtualizadoEm ? " · ROI trocado em " + esc(fmtDataHora(s.roiAtualizadoEm)) + (s.roiAtualizadoPor ? " por " + esc(quemFez(s.roiAtualizadoPor)) : "") : "") + "</p>" +
       (rasc ? '<p class="cxa-nota">Ao abrir, a sessão congela as versões em vigor naquele momento: o código atual, o benchmark publicado mais recente de cada grupo e o modelo de ROI publicado (sem nenhum publicado, o modelo qualitativo roi-v1, sem números). Publicar um modelo depois de abrir não muda esta sessão: será preciso usar “Atualizar versão de ROI desta sessão”. Para trocar uma referência, publique a versão na aba Referências antes de abrir.</p>' : "") +
@@ -3294,10 +3294,11 @@
   /* ---------------------------------------------------------------------
      Aba Referências (benchmarks e ROI)
      --------------------------------------------------------------------- */
-  // Reserva para quando benchmarks.listar devolve a lista solta, sem a nota.
-  var NOTA_MODELO = "Benchmarks levantados com a nomenclatura anterior do modelo (2025). Não há equivalência estatística comprovada entre os modelos; a comparação por nível é contextual.";
+  // Aviso para versão de benchmark sem modelo de origem ou levantada com a
+  // nomenclatura anterior dos níveis (as sementes atuais usam o modelo atual).
+  var AVISO_MODELO_ANTERIOR = "Há versão de benchmark sem modelo de origem ou levantada com a nomenclatura anterior dos níveis. Não há equivalência estatística comprovada entre os modelos; com essas versões, a comparação por nível é só contextual.";
   RENDER.referencias = function (vista, id, g) {
-    vista.innerHTML = cabecalho("Referências", "Benchmarks e modelos de ROI são versionados: nada é editado, cada mudança vira uma versão nova. A sessão congela as versões escolhidas ao abrir.") +
+    vista.innerHTML = cabecalho("Referências", "Benchmarks e modelos de ROI são versionados: números nunca são editados, cada mudança de número vira uma versão nova. A sessão congela as versões escolhidas ao abrir.") +
       '<div class="cxa-barra">' + btn("sementes", "Preparar referências e escolas") + btn("recarregar", "Atualizar") + '</div><div id="sementes-res"></div>' +
       '<section class="cxa-sec" aria-labelledby="h-bm"><h2 id="h-bm">Benchmarks</h2><div id="rf-bm">' + htmlCarregando("Carregando benchmarks…") + "</div>" +
         '<details class="cxa-det" id="rf-det-bm"><summary>Nova versão de benchmark</summary>' + formBenchmark() + "</details></section>" +
@@ -3311,7 +3312,6 @@
     admin("benchmarks.listar", {}).then(function (r) {
       if (!vivo(g)) return;
       ST.benchmarks = lista(r, ["benchmarks", "itens"]);
-      ST.notaModelo = (r && !Array.isArray(r) && typeof r.notaModelo === "string" && r.notaModelo) || NOTA_MODELO;
       desenharBenchmarks();
     }).catch(function (e) { if (vivo(g)) $("rf-bm").innerHTML = htmlErro(e, "recarregar"); });
     admin("roi.listar", {}).then(function (r) {
@@ -3327,7 +3327,7 @@
     if (!l.length) { $("rf-bm").innerHTML = htmlVazio("Nenhum benchmark cadastrado. Use “Preparar referências e escolas”."); return; }
     // Documento sem modeloOrigem é anterior ao campo, logo do modelo antigo.
     var anterior = l.some(function (b) { return !b.modeloOrigem || /anterior/i.test(b.modeloOrigem); });
-    $("rf-bm").innerHTML = (anterior ? '<p class="cxa-alerta cxa-alerta--aviso">' + esc(ST.notaModelo || NOTA_MODELO) + "</p>" : "") +
+    $("rf-bm").innerHTML = (anterior ? '<p class="cxa-alerta cxa-alerta--aviso">' + esc(AVISO_MODELO_ANTERIOR) + "</p>" : "") +
       '<div class="cxa-tabela"><table class="cxa-tab cxa-tab--num"><caption class="vh">Versões de benchmark</caption><thead><tr>' +
       '<th scope="col">Grupo</th><th scope="col">Versão</th><th scope="col">Rótulo</th><th scope="col">Modelo de origem</th><th scope="col">N1</th><th scope="col">N2</th><th scope="col">N3</th><th scope="col">N4</th>' +
       '<th scope="col">Verificação</th><th scope="col">Publicação</th><th scope="col">Origem · universo · ano</th><th scope="col">Nota</th></tr></thead><tbody>' +
@@ -3347,7 +3347,7 @@
       campo({ id: "bm-grupo", rotulo: "Grupo", tipo: "select", opcoes: [["br", "Brasil"], ["eua", "EUA"]], valor: "br" }) +
       campo({ id: "bm-rotulo", rotulo: "Rótulo exibido", obrig: true, max: 120, largo: true }) +
       campo({ id: "bm-modelo", rotulo: "Modelo de origem (opcional)", max: 150, largo: true,
-              ajuda: "Nomenclatura ou metodologia de níveis com que a distribuição foi levantada, por exemplo “Nomenclatura anterior (2025)”. A comparação com o diagnóstico é sempre pelo número do nível." }) +
+              ajuda: "Nomenclatura ou metodologia de níveis com que a distribuição foi levantada, por exemplo “Modelo atual (níveis de 2026)” ou “Nomenclatura anterior (2025)”. A comparação com o diagnóstico é sempre pelo número do nível." }) +
       [1, 2, 3, 4].map(function (n) {
         return campo({ id: "bm-n" + n, rotulo: "Nível " + n + " (%)", tipo: "number", min: 0, maxv: 100, passo: "any", obrig: true, entrada: "somaBench", modo: "decimal" });
       }).join("") +
