@@ -119,10 +119,13 @@ const dirTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cert-teste-'));
 test.after(() => fs.rmSync(dirTmp, { recursive: true, force: true }));
 
 let seq = 0;
-function pdftotext(bytes, args = []) {
+// O certificado tem frente (página 1) e verso (página 2). Os testes da frente
+// leem só a página 1, que é o padrão; `pagina: null` lê o arquivo inteiro.
+function pdftotext(bytes, args = [], pagina = 1) {
   const arq = path.join(dirTmp, `c${(seq += 1)}.pdf`);
   fs.writeFileSync(arq, bytes);
-  const r = spawnSync('pdftotext', [...args, arq, '-'], { encoding: 'utf8' });
+  const faixa = pagina ? ['-f', String(pagina), '-l', String(pagina)] : [];
+  const r = spawnSync('pdftotext', [...faixa, ...args, arq, '-'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
 }
@@ -130,8 +133,8 @@ function pdftotext(bytes, args = []) {
 const juntar = (s) => s.replace(/\s+/g, ' ').trim();
 
 /** Palavras com caixa delimitadora (pdftotext -bbox, origem no topo). */
-function palavras(bytes) {
-  const html = pdftotext(bytes, ['-bbox']);
+function palavras(bytes, pagina = 1) {
+  const html = pdftotext(bytes, ['-bbox'], pagina);
   const re = /<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g;
   const lista = [];
   let m;
@@ -309,9 +312,9 @@ function conferirPlano(dados, opcoes, { semAgradecimento = 'nunca' } = {}) {
  * uma (matriz do `cm` acumulada até o `Do`). O pdf-lib só usa translação e
  * escala aqui, então a imagem ocupa (e, f) a (e + a, f + d).
  */
-async function imagensDesenhadas(bytes) {
+async function imagensDesenhadas(bytes, indice = 0) {
   const doc = await PDFDocument.load(bytes);
-  const pagina = doc.getPage(0).node;
+  const pagina = doc.getPage(indice).node;
   const xobjs = pagina.Resources().lookup(PDFName.of('XObject'));
   const porNome = new Map();
   for (const [nome, ref] of xobjs.entries()) porNome.set(nome.toString(), doc.context.lookup(ref));
@@ -390,9 +393,12 @@ test('nome curto: PDF A4 paisagem, metadados, texto do PRD e tamanho', async () 
   assert.ok(bytes.length < LIMITE_BYTES, `PDF com ${bytes.length} bytes`);
 
   const doc = await PDFDocument.load(bytes);
-  assert.equal(doc.getPageCount(), 1);
-  const { width, height } = doc.getPage(0).getSize();
-  assert.ok(Math.abs(width - LARGURA) < 0.01 && Math.abs(height - ALTURA) < 0.01);
+  // Frente e verso, as duas em A4 paisagem.
+  assert.equal(doc.getPageCount(), 2);
+  for (const pg of doc.getPages()) {
+    const { width, height } = pg.getSize();
+    assert.ok(Math.abs(width - LARGURA) < 0.01 && Math.abs(height - ALTURA) < 0.01);
+  }
   assert.equal(doc.getTitle(), 'Certificado de participação');
   assert.equal(doc.getAuthor(), 'Alun Business');
   assert.equal(doc.getSubject(), BASE.titulo);
@@ -402,7 +408,7 @@ test('nome curto: PDF A4 paisagem, metadados, texto do PRD e tamanho', async () 
   const texto = juntar(pdftotext(bytes));
   for (const trecho of [
     'A Alun Business agradece a participação de Ana Lúcia na palestra',
-    `${BASE.titulo}, realizada em ${BASE.dataTexto}, em conjunto com a Caixa, contribuindo para a reflexão`
+    `${BASE.titulo}, realizada em ${BASE.dataTexto}, em conjunto com a Universidade Caixa, contribuindo para a reflexão`
       + ' sobre o futuro da educação corporativa e dos ecossistemas de aprendizagem.',
     `ecossistemas de aprendizagem. ${AGRADECIMENTO}`,
     'CX-7K3M-Q9TP',
@@ -410,8 +416,9 @@ test('nome curto: PDF A4 paisagem, metadados, texto do PRD e tamanho', async () 
   ]) {
     assert.ok(texto.includes(trecho), `faltou: ${trecho}\n---\n${texto}`);
   }
-  // Título, logos e assinatura vêm desenhados na arte: o código não repete
-  // nenhum deles em texto (nem a assinatura de antes, nem o título).
+  // Título, logos e assinatura vêm desenhados na arte: na frente, o código
+  // não repete nenhum deles em texto (nem a assinatura de antes, nem o
+  // título). O nome do palestrante só aparece em texto no verso (minibio).
   for (const repetido of ['Guilherme', 'Pereira', 'CERTIFICADO', 'Certificado de participação', 'REALIZAÇÃO']) {
     assert.ok(!texto.includes(repetido), `não deveria repetir "${repetido}" em texto`);
   }
@@ -605,10 +612,10 @@ test('tamanho: o pior caso de glifos distintos fica abaixo de 400 KB, com folga 
   assert.ok(bytes.length < LIMITE_BYTES, `PDF com ${bytes.length} bytes`);
 
   // Orçamento do fundo: o resto do PDF (fontes, logo Caixa, texto) no pior
-  // caso fica em ~80 KB, então um fundo de até 250 KB (o atual tem ~223 KB)
-  // ainda deixa ~70 KB de folga até 400 KB. Um fundo novo maior que isso
-  // precisa de qualidade ou resolução menor (receita e conta no README da
-  // área, Deploy, passo 4).
+  // caso fica em ~93 KB (com o verso), então um fundo de até 250 KB (o atual
+  // tem ~223 KB) ainda deixa ~57 KB de folga até 400 KB. Um fundo novo maior
+  // que isso precisa de qualidade ou resolução menor (receita e conta no
+  // README da área, Deploy, passo 4).
   const ORCAMENTO_FUNDO = 250 * 1024;
   const fundo = fs.statSync(_internos.ARQUIVO_FUNDO).size;
   assert.ok(fundo <= ORCAMENTO_FUNDO, `fundo.jpg com ${fundo} bytes, acima do orçamento`);
@@ -827,6 +834,270 @@ test('fundo: fora das zonas de grafismo só há papel (fundo renderizado pelo pd
   assert.equal(tintaNoLogo, 0, 'o logo Caixa da arte ainda está no fundo');
 });
 
+// ---------------------------------------------------------------------------
+// Verso (segunda página, desde 14/12/2026)
+// ---------------------------------------------------------------------------
+// Texto fixo do responsável do projeto, repetido aqui letra por letra para
+// que uma troca no módulo não passe sem o teste perceber.
+const VERSO_PALESTRA = 'Como a educação corporativa pode preparar as organizações para inflexões e cenários futuros?';
+const VERSO_TEMAS = [
+  'Inovação e pensamento estratégico: a importância de questionar paradigmas e fazer escolhas diante de cenários de transformação.',
+  'Foresight estratégico e estudos de futuros: identificação de sinais, tendências, incertezas e oportunidades para antecipar mudanças.',
+  'Exponencialidade e novos modelos de negócio: como a aceleração tecnológica redefine mercados, comportamentos e vantagens competitivas.',
+  'Inteligência artificial e capacidades humanas: os desafios da atrofia cognitiva, do pensamento crítico e da preservação das competências humanas na era da IA.',
+  'O futuro do trabalho e das organizações: o redesenho das estruturas organizacionais, dos modelos de gestão e das relações de trabalho diante da IA agêntica.',
+  'O aprendizado ágil como competência estratégica: a capacidade de aprender, desaprender e reaprender como diferencial de pessoas e organizações.',
+  'A educação corporativa como regeneradora do negócio: a conexão entre estratégia empresarial, desenvolvimento de competências e criação de valor.',
+  'Maturidade dos ecossistemas de aprendizagem: modelos, características e caminhos para a evolução da educação corporativa, integrando aprendizagem, desempenho e estratégia.',
+  'Liderança e cultura de aprendizagem: o papel dos líderes, dos mecanismos de incentivo e do mindset de crescimento na construção de organizações preparadas para o futuro.',
+];
+const VERSO_BIO = 'Guilherme Pereira é Diretor de Inovação da Alun Business. É formado em Ciências Econômicas e '
+  + 'pós-graduado em Inovação e Empreendedorismo pela Stanford University. Possui MBA em Gestão Estratégica '
+  + 'de Negócios com extensão internacional na Babson College, especialização em Negócios em Mercados '
+  + 'Emergentes pela Harvard University, e extensão em Aceleração de Negócios Digitais pela Hyper Island. '
+  + 'Palestrante por 2 vezes no maior evento de tendências, criatividade e inovação do mundo, o SXSW.';
+// Zonas que continuam à vista no verso (o título e a assinatura da arte são
+// cobertos), tiradas das medidas deste arquivo, e não das do módulo.
+const ZONAS_VERSO_MEDIDAS = ZONAS_MEDIDAS.filter((z) => !['título', 'assinatura'].includes(z.grafismo));
+// Margens do conteúdo do verso: do logo Alun ao logo Caixa, abaixo da faixa
+// de logos e acima da moldura, com as duas colunas separadas.
+const VERSO_MARGENS = { x0: 74, x1: 768, topo: 487 - 30, base: 54 };
+const VERSO_COLUNA_TEMAS_X1 = 498;
+const VERSO_COLUNA_BIO_X0 = 534;
+// Corpo travado: com este texto, temas e minibio saem em 9,5 pt e o título
+// da palestra em 17 pt, em duas linhas. Se o texto crescer e o corpo cair,
+// o teste avisa antes de o certificado sair miúdo.
+const VERSO_CORPO = 9.5;
+const VERSO_TITULO = 17;
+
+const caixaLinha = (l) => _internos.caixaDaLinha(l);
+const tocaZonaVerso = (c, folga) => ZONAS_VERSO_MEDIDAS.find((z) => c.x0 < z.x1 + folga && c.x1 > z.x0 - folga
+  && c.y0 < z.y1 + folga && c.y1 > z.y0 - folga) || null;
+
+test('verso: layout planejado nas margens, livre dos grafismos à vista e igual para qualquer participante', () => {
+  const { verso } = _internos.planejar({ ...BASE, nome: 'Ana Lúcia', marcaAprovada: true });
+  assert.equal(verso.transbordou, false);
+  assert.equal(verso.corpo, VERSO_CORPO);
+  assert.equal(verso.tTitulo, VERSO_TITULO);
+  assert.equal(verso.linhasTitulo, 2);
+  const texto = (papel) => verso.linhas.filter((l) => l.papel === papel)
+    .map((l) => l.trechos.map((tr) => tr.t).join('')).join(' ').replace(/\s+/g, ' ');
+  assert.equal(texto('verso-titulo'), VERSO_PALESTRA);
+  assert.equal(texto('verso-tema'), VERSO_TEMAS.join(' '));
+  assert.equal(texto('verso-bio'), VERSO_BIO);
+  assert.deepEqual(verso.linhas.filter((l) => l.papel === 'verso-rotulo').map((l) => l.trechos[0].t),
+    ['PALESTRA', 'TEMAS ABORDADOS', 'SOBRE O PALESTRANTE']);
+
+  for (const l of verso.linhas) {
+    const c = caixaLinha(l);
+    const desc = `"${l.trechos.map((tr) => tr.t).join('')}" (${l.papel}) em x ${c.x0.toFixed(1)}–${c.x1.toFixed(1)}, y ${c.y0.toFixed(1)}–${c.y1.toFixed(1)}`;
+    assert.ok(c.x0 >= VERSO_MARGENS.x0 && c.x1 <= VERSO_MARGENS.x1, `fora das margens: ${desc}`);
+    assert.ok(c.y1 <= VERSO_MARGENS.topo && c.y0 >= VERSO_MARGENS.base, `fora da faixa do verso: ${desc}`);
+    assert.ok(c.x0 >= INTERIOR.x0 && c.x1 <= INTERIOR.x1 && c.y0 >= INTERIOR.y0 && c.y1 <= INTERIOR.y1, `sobre a moldura: ${desc}`);
+    const z = tocaZonaVerso(c, FOLGA_MINIMA);
+    assert.equal(z, null, `encosta no grafismo ${z && z.grafismo}: ${desc}`);
+    if (l.papel === 'verso-tema') assert.ok(c.x1 <= VERSO_COLUNA_TEMAS_X1 + 0.01, `tema invade a coluna da minibio: ${desc}`);
+    if (l.papel === 'verso-bio') assert.ok(c.x0 >= VERSO_COLUNA_BIO_X0 - 0.01, `minibio invade a coluna dos temas: ${desc}`);
+  }
+  // Nove temas, cada um com o seu marcador, alinhado com a primeira linha.
+  const marcadores = verso.retangulos.filter((r) => r.papel === 'marcador');
+  assert.equal(marcadores.length, VERSO_TEMAS.length);
+  const linhasTema = verso.linhas.filter((l) => l.papel === 'verso-tema');
+  VERSO_TEMAS.forEach((tema, i) => {
+    const primeira = linhasTema.find((l) => tema.startsWith(l.trechos.map((tr) => tr.t).join('').trim()));
+    assert.ok(primeira, `sem a primeira linha do tema ${i + 1}`);
+    const m = marcadores[i];
+    assert.ok(m.y >= primeira.y - 0.01 && m.y + m.altura <= primeira.y + 0.727 * primeira.tamanho + 0.01,
+      `marcador do tema ${i + 1} fora da altura de maiúscula da primeira linha`);
+    assert.ok(m.x + m.largura < primeira.x, `marcador do tema ${i + 1} sobre o texto`);
+  });
+  // Marcadores, réguas e fio também ficam nas margens e fora dos grafismos.
+  for (const r of verso.retangulos) {
+    const c = { x0: r.x, x1: r.x + r.largura, y0: r.y, y1: r.y + r.altura };
+    assert.ok(r.largura > 0 && r.altura > 0, `retângulo vazio (${r.papel})`);
+    assert.ok(c.x0 >= VERSO_MARGENS.x0 && c.x1 <= VERSO_MARGENS.x1 && c.y1 <= VERSO_MARGENS.topo && c.y0 >= VERSO_MARGENS.base,
+      `${r.papel} fora da faixa do verso`);
+    assert.equal(tocaZonaVerso(c, FOLGA_MINIMA), null, `${r.papel} encosta num grafismo`);
+    for (const l of verso.linhas) {
+      const cl = caixaLinha(l);
+      assert.ok(!(c.x0 < cl.x1 && c.x1 > cl.x0 && c.y0 < cl.y1 && c.y1 > cl.y0),
+        `${r.papel} cruza a linha "${l.trechos.map((tr) => tr.t).join('')}"`);
+    }
+  }
+  // As coberturas tapam as duas zonas da arte que só servem à frente, com
+  // sobra, e nenhuma outra (logos, cantos e "Em parceria com a" continuam).
+  assert.deepEqual(verso.coberturas.map((c) => c.grafismo), ['título', 'assinatura']);
+  for (const c of verso.coberturas) {
+    const z = zona(c.grafismo);
+    assert.ok(c.x0 <= z.x0 - 2 && c.x1 >= z.x1 + 2 && c.y0 <= z.y0 - 2 && c.y1 >= z.y1 + 2, `cobertura curta em ${c.grafismo}`);
+    assert.equal(tocaZonaVerso(c, 0), null, `cobertura de ${c.grafismo} tapa outro grafismo`);
+  }
+
+  // O verso não depende de quem recebe: mesmo plano com nome e título no limite.
+  const resumo = (v) => v.linhas.map((l) => [l.papel, l.x.toFixed(2), l.y.toFixed(2), l.tamanho, l.trechos.map((tr) => tr.t).join('')]);
+  const outro = _internos.planejar({ ...BASE, nome: NOME_150, titulo: TITULO_180 }).verso;
+  assert.deepEqual(resumo(outro), resumo(verso));
+});
+
+test('verso: no PDF pronto, só a página 2 traz a palestra, os temas e a minibio, sem dado do participante', { skip: !temPdftotext && 'sem pdftotext' }, async () => {
+  const dados = { ...BASE, nome: 'Mariana Albuquerque', marcaAprovada: true };
+  const bytes = await gerarCertificado(dados);
+  const frente = juntar(pdftotext(bytes, [], 1));
+  const verso = juntar(pdftotext(bytes, [], 2));
+  for (const trecho of ['PALESTRA', VERSO_PALESTRA, 'TEMAS ABORDADOS', ...VERSO_TEMAS, 'SOBRE O PALESTRANTE', VERSO_BIO]) {
+    assert.ok(verso.includes(trecho), `faltou no verso: ${trecho}\n---\n${verso}`);
+    assert.ok(!frente.includes(trecho), `não deveria estar na frente: ${trecho}`);
+  }
+  for (const daFrente of ['Mariana', 'CX-7K3M-Q9TP', BASE.dataTexto, 'agradece', 'Obrigado por fazer parte']) {
+    assert.ok(!verso.includes(daFrente), `não deveria estar no verso: ${daFrente}`);
+  }
+  // Medido no que foi desenhado: cada palavra do verso dentro da moldura e
+  // longe dos grafismos que continuam à vista.
+  const ws = palavras(bytes, 2);
+  assert.ok(ws.length > 200, 'deveria haver o texto do verso');
+  for (const w of ws) {
+    const c = { x0: w.xMin, x1: w.xMax, y0: ALTURA - w.yMax, y1: ALTURA - w.yMin };
+    const desc = `"${w.t}" em x ${c.x0.toFixed(1)}–${c.x1.toFixed(1)}, y ${c.y0.toFixed(1)}–${c.y1.toFixed(1)}`;
+    assert.ok(c.x0 >= INTERIOR.x0 && c.x1 <= INTERIOR.x1 && c.y0 >= INTERIOR.y0 && c.y1 <= INTERIOR.y1, `sobre a moldura: ${desc}`);
+    const z = tocaZonaVerso(c, FOLGA_MINIMA - 0.5);
+    assert.equal(z, null, `encosta no grafismo ${z && z.grafismo}: ${desc}`);
+  }
+  // Sem a marca aprovada, o marcador aparece nas duas páginas.
+  const semMarca = await gerarCertificado({ ...BASE, nome: 'Ana' });
+  assert.ok(juntar(pdftotext(semMarca, [], 2)).includes('marca oficial pendente'));
+});
+
+test('verso: reusa o fundo e a marca da frente, e quase não pesa no arquivo', async () => {
+  const bytes = await gerarCertificado({ ...BASE, nome: 'Ana', marcaAprovada: true });
+  const frente = await imagensDesenhadas(bytes, 0);
+  const verso = await imagensDesenhadas(bytes, 1);
+  const fundoFrente = frente.find((i) => i.filtro === '/DCTDecode');
+  const fundosVerso = verso.filter((i) => i.filtro === '/DCTDecode');
+  assert.equal(fundosVerso.length, 1, 'um fundo JPEG no verso');
+  const [fundoVerso] = fundosVerso;
+  assert.ok(fundoVerso.primeira, 'o fundo é a primeira coisa pintada no verso');
+  for (const [v, esperado] of [[fundoVerso.x, 0], [fundoVerso.y, 0], [fundoVerso.w, LARGURA], [fundoVerso.h, ALTURA]]) {
+    assert.ok(Math.abs(v - esperado) < 0.01, 'fundo do verso não cobre a página');
+  }
+  assert.equal(Buffer.compare(Buffer.from(fundoVerso.obj.contents), Buffer.from(fundoFrente.obj.contents)), 0);
+  // A marca Caixa no mesmo lugar e tamanho nas duas páginas.
+  const marcaF = frente.find((i) => i.filtro !== '/DCTDecode');
+  const marcaV = verso.find((i) => i.filtro !== '/DCTDecode');
+  assert.ok(marcaF && marcaV, 'marca Caixa nas duas páginas');
+  for (const k of ['x', 'y', 'w', 'h']) assert.ok(Math.abs(marcaF[k] - marcaV[k]) < 0.01, `marca em outro lugar no verso (${k})`);
+  // O JPEG e o PNG entram uma vez só no arquivo.
+  const doc = await PDFDocument.load(bytes);
+  let jpegs = 0;
+  let imagens = 0;
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    if (obj.dict.get(PDFName.of('Subtype')) !== PDFName.of('Image')) continue;
+    imagens += 1;
+    if (String(obj.dict.get(PDFName.of('Filter'))) === '/DCTDecode') jpegs += 1;
+  }
+  assert.equal(jpegs, 1, 'o fundo deveria entrar uma vez só');
+  // Fundo, logo Caixa e, se o PNG tiver transparência, a máscara dele.
+  assert.ok(imagens <= 3, `${imagens} imagens no arquivo`);
+  // O verso (texto fixo, com glifos quase todos já usados na frente) custa
+  // poucos KB além do fundo.
+  const fundo = fs.statSync(_internos.ARQUIVO_FUNDO).size;
+  assert.ok(bytes.length - fundo < 90 * 1024, `resto do PDF com ${bytes.length - fundo} bytes`);
+});
+
+test('verso: as coberturas apagam o título e a assinatura da arte, e só o conteúdo do verso fica no lugar (pdftoppm)', { skip: !temPdftoppm && 'sem pdftoppm' }, async () => {
+  const dados = { ...BASE, nome: 'Ana', marcaAprovada: true };
+  const bytes = await gerarCertificado(dados);
+  const { verso } = _internos.planejar(dados);
+  const pdf = path.join(dirTmp, 'verso.pdf');
+  fs.writeFileSync(pdf, bytes);
+  // Metade da resolução do fundo: basta para achar tinta e é quatro vezes
+  // mais leve que os 3508 × 2480 do teste do fundo.
+  const W = FUNDO_PX.largura / 2;
+  const H = FUNDO_PX.altura / 2;
+  const r = spawnSync('pdftoppm', ['-f', '2', '-l', '2', '-scale-to-x', String(W), '-scale-to-y', String(H), '-singlefile', pdf, path.join(dirTmp, 'verso')]);
+  assert.equal(r.status, 0, String(r.stderr));
+  const ppm = fs.readFileSync(path.join(dirTmp, 'verso.ppm'));
+  const cab = ppm.subarray(0, 32).toString('latin1').match(/^P6\s+(\d+)\s+(\d+)\s+255\s/);
+  assert.ok(cab && +cab[1] === W && +cab[2] === H, 'PPM inesperado');
+  const px = ppm.subarray(cab[0].length);
+  const kx = LARGURA / W;
+  const ky = ALTURA / H;
+  // O que o verso desenha de propósito: linhas de texto, marcadores, réguas e
+  // fio, com 1,5 pt de sobra para o contorno suavizado.
+  const SOBRA = 1.5;
+  const conteudo = [
+    ...verso.linhas.map(caixaLinha),
+    ...verso.retangulos.map((q) => ({ x0: q.x, x1: q.x + q.largura, y0: q.y, y1: q.y + q.altura })),
+  ];
+  const noConteudo = (x, y) => conteudo.some((c) => x >= c.x0 - SOBRA && x <= c.x1 + SOBRA && y >= c.y0 - SOBRA && y <= c.y1 + SOBRA);
+  // Marcadores, réguas e fio do plano saem de fato na página.
+  for (const q of verso.retangulos) {
+    let n = 0;
+    for (let y = Math.floor((ALTURA - q.y - q.altura) / ky); y < Math.ceil((ALTURA - q.y) / ky); y += 1) {
+      for (let x = Math.floor(q.x / kx); x < Math.ceil((q.x + q.largura) / kx); x += 1) {
+        const i = (y * W + x) * 3;
+        if (Math.min(px[i], px[i + 1], px[i + 2]) < LIMIAR_GRAFISMO) n += 1;
+      }
+    }
+    assert.ok(n > 0, `${q.papel} do plano não saiu no verso (x ${q.x.toFixed(1)}, y ${q.y.toFixed(1)})`);
+  }
+  // Dentro de cada cobertura, e numa faixa de 6 pt em volta dela, toda tinta
+  // tem de ser conteúdo do verso: tinta fora dele seria resto da arte.
+  const FAIXA = 6;
+  for (const c of verso.coberturas) {
+    const fora = [];
+    let tintaDoVerso = 0;
+    const xa = Math.max(0, Math.floor((c.x0 - FAIXA) / kx));
+    const xb = Math.min(W, Math.ceil((c.x1 + FAIXA) / kx));
+    const ya = Math.max(0, Math.floor((ALTURA - c.y1 - FAIXA) / ky));
+    const yb = Math.min(H, Math.ceil((ALTURA - c.y0 + FAIXA) / ky));
+    for (let y = ya; y < yb; y += 1) {
+      for (let x = xa; x < xb; x += 1) {
+        const i = (y * W + x) * 3;
+        if (Math.min(px[i], px[i + 1], px[i + 2]) >= LIMIAR_GRAFISMO) continue;
+        const xp = (x + 0.5) * kx;
+        const yp = ALTURA - (y + 0.5) * ky;
+        if (noConteudo(xp, yp)) {
+          // Só a tinta dentro da cobertura prova que o conteúdo está por cima
+          // dela; a da faixa em volta existiria mesmo com o texto tapado.
+          if (xp > c.x0 && xp < c.x1 && yp > c.y0 && yp < c.y1) tintaDoVerso += 1;
+        } else if (fora.length < 5) fora.push(`(${xp.toFixed(1)}, ${yp.toFixed(1)}) pt`);
+      }
+    }
+    assert.deepEqual(fora, [], `sobrou tinta da arte na cobertura de ${c.grafismo}`);
+    // O conteúdo do verso passa pelas duas áreas (título da palestra sobre a
+    // do título; temas sobre a da assinatura): a conta acima não é vazia.
+    assert.ok(tintaDoVerso > 200, `sem conteúdo do verso na área de ${c.grafismo} (${tintaDoVerso} px)`);
+  }
+});
+
+test('frente: o título e a assinatura da arte continuam à vista no PDF pronto (pdftoppm)', { skip: !temPdftoppm && 'sem pdftoppm' }, async () => {
+  // As coberturas do verso são o único código capaz de apagar a arte: se um
+  // dia forem desenhadas também na frente, este teste acusa.
+  const bytes = await gerarCertificado({ ...BASE, nome: 'Ana', marcaAprovada: true });
+  const pdf = path.join(dirTmp, 'frente.pdf');
+  fs.writeFileSync(pdf, bytes);
+  const W = FUNDO_PX.largura / 2;
+  const H = FUNDO_PX.altura / 2;
+  const r = spawnSync('pdftoppm', ['-f', '1', '-l', '1', '-scale-to-x', String(W), '-scale-to-y', String(H), '-singlefile', pdf, path.join(dirTmp, 'frente')]);
+  assert.equal(r.status, 0, String(r.stderr));
+  const ppm = fs.readFileSync(path.join(dirTmp, 'frente.ppm'));
+  const cab = ppm.subarray(0, 32).toString('latin1').match(/^P6\s+(\d+)\s+(\d+)\s+255\s/);
+  assert.ok(cab && +cab[1] === W && +cab[2] === H, 'PPM inesperado');
+  const px = ppm.subarray(cab[0].length);
+  for (const nome of ['título', 'assinatura']) {
+    const z = zona(nome);
+    let tinta = 0;
+    for (let y = Math.floor(((ALTURA - z.y1) * H) / ALTURA); y < Math.ceil(((ALTURA - z.y0) * H) / ALTURA); y += 1) {
+      for (let x = Math.floor((z.x0 * W) / LARGURA); x < Math.ceil((z.x1 * W) / LARGURA); x += 1) {
+        const i = (y * W + x) * 3;
+        if (Math.min(px[i], px[i + 1], px[i + 2]) < LIMIAR_GRAFISMO) tinta += 1;
+      }
+    }
+    assert.ok(tinta > 2000, `a arte de ${nome} sumiu da frente (${tinta} px)`);
+  }
+});
+
 test('fontes incorporadas em subconjunto e com todos os glifos íntegros', async () => {
   const bytes = await gerarCertificado({ ...BASE, nome: NOME_ESPECIAL });
   const fontes = await fontesIncorporadas(bytes);
@@ -859,7 +1130,7 @@ test('não imprime dados que não pertencem ao certificado', async () => {
     cargaHoraria: '8 horas',
   });
   if (!temPdftotext) return;
-  const texto = pdftotext(bytes);
+  const texto = pdftotext(bytes, [], null); // frente e verso
   for (const proibido of ['@', 'exemplo.com', 'Escola Secreta', 'Nível', 'horas']) {
     assert.ok(!texto.includes(proibido), `não deveria conter ${proibido}`);
   }

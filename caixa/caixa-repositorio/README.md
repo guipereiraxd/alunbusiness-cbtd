@@ -308,6 +308,21 @@ fica no repositório (o `.firebaserc` é ignorado pelo git).
    o nome, o texto da palestra e o agradecimento), e o código, pequeno,
    abaixo da assinatura. As cores do texto saem da própria arte: #000012
    (a tinta do título) no nome e nos destaques, #151525 no texto corrido.
+   **Verso** (14/12/2026, `cert-v2.1`, a pedido da Universidade Caixa): o
+   PDF tem uma segunda página com o título da palestra, os temas abordados
+   e a minibio do palestrante. É texto fixo do responsável do projeto, igual
+   em todos os certificados: fica em `VERSO`
+   (`functions/src/pdf/certificado.js`) e repetido letra por letra em
+   `functions/test/pdf.test.js`, então mudar o texto é editar os dois e
+   rodar `npm test` (o teste também trava o corpo de 9,5 pt: se o texto
+   crescer a ponto de o corpo cair, ele avisa). O verso usa a mesma arte: o
+   JPEG entra uma vez no arquivo e é desenhado nas duas páginas, com o
+   título "CERTIFICADO" e o bloco de assinatura cobertos por retângulos da
+   cor do papel (`COBERTURAS_VERSO`), e a marca Caixa no mesmo lugar e com
+   a mesma regra da frente. Se o fundo mudar, as coberturas seguem as zonas
+   `título` e `assinatura`, e o teste renderiza o verso para conferir que
+   não sobra tinta da arte debaixo delas. Na frente, o texto da palestra
+   passou a dizer "em conjunto com a Universidade Caixa".
 
    **Assinatura**: vem impressa na arte, igual em todas as sessões. O campo
    "Signatário" saiu do admin, e o PDF não recebe mais esse dado; um valor
@@ -337,9 +352,9 @@ fica no repositório (o `.firebaserc` é ignorado pelo git).
    ```
    300 dpi cabe no limite de 400 KB do anexo: com qualidade 80 e croma
    4:2:0 a arte fica em ~223 KB, e o resto do PDF (fontes, logo Caixa,
-   texto) soma ~80 KB no pior caso de tamanho (cada campo no limite com
-   glifos todos diferentes, marca aprovada), ~303 KB no total. O teste
-   trava o fundo em até 250 KB, o que deixa ~70 KB de folga. O PDF embute
+   texto e verso) soma ~93 KB no pior caso de tamanho (cada campo no limite
+   com glifos todos diferentes, marca aprovada), ~315 KB no total. O teste
+   trava o fundo em até 250 KB, o que deixa ~57 KB de folga. O PDF embute
    o JPEG como veio, cobrindo a página toda.
 
    **Zonas de grafismo** (`ZONAS` em `functions/src/pdf/certificado.js`):

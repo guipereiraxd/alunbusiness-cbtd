@@ -27,6 +27,12 @@
  * Nenhuma linha encosta nos grafismos (ver ZONAS). Receita do fundo e o que
  * fazer se ele mudar: README da área (Deploy, passo 4).
  *
+ * Verso (segunda página, desde 14/12/2026): a mesma arte, com o título e a
+ * assinatura cobertos, e no lugar deles o título da palestra, os temas
+ * abordados e a minibio do palestrante, texto fixo do responsável do projeto
+ * (ver VERSO). O JPEG do fundo entra uma vez só e é desenhado nas duas
+ * páginas, então o verso quase não pesa no arquivo.
+ *
  * De propósito o certificado NÃO traz nível, respostas, e-mail, escola, carga
  * horária, assinatura manuscrita nem selo: a conclusão do diagnóstico prova
  * participação na dinâmica, não presença integral nem avaliação individual.
@@ -76,6 +82,13 @@ const CORES = {
   texto: rgb(0.0824, 0.0824, 0.1451), //   #151525  (texto corrido)
   apoio: rgb(0.322, 0.345, 0.4), //        #525866  (código; 7,1:1 sobre o papel)
   marcador: rgb(0.478, 0.51, 0.569), //    #7A8291  (marcador da marca pendente)
+  // Só no verso. Papel, azul e dourado medidos na própria arte em 14/12/2026:
+  // o papel tem média 254 nos três canais (faixa 251–255), e o azul e o
+  // dourado são a média das réguas do título "CERTIFICADO".
+  papel: rgb(0.9961, 0.9961, 0.9961), //   #FEFEFE  (cobre o título e a assinatura)
+  azul: rgb(0.0392, 0.2941, 0.9216), //    #0A4BEB  (marcadores e régua)
+  dourado: rgb(0.9294, 0.6667, 0.0863), // #EDAA16  (régua)
+  fio: rgb(0.835, 0.851, 0.878), //        #D5D9E0  (fio entre as colunas)
 };
 
 // ---------------------------------------------------------------------------
@@ -674,12 +687,12 @@ function caixaDaLinha(l) {
  * menos de FOLGA_ZONA de um grafismo da arte (cantos, logos, título,
  * assinatura). Lista vazia = lugar livre.
  */
-function invasoes(c) {
+function invasoes(c, zonas = ZONAS) {
   const erros = [];
   if (c.x0 < INTERIOR.x0 || c.x1 > INTERIOR.x1 || c.y0 < INTERIOR.y0 || c.y1 > INTERIOR.y1) {
     erros.push('fora da moldura');
   }
-  for (const z of ZONAS) {
+  for (const z of zonas) {
     if (c.x0 < z.x1 + FOLGA_ZONA && c.x1 > z.x0 - FOLGA_ZONA
       && c.y0 < z.y1 + FOLGA_ZONA && c.y1 > z.y0 - FOLGA_ZONA) {
       erros.push(`zona ${z.grafismo}`);
@@ -688,7 +701,7 @@ function invasoes(c) {
   return erros;
 }
 
-const livre = (linhas) => linhas.every((l) => invasoes(caixaDaLinha(l)).length === 0);
+const livre = (linhas, zonas = ZONAS) => linhas.every((l) => invasoes(caixaDaLinha(l), zonas).length === 0);
 
 // ---------------------------------------------------------------------------
 // Marca Caixa: no lugar do logo da arte, sob "Em parceria com a"
@@ -837,14 +850,16 @@ const DESLOCAMENTO_MAX = 48;
 const NOME_CONFORTAVEL = 28;
 
 function comporCorpo(d, f, areaTopo, areaBase) {
-  // Texto do PRD RF-09, em sequência com a abertura e o nome acima.
+  // Texto do PRD RF-09, em sequência com a abertura e o nome acima. Desde
+  // 14/12/2026 a parceira aparece como "Universidade Caixa" (pedido do
+  // responsável do projeto), na grafia da marca usada no resto da página.
   const palavrasCorpo = paraPalavras([
     { t: 'na palestra ', f: f.regular },
     { t: d.titulo, f: f.semibold },
     { t: ', realizada em ', f: f.regular },
     { t: d.dataTexto, f: f.regular, inteiro: true },
     {
-      t: ', em conjunto com a Caixa, contribuindo para a reflexão sobre o futuro '
+      t: ', em conjunto com a Universidade Caixa, contribuindo para a reflexão sobre o futuro '
         + 'da educação corporativa e dos ecossistemas de aprendizagem.',
       f: f.regular,
     },
@@ -1041,6 +1056,225 @@ function comporCorpo(d, f, areaTopo, areaBase) {
 }
 
 // ---------------------------------------------------------------------------
+// Verso: título da palestra, temas abordados e minibio do palestrante
+//
+// Texto fixo do responsável do projeto (14/12/2026), a pedido da Universidade
+// Caixa. Não vem da sessão nem do participante: o verso é igual em todos os
+// certificados. A página usa a mesma arte da frente (moldura, grafismos dos
+// cantos, faixa de logos e marca Caixa); o título "CERTIFICADO" e o bloco de
+// assinatura são cobertos com a cor do papel (COBERTURAS_VERSO), e o conteúdo
+// vai no espaço que sobra, alinhado à esquerda pela faixa de logos.
+//
+// Desenho: rótulo e título da palestra no alto, régua azul e dourada (as
+// cores das réguas do título da frente), e duas colunas: os temas à esquerda
+// e a minibio à direita, acima do grafismo do canto inferior direito. O corpo
+// é o maior da lista que cabe (ver CORPOS_VERSO); com este texto, 9,5 pt.
+// ---------------------------------------------------------------------------
+const VERSO = Object.freeze({
+  rotuloPalestra: 'PALESTRA',
+  palestra: 'Como a educação corporativa pode preparar as organizações para inflexões e cenários futuros?',
+  rotuloTemas: 'TEMAS ABORDADOS',
+  // [destaque, descrição]: o destaque sai em SemiBold, seguido de dois-pontos.
+  temas: Object.freeze([
+    ['Inovação e pensamento estratégico',
+      'a importância de questionar paradigmas e fazer escolhas diante de cenários de transformação.'],
+    ['Foresight estratégico e estudos de futuros',
+      'identificação de sinais, tendências, incertezas e oportunidades para antecipar mudanças.'],
+    ['Exponencialidade e novos modelos de negócio',
+      'como a aceleração tecnológica redefine mercados, comportamentos e vantagens competitivas.'],
+    ['Inteligência artificial e capacidades humanas',
+      'os desafios da atrofia cognitiva, do pensamento crítico e da preservação das competências '
+      + 'humanas na era da IA.'],
+    ['O futuro do trabalho e das organizações',
+      'o redesenho das estruturas organizacionais, dos modelos de gestão e das relações de trabalho '
+      + 'diante da IA agêntica.'],
+    ['O aprendizado ágil como competência estratégica',
+      'a capacidade de aprender, desaprender e reaprender como diferencial de pessoas e organizações.'],
+    ['A educação corporativa como regeneradora do negócio',
+      'a conexão entre estratégia empresarial, desenvolvimento de competências e criação de valor.'],
+    ['Maturidade dos ecossistemas de aprendizagem',
+      'modelos, características e caminhos para a evolução da educação corporativa, integrando '
+      + 'aprendizagem, desempenho e estratégia.'],
+    ['Liderança e cultura de aprendizagem',
+      'o papel dos líderes, dos mecanismos de incentivo e do mindset de crescimento na construção de '
+      + 'organizações preparadas para o futuro.'],
+  ].map((t) => Object.freeze(t))),
+  rotuloBio: 'SOBRE O PALESTRANTE',
+  // O nome abre a minibio em SemiBold; o resto segue em Regular.
+  bioNome: 'Guilherme Pereira',
+  bio: 'é Diretor de Inovação da Alun Business. É formado em Ciências Econômicas e pós-graduado em '
+    + 'Inovação e Empreendedorismo pela Stanford University. Possui MBA em Gestão Estratégica de '
+    + 'Negócios com extensão internacional na Babson College, especialização em Negócios em Mercados '
+    + 'Emergentes pela Harvard University, e extensão em Aceleração de Negócios Digitais pela Hyper '
+    + 'Island. Palestrante por 2 vezes no maior evento de tendências, criatividade e inovação do '
+    + 'mundo, o SXSW.',
+});
+
+// Retângulos da cor do papel que apagam, no verso, o que a arte traz só para
+// a frente: o título com as réguas e o bloco de assinatura. São as zonas
+// medidas, com 4 pt de sobra de cada lado para a franja clara do JPEG (o
+// teste do verso renderiza o fundo coberto e confere que não sobra tinta).
+const SOBRA_COBERTURA = 4;
+const COBERTURAS_VERSO = Object.freeze(['título', 'assinatura'].map((nome) => {
+  const z = zona(nome);
+  return Object.freeze({
+    grafismo: nome,
+    x0: z.x0 - SOBRA_COBERTURA,
+    y0: z.y0 - SOBRA_COBERTURA,
+    x1: z.x1 + SOBRA_COBERTURA,
+    y1: z.y1 + SOBRA_COBERTURA,
+  });
+}));
+// No verso só contam as zonas que continuam à vista.
+const ZONAS_VERSO = Object.freeze(ZONAS.filter((z) => !['título', 'assinatura'].includes(z.grafismo)));
+
+// Margens do conteúdo: da borda esquerda da tinta do logo Alun (x 74,4) à
+// borda direita do logo Caixa (705 + 125,3/2 ≈ 767,7), do respiro abaixo da
+// faixa de logos (que termina em y 487) até VERSO_BASE, ~29 pt acima da
+// moldura (y 25). Com este texto os temas terminam em y ~82.
+const VERSO_X0 = 74.5;
+const VERSO_X1 = 767.5;
+const VERSO_TOPO = zona('logos').y0 - 34;
+const VERSO_BASE = 54;
+// Colunas: temas à esquerda (com o recuo do marcador) e minibio à direita.
+const VERSO_COLUNAS = Object.freeze({
+  temas: Object.freeze({ x0: VERSO_X0, x1: 498 }),
+  bio: Object.freeze({ x0: 534, x1: VERSO_X1 }),
+  fio: 516,
+});
+const RECUO_TEMA = 13;
+// Rótulos em maiúsculas espacejadas, como o "CÓDIGO" da frente. O
+// espacejamento fica em 0,08 em: a partir de 0,1 o pdftotext (e quem copia o
+// texto do PDF) passa a ler cada letra como uma palavra ("PAL EST RA").
+const T_ROTULO_VERSO = 7.5;
+const TRK_ROTULO_VERSO = 0.08;
+// Título da palestra: o maior corpo que cabe em até duas linhas.
+const CORPOS_TITULO_VERSO = Object.freeze([17, 16, 15, 14, 13, 12]);
+const ENTRELINHA_TITULO_VERSO = 1.24;
+// Corpo dos temas e da minibio, do maior para o menor.
+const CORPOS_VERSO = Object.freeze([10, 9.5, 9, 8.5, 8, 7.5, 7]);
+const ENTRELINHA_VERSO = 1.46;
+// Espessura das réguas do título da frente, medida na arte.
+const REGUA_VERSO = Object.freeze({ espessura: 1.2, azul: 44, vao: 6 });
+
+function comporVerso(f) {
+  const linhas = [];
+  const retangulos = [];
+  const largura = VERSO_X1 - VERSO_X0;
+  // Rótulo com o topo das maiúsculas em `topo`; devolve a base da descendente.
+  const rotulo = (lista, texto, x, topo) => {
+    const l = linhaEm([{ t: texto, f: f.semibold, cor: CORES.apoio }], x, topo - CAP * T_ROTULO_VERSO,
+      T_ROTULO_VERSO, 'verso-rotulo', TRK_ROTULO_VERSO);
+    lista.push(l);
+    return l.y - DESC * T_ROTULO_VERSO;
+  };
+
+  // Cabeçalho: rótulo, título da palestra e régua.
+  let y = rotulo(linhas, VERSO.rotuloPalestra, VERSO_X0, VERSO_TOPO) - 8;
+  const palavrasTitulo = paraPalavras([{ t: VERSO.palestra, f: f.semibold }]);
+  let tTitulo = CORPOS_TITULO_VERSO[CORPOS_TITULO_VERSO.length - 1];
+  let linhasTitulo = quebrarEquilibrado(palavrasTitulo, tTitulo, largura);
+  for (const t of CORPOS_TITULO_VERSO) {
+    const q = quebrarEquilibrado(palavrasTitulo, t, largura);
+    if (q.length <= 2) {
+      tTitulo = t;
+      linhasTitulo = q;
+      break;
+    }
+  }
+  y -= CAP * tTitulo;
+  linhasTitulo.forEach((linha, i) => {
+    if (i > 0) y -= tTitulo * ENTRELINHA_TITULO_VERSO;
+    linhas.push(linhaEm(pintar(montarTrechos(linha), CORES.tinta), VERSO_X0, y, tTitulo, 'verso-titulo'));
+  });
+  y -= DESC * tTitulo + 17;
+  retangulos.push(
+    { papel: 'regua', x: VERSO_X0, y: y - REGUA_VERSO.espessura, largura: REGUA_VERSO.azul, altura: REGUA_VERSO.espessura, cor: CORES.azul },
+    {
+      papel: 'regua',
+      x: VERSO_X0 + REGUA_VERSO.azul + REGUA_VERSO.vao,
+      y: y - REGUA_VERSO.espessura,
+      largura: largura - REGUA_VERSO.azul - REGUA_VERSO.vao,
+      altura: REGUA_VERSO.espessura,
+      cor: CORES.dourado,
+    },
+  );
+  const topoColunas = y - REGUA_VERSO.espessura - 24;
+
+  // Colunas: o maior corpo em que temas e minibio cabem acima de VERSO_BASE,
+  // com cada linha livre das zonas que continuam à vista no verso.
+  const colTemas = VERSO_COLUNAS.temas;
+  const colBio = VERSO_COLUNAS.bio;
+  const palavrasBio = paraPalavras([
+    { t: VERSO.bioNome, f: f.semibold },
+    { t: ` ${VERSO.bio}`, f: f.regular },
+  ]);
+  const palavrasTemas = VERSO.temas.map(([destaque, descricao]) => paraPalavras([
+    { t: `${destaque}:`, f: f.semibold },
+    { t: ` ${descricao}`, f: f.regular },
+  ]));
+  const colorir = (linha) => montarTrechos(linha)
+    .map((tr) => ({ ...tr, cor: tr.f === f.semibold ? CORES.tinta : CORES.texto }));
+  const montar = (t) => {
+    const lh = t * ENTRELINHA_VERSO;
+    const vaoTema = t * 0.66;
+    const ls = [];
+    const rs = [];
+    const lado = Math.round(t * 0.34 * 10) / 10;
+    let yt = rotulo(ls, VERSO.rotuloTemas, colTemas.x0, topoColunas) - 11;
+    palavrasTemas.forEach((palavrasTema, i) => {
+      if (i > 0) yt -= vaoTema;
+      yt -= CAP * t;
+      rs.push({ papel: 'marcador', x: colTemas.x0, y: yt + (CAP * t - lado) / 2, largura: lado, altura: lado, cor: CORES.azul });
+      quebrarGuloso(palavrasTema, t, colTemas.x1 - colTemas.x0 - RECUO_TEMA).forEach((linha, j) => {
+        if (j > 0) yt -= lh;
+        ls.push(linhaEm(colorir(linha), colTemas.x0 + RECUO_TEMA, yt, t, 'verso-tema'));
+      });
+      yt -= DESC * t;
+    });
+    let yb = rotulo(ls, VERSO.rotuloBio, colBio.x0, topoColunas) - 11;
+    yb -= CAP * t;
+    quebrarGuloso(palavrasBio, t, colBio.x1 - colBio.x0).forEach((linha, j) => {
+      if (j > 0) yb -= lh;
+      ls.push(linhaEm(colorir(linha), colBio.x0, yb, t, 'verso-bio'));
+    });
+    yb -= DESC * t;
+    return { linhas: ls, retangulos: rs, baseTemas: yt, baseBio: yb, corpo: t };
+  };
+  const cabe = (m) => Math.min(m.baseTemas, m.baseBio) >= VERSO_BASE && livre([...linhas, ...m.linhas], ZONAS_VERSO);
+  let colunas = null;
+  for (const t of CORPOS_VERSO) {
+    const m = montar(t);
+    if (cabe(m)) {
+      colunas = m;
+      break;
+    }
+  }
+  // Inalcançável com o texto de VERSO (o teste trava o corpo escolhido); fica
+  // para o envio nunca falhar se alguém aumentar o texto: desenha no menor
+  // corpo e marca o plano.
+  const transbordou = !colunas;
+  if (!colunas) colunas = montar(CORPOS_VERSO[CORPOS_VERSO.length - 1]);
+  linhas.push(...colunas.linhas);
+  retangulos.push(...colunas.retangulos);
+  // Fio entre as colunas, do alto dos rótulos à base da coluna mais baixa.
+  const baseFio = Math.max(VERSO_BASE, Math.min(colunas.baseTemas, colunas.baseBio));
+  retangulos.push({ papel: 'fio', x: VERSO_COLUNAS.fio - 0.3, y: baseFio, largura: 0.6, altura: topoColunas - baseFio, cor: CORES.fio });
+  return {
+    linhas,
+    retangulos,
+    coberturas: COBERTURAS_VERSO,
+    tTitulo,
+    linhasTitulo: linhasTitulo.length,
+    corpo: colunas.corpo,
+    baseTemas: colunas.baseTemas,
+    baseBio: colunas.baseBio,
+    topoColunas,
+    transbordou,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Página
 // ---------------------------------------------------------------------------
 
@@ -1067,6 +1301,9 @@ function comporLayout(d, f, marcaPng) {
     transbordou: corpo.transbordou === true,
     agradecimentoOmitido: corpo.agradecimentoOmitido === true,
     linhas: [...marca.linhas, ...corpo.linhas, ...rodape.linhas],
+    // Segunda página. A marca Caixa (logo ou marcador) se repete nela, no
+    // mesmo lugar; as linhas do marcador entram de novo no desenho.
+    verso: comporVerso(f),
   };
 }
 
@@ -1129,26 +1366,48 @@ async function gerarCertificado(dados = {}, opcoes = {}) {
   const fundo = await doc.embedJpg(bytes.fundo);
   pagina.drawImage(fundo, { x: 0, y: 0, width: LARGURA, height: ALTURA });
 
-  // Marca Caixa sob "Em parceria com a": arquivo oficial ou marcador.
+  // Marca Caixa sob "Em parceria com a": arquivo oficial ou marcador. A
+  // imagem entra uma vez no arquivo e é desenhada nas duas páginas.
   const { marca } = layout;
-  if (marca.caixa) {
-    const img = await doc.embedPng(marcaPng);
-    pagina.drawImage(img, { x: marca.caixa.x, y: marca.caixa.y, width: marca.caixa.largura, height: marca.caixa.altura });
-  } else {
-    pagina.drawRectangle({
-      x: marca.marcador.x, y: marca.marcador.y, width: marca.marcador.largura, height: marca.marcador.altura,
-      borderColor: CORES.marcador, borderWidth: 0.8, borderDashArray: [3, 2.5],
-    });
-  }
-
-  // Textos: marcador, bloco central e rodapé.
-  for (const l of layout.linhas) {
-    let x = l.x;
-    for (const tr of l.trechos) {
-      desenhar(pagina, tr.f, tr.t, x, l.y, l.tamanho, tr.cor, l.tracking);
-      x += medir(tr.f, tr.t, l.tamanho, l.tracking);
+  const imgMarca = marca.caixa ? await doc.embedPng(marcaPng) : null;
+  const desenharMarca = (pg) => {
+    if (imgMarca) {
+      pg.drawImage(imgMarca, { x: marca.caixa.x, y: marca.caixa.y, width: marca.caixa.largura, height: marca.caixa.altura });
+    } else {
+      pg.drawRectangle({
+        x: marca.marcador.x, y: marca.marcador.y, width: marca.marcador.largura, height: marca.marcador.altura,
+        borderColor: CORES.marcador, borderWidth: 0.8, borderDashArray: [3, 2.5],
+      });
     }
+  };
+  const desenharLinhas = (pg, linhas) => {
+    for (const l of linhas) {
+      let x = l.x;
+      for (const tr of l.trechos) {
+        desenhar(pg, tr.f, tr.t, x, l.y, l.tamanho, tr.cor, l.tracking);
+        x += medir(tr.f, tr.t, l.tamanho, l.tracking);
+      }
+    }
+  };
+
+  // Frente. Textos: marcador, bloco central e rodapé.
+  desenharMarca(pagina);
+  desenharLinhas(pagina, layout.linhas);
+
+  // Verso: o mesmo fundo (o mesmo objeto de imagem, sem pesar de novo no
+  // arquivo), as coberturas da cor do papel sobre o título e a assinatura da
+  // arte, a marca Caixa e o conteúdo fixo.
+  const { verso } = layout;
+  const paginaVerso = doc.addPage([LARGURA, ALTURA]);
+  paginaVerso.drawImage(fundo, { x: 0, y: 0, width: LARGURA, height: ALTURA });
+  for (const c of verso.coberturas) {
+    paginaVerso.drawRectangle({ x: c.x0, y: c.y0, width: c.x1 - c.x0, height: c.y1 - c.y0, color: CORES.papel });
   }
+  desenharMarca(paginaVerso);
+  for (const r of verso.retangulos) {
+    paginaVerso.drawRectangle({ x: r.x, y: r.y, width: r.largura, height: r.altura, color: r.cor });
+  }
+  desenharLinhas(paginaVerso, [...marca.linhas, ...verso.linhas]);
 
   return doc.save({ useObjectStreams: true });
 }
@@ -1188,5 +1447,14 @@ module.exports = {
     MARCA,
     ROD,
     PROPORCAO_CAIXA,
+    VERSO,
+    ZONAS_VERSO,
+    COBERTURAS_VERSO,
+    VERSO_X0,
+    VERSO_X1,
+    VERSO_TOPO,
+    VERSO_BASE,
+    VERSO_COLUNAS,
+    COR_PAPEL: CORES.papel,
   },
 };
