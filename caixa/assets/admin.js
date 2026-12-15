@@ -88,17 +88,74 @@
   }
   function num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
   function fmtInt(v) { v = num(v); return v == null ? "—" : v.toLocaleString("pt-BR"); }
-  // Média 1–4 com duas casas sem contradizer o nível (cortes 1,5 · 2,5 · 3,5
-  // na média NÃO arredondada): se o arredondado cairia em outro nível, mostra
-  // o corte − 0,01 (2,497 → "2,49", não "2,50 · Nível 2"). Mesma regra de
-  // G.media (graficos.js) e de mediaExibicao (functions/src/motor/pontuacao.js).
-  function fmtMedia(v) {
+  /* Régua de cada sessão. Cortes, faixas e pesos são da pontuação congelada
+     na sessão e chegam prontos do servidor (VISAO.escala). Esta página mostra
+     várias sessões (painel, histórico, comparação): toda média é arredondada
+     e toda dimensão é classificada com a escala da PRÓPRIA sessão, passada a
+     cada chamada; não existe "escala atual" guardada.
+     - sem escala (servidor anterior) ou com a pont-v1: a régua de sempre
+       (1,5 · 2,5 · 3,5), com os mesmos números e textos;
+     - SEM_REGUA: o servidor não mandou a régua de uma sessão que não é
+       pont-v1 (resumos do histórico). Aí a média sai com duas casas, sem
+       ajuste de corte, e o nível é só o que o servidor mandou. */
+  var CORTES_V1 = [1.5, 2.5, 3.5], SEM_REGUA = { semRegua: true };
+  function escalaNova(escala) {
+    if (!escala || typeof escala !== "object" || escala === SEM_REGUA || escala.pontuacao === "pont-v1") return null;
+    var c = escala.cortes;
+    return Array.isArray(c) && c.length === 3 && c.every(function (x) { return num(x) != null; }) &&
+      c[0] > 1 && c[0] < c[1] && c[1] < c[2] && c[2] < 4 ? escala : null;
+  }
+  function cortesDe(escala) {
+    if (escala === SEM_REGUA) return null;
+    var e = escalaNova(escala);
+    return e ? e.cortes : CORTES_V1;
+  }
+  // Nível da média pelos cortes da sessão, aplicados à média NÃO arredondada
+  // (a média igual ao corte já é o nível de cima). Só para pintar a dimensão:
+  // o nível geral de cada grupo vem do servidor. Sem régua, null.
+  function nivelDaMedia(m, escala) {
+    var c = cortesDe(escala);
+    if (!c || num(m) == null) return null;
+    return m < c[0] ? 1 : m < c[1] ? 2 : m < c[2] ? 3 : 4;
+  }
+  // Média 1–4 com duas casas sem contradizer o nível (cortes da sessão na
+  // média NÃO arredondada): se o arredondado cairia em outro nível, mostra
+  // o corte − 0,01 (2,497 → "2,49" na pont-v1, não "2,50 · Nível 2"; 2,746 →
+  // "2,74" na pont-v2). Mesma regra de G.media (graficos.js) e de
+  // mediaExibicao (functions/src/motor/pontuacao.js).
+  function fmtMedia(v, escala) {
     v = num(v);
     if (v == null) return "—";
-    var nivel = function (m) { return m < 1.5 ? 1 : m < 2.5 ? 2 : m < 3.5 ? 3 : 4; };
+    var c = cortesDe(escala);
     var r = Math.round(v * 100) / 100;
-    if (nivel(r) !== nivel(v)) r = [1.5, 2.5, 3.5][nivel(v) - 1] - 0.01;
+    if (c && nivelDaMedia(r, escala) !== nivelDaMedia(v, escala)) r = c[nivelDaMedia(v, escala) - 1] - 0.01;
     return r.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  // "1,5" e "1,75": as casas que o corte tem, no mínimo uma.
+  function corteTexto(c) {
+    return c.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+  }
+  function cortesTexto(escala) {
+    var e = escalaNova(escala);
+    if (e && typeof e.cortesTexto === "string" && e.cortesTexto) return e.cortesTexto;
+    return (cortesDe(escala) || []).map(corteTexto).join(" · ");
+  }
+  function comPesos(escala) { var e = escalaNova(escala); return !!(e && e.comPesos === true); }
+  // "peso 2", "peso 3" para a dimensão (coluna da VISAO); vazio na sessão sem
+  // pesos e na dimensão de peso 1, que não leva rótulo.
+  function rotuloPeso(coluna, escala) {
+    var p = comPesos(escala) && coluna ? num(coluna.peso) : null;
+    return p != null && p > 0 && p !== 1 ? "peso " + p.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) : "";
+  }
+  /* Régua de um resumo do histórico (item de historico.listar ou ponto de
+     historico.comparar). O servidor manda `escala` (id da pontuação e
+     cortes) em cada resumo, e é ela que vale. Resumo de servidor anterior,
+     sem `escala`: só a pont-v1 (ou sessão sem versão, que o servidor lê pela
+     pont-v1) tem régua conhecida aqui; as demais ficam SEM_REGUA. */
+  function escalaDoResumo(x) {
+    if (x && x.escala && typeof x.escala === "object") return x.escala;
+    var id = x && x.versoes ? x.versoes.pontuacao : null;
+    return id == null || id === "pont-v1" ? null : SEM_REGUA;
   }
   function fmtPct(v) {
     v = num(v);
@@ -147,7 +204,6 @@
     return String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
       .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
   }
-  function nivelDaMedia(m) { return m < 1.5 ? 1 : m < 2.5 ? 2 : m < 3.5 ? 3 : 4; }
   // Atraso do certificado: mesmos limites e padrão do servidor
   // (POLITICA.atrasoCertificado* em functions/src/config.js).
   var ATRASO_PADRAO = 1, ATRASO_MIN = 1, ATRASO_MAX = 1440;
@@ -2465,7 +2521,7 @@
     h += '<section class="cxa-sec" aria-labelledby="pn-h-pulso"><h2 id="pn-h-pulso">Pulso</h2><div class="cxa-kpis">' +
       kpi(rotResp, p.respostas == null ? "—" : fmtInt(p.respostas), "") +
       kpi("Escolas com respostas", fmtInt(p.escolasComRespostas), "de " + fmtInt(p.escolasConfiguradas) + " configuradas") +
-      kpi("Maturidade média (1–4)", p.media == null ? "—" : fmtMedia(p.media),
+      kpi("Maturidade média (1–4)", p.media == null ? "—" : fmtMedia(p.media, v.escala),
           p.media == null ? p.mensagem || "Aguardando participantes" : "Nível " + p.nivel + (nomes[p.nivel] ? " · " + nomes[p.nivel] : ""));
     if (p.meta && p.meta.valor) {
       var pr = num(p.meta.progresso), pct = pr == null ? null : pr * 100; // fração de respostas/meta (pode passar de 1)
@@ -2477,6 +2533,13 @@
     h += "</div>";
     if (ritmo && ritmo.anomalo) h += htmlAlertaRitmo(ritmo, ses);
     h += '<p class="cxa-nota">As estatísticas da Caixa somam todas as escolas com respostas. Não há número mínimo por escola: em escolas com poucas respostas, os números podem refletir as percepções de uma única pessoa.</p>';
+    // Regra da média e do nível em sessão com régua própria (VISAO.escala);
+    // na pont-v1 e com servidor sem escala, nada muda nesta seção.
+    var regua = escalaNova(v.escala);
+    if (regua) {
+      h += '<p class="cxa-nota">' + esc((comPesos(regua) ? "Média com pesos (" + (typeof regua.pesosTexto === "string" && regua.pesosTexto ? regua.pesosTexto : "indicados em cada dimensão") + ") · nível" : "Nível") +
+        " pelos cortes " + cortesTexto(regua) + " aplicados à média não arredondada.") + "</p>";
+    }
     h += '<p class="cxa-meta">Sessão ' + esc(ses.titulo || "") + " · " + esc(fmtDia(ses.data)) + " · " + esc(rotuloStatus(ses.status)) +
       " · modo " + (ses.modo === "nominal" ? "nominal" : "anônimo") + " · revisão " + esc(v.revisao != null ? v.revisao : "—") +
       " · agregado calculado em " + esc(fmtDataHora(v.atualizadoEm)) + "</p></section>";
@@ -2569,7 +2632,7 @@
       var pc = d && d.percentuais ? d.percentuais : null;
       h += '<tr><th scope="row">' + esc(e.rotulo || e.chave) + "</th><td>" + chip(st[0], st[1]) +
         (ok && e.amostraLimitada ? " " + chip("amostra limitada", "aviso") : "") + "</td>" +
-        "<td>" + (ok ? esc(fmtInt(e.n)) : "—") + "</td><td>" + (ok ? esc(fmtMedia(e.media)) : "—") + "</td>" +
+        "<td>" + (ok ? esc(fmtInt(e.n)) : "—") + "</td><td>" + (ok ? esc(fmtMedia(e.media, v.escala)) : "—") + "</td>" +
         "<td>" + (ok && e.nivel ? "N" + esc(e.nivel) : "—") + "</td>" +
         [0, 1, 2, 3].map(function (i) { return "<td>" + (pc ? esc(fmtPct(pc[i])) : "—") + "</td>"; }).join("") +
         "<td>" + (pc ? miniBarra(pc) : "—") + "</td>" +
@@ -2598,10 +2661,11 @@
         (originais[n] ? ' <small lang="en">(' + esc(originais[n]) + ")</small>" : "") + "</li>";
     }).join("") + "</ul>";
   }
-  function celulaDim(m, forte, fragil) {
+  // escala: a VISAO.escala da sessão da célula (cor e arredondamento)
+  function celulaDim(m, forte, fragil, escala) {
     if (num(m) == null) return '<td class="cxa-cel-sup"><span aria-hidden="true">—</span><span class="vh">sem dado</span></td>';
-    var n = nivelDaMedia(m);
-    return '<td class="cxa-cel"><span class="cxa-sw cxa-n' + n + '" aria-hidden="true"></span>' + esc(fmtMedia(m)) +
+    var n = nivelDaMedia(m, escala);
+    return '<td class="cxa-cel"><span class="cxa-sw cxa-n' + n + '" aria-hidden="true"></span>' + esc(fmtMedia(m, escala)) +
       '<span class="vh"> (nível ' + n + ")</span>" +
       (forte ? '<span class="cxa-marca" aria-hidden="true">▲</span><span class="vh">, entre as mais fortes</span>' : "") +
       (fragil ? '<span class="cxa-marca" aria-hidden="true">▼</span><span class="vh">, entre as mais frágeis</span>' : "") + "</td>";
@@ -2611,11 +2675,15 @@
     var h = '<section class="cxa-sec" aria-labelledby="pn-h-dim"><h2 id="pn-h-dim">Dez dimensões (Q01–Q10)</h2>';
     if (!cols.length) return h + htmlVazio("Sem dimensões nesta visão.") + "</section>";
     h += '<div class="cxa-tabela cxa-tabela--alta"><table class="cxa-tab cxa-tab--num cxa-tab--mapa"><caption class="vh">Média por dimensão; células sem dado não têm valor nem cor</caption><thead><tr><th scope="col">Grupo</th>' +
-      cols.map(function (c) { return '<th scope="col"><abbr title="' + esc(c.titulo) + '">' + esc(c.codigo) + "</abbr></th>"; }).join("") + "</tr></thead><tbody>";
+      cols.map(function (c) {
+        // em sessão com pesos, o peso da dimensão na média geral (peso 1 não leva rótulo)
+        var peso = rotuloPeso(c, v.escala);
+        return '<th scope="col"><abbr title="' + esc(c.titulo) + '">' + esc(c.codigo) + "</abbr>" + (peso ? " <small>" + esc(peso) + "</small>" : "") + "</th>";
+      }).join("") + "</tr></thead><tbody>";
     function linha(rotulo, medias, dest) {
       var f = (dest && dest.fortes) || [], fr = (dest && dest.frageis) || [];
       return '<tr><th scope="row">' + esc(rotulo) + "</th>" + cols.map(function (c) {
-        return celulaDim(medias ? medias[c.codigo] : null, f.indexOf(c.codigo) >= 0, fr.indexOf(c.codigo) >= 0);
+        return celulaDim(medias ? medias[c.codigo] : null, f.indexOf(c.codigo) >= 0, fr.indexOf(c.codigo) >= 0, v.escala);
       }).join("") + "</tr>";
     }
     h += linha("Caixa (ponderada)", d.caixa, d.destaquesCaixa);
@@ -2623,6 +2691,11 @@
     var nomes = {}; (v.niveis || []).forEach(function (n) { nomes[n.nivel] = n.nome; });
     h += "</tbody></table></div>" + legendaNiveis(nomes, originaisNiveis(v)) +
       '<p class="cxa-nota">▲ duas dimensões mais fortes · ▼ três mais frágeis (empate pelo código). Diferenças pequenas não são evidência robusta.</p>';
+    var en = escalaNova(v.escala);
+    if (en) {
+      h += '<p class="cxa-nota">' + esc("Cor pelo nível da média da dimensão (cortes " + cortesTexto(en) + ")." +
+        (comPesos(en) ? " O peso ao lado do código vale para a média geral, não para a cor." : "")) + "</p>";
+    }
     return h + "</section>";
   }
   function htmlFaixa(f, m) {
@@ -2687,9 +2760,10 @@
     }
     return h + '<p class="cxa-nota">Hipótese de evolução da capacidade de capturar e demonstrar valor: maturidade não é causa matemática de ROI. Não some nem pondere ROI entre escolas.</p></section>';
   }
-  function htmlRec(rec, idDet, titulo, aberto) {
+  // escala: a VISAO.escala da sessão das recomendações (arredondamento das médias)
+  function htmlRec(rec, idDet, titulo, aberto, escala) {
     var h = '<details class="cxa-det" id="' + idDet + '"' + (aberto ? " open" : "") + "><summary>" + esc(titulo) +
-      (rec ? " · nível " + esc(rec.nivel) + " · média " + esc(fmtMedia(rec.media)) + " · n = " + esc(fmtInt(rec.n)) : " · sem respostas") + "</summary>";
+      (rec ? " · nível " + esc(rec.nivel) + " · média " + esc(fmtMedia(rec.media, escala)) + " · n = " + esc(fmtInt(rec.n)) : " · sem respostas") + "</summary>";
     if (!rec) return h + htmlVazio("Sem recomendações: grupo sem respostas.") + "</details>";
     var pr = rec.prioridades || [];
     if (!pr.length) h += htmlVazio("Nenhuma prioridade calculada.");
@@ -2705,7 +2779,7 @@
           });
           return '<tr><th scope="row">' + esc(p.dimensao) + (p.titulo ? " · " + esc(p.titulo) : "") +
             (p.consolidacao ? " " + chip("consolidação", "info") : "") + (p.porQueAgora ? "<small>" + esc(p.porQueAgora) + "</small>" : "") + "</th>" +
-            "<td>" + esc(fmtMedia(p.media)) + "</td><td>N" + esc(p.nivelDimensao) + " → N" + esc(p.alvo) + "</td>" +
+            "<td>" + esc(fmtMedia(p.media, escala)) + "</td><td>N" + esc(p.nivelDimensao) + " → N" + esc(p.alvo) + "</td>" +
             '<td><ul class="cxa-praticas">' + (p.praticas || []).map(function (x) {
               return "<li><b>" + esc(x.id) + "</b> " + esc(x.texto || "") + "</li>";
             }).join("") + "</ul>" +
@@ -2719,12 +2793,16 @@
   }
   function htmlRecomendacoes(v, rot) {
     var r = v.recomendacoes || {}, por = r.porEscola || {};
+    // Limite "abaixo do nível 4" da régua da sessão (3,5 na pont-v1 e com
+    // servidor sem VISAO.escala).
+    var en = escalaNova(v.escala);
+    var corteRec = en ? corteTexto(num(en.corteRecomendacao) != null ? en.corteRecomendacao : en.cortes[2]) : "3,5";
     var h = '<section class="cxa-sec" aria-labelledby="pn-h-rec"><h2 id="pn-h-rec">Próximos passos</h2>' +
-      '<p class="cxa-nota">Algoritmo determinístico (sem IA): até três dimensões prioritárias abaixo de 3,5, com práticas do nível seguinte. São hipóteses a validar com a escola.</p>' +
-      htmlRec(r.caixa, "pn-det-rec-caixa", "Caixa (médias gerais)", ST.painel.abertos["pn-det-rec-caixa"] !== false);
+      '<p class="cxa-nota">Algoritmo determinístico (sem IA): até três dimensões prioritárias abaixo de ' + esc(corteRec) + ', com práticas do nível seguinte. São hipóteses a validar com a escola.</p>' +
+      htmlRec(r.caixa, "pn-det-rec-caixa", "Caixa (médias gerais)", ST.painel.abertos["pn-det-rec-caixa"] !== false, v.escala);
     (v.escolas || []).forEach(function (e) {
       if (e.status !== "elegivel") return;
-      h += htmlRec(por[e.chave] || null, "pn-det-rec-" + String(e.chave).replace(/[^A-Za-z0-9_-]/g, "_"), e.rotulo || e.chave, false);
+      h += htmlRec(por[e.chave] || null, "pn-det-rec-" + String(e.chave).replace(/[^A-Za-z0-9_-]/g, "_"), e.rotulo || e.chave, false, v.escala);
     });
     var cat = v.catalogo || [];
     if (cat.length) {
@@ -3737,7 +3815,7 @@
         var comResp = x.escolasComRespostas != null ? x.escolasComRespostas : x.escolasElegiveis;
         return '<tr><th scope="row">' + esc(x.titulo || x.sessaoId) + "</th><td>" + esc(fmtDia(x.data)) + "</td><td>" + (x.status ? chipStatus(x.status) : "—") + "</td>" +
           "<td>" + resp + "</td><td>" + esc(fmtInt(comResp)) + "</td>" +
-          "<td>" + (c ? esc(fmtMedia(c.media)) : "—") + "</td><td>" + (c && c.nivel ? "N" + esc(c.nivel) : "—") + "</td>" +
+          "<td>" + (c ? esc(fmtMedia(c.media, escalaDoResumo(x))) : "—") + "</td><td>" + (c && c.nivel ? "N" + esc(c.nivel) : "—") + "</td>" +
           [0, 1, 2, 3].map(function (i) { return "<td>" + (pc ? esc(fmtPct(pc[i])) : "—") + "</td>"; }).join("") +
           "<td><code>" + esc(vs.questionario || "—") + "</code> · <code>" + esc(vs.pontuacao || "—") + "</code></td></tr>";
       }).join("") + "</tbody></table></div>" +
@@ -3781,7 +3859,7 @@
       pontos.map(function (p) {
         var pc = p.distribuicao && p.distribuicao.percentuais, vs = p.versoes || {};
         return '<tr><th scope="row">' + esc(p.titulo || p.sessaoId) + "</th><td>" + esc(fmtDia(p.data)) + "</td><td>" + esc(STATUS_PONTO[p.escolaStatus] || p.escolaStatus || "—") + "</td>" +
-          "<td>" + (p.n == null ? "—" : esc(fmtInt(p.n))) + "</td><td>" + esc(fmtMedia(p.media)) + "</td><td>" + (p.nivel ? "N" + esc(p.nivel) : "—") + "</td>" +
+          "<td>" + (p.n == null ? "—" : esc(fmtInt(p.n))) + "</td><td>" + esc(fmtMedia(p.media, escalaDoResumo(p))) + "</td><td>" + (p.nivel ? "N" + esc(p.nivel) : "—") + "</td>" +
           [0, 1, 2, 3].map(function (i) { return "<td>" + (pc ? esc(fmtPct(pc[i])) : "—") + "</td>"; }).join("") +
           "<td><code>" + esc(vs.questionario || "—") + "</code> · <code>" + esc(vs.pontuacao || "—") + "</code></td></tr>";
       }).join("") + "</tbody></table></div>";

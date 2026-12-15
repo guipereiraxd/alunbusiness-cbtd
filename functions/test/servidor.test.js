@@ -687,6 +687,27 @@ test("painel: agregado velho quando há submissão mais nova ou exclusão", () =
   assert.equal(painel.agregadoVelho({ agregado: { baseAtualizadoEm: null }, ultimaAtualizacaoMs: null }), false, "sessão sem respostas");
 });
 
+test("painel: em regra com pesos, bloco com respostas e sem a soma dos quadrados com pesos é agregado velho", () => {
+  const { obterRegra } = require("../src/motor/pontuacao");
+  const V1 = obterRegra("pont-v1");
+  const V2 = obterRegra("pont-v2");
+  const bloco = (extra = {}) => ({ n: 2, soma: 60, somaQuadTotais: 1800, ...extra });
+  const ag = (porEscola) => ({ baseAtualizadoEm: 1000, geracao: 0, porEscola });
+  const velho = (agregado, regra) => painel.agregadoVelho({ agregado, ultimaAtualizacaoMs: 1000, geracaoSessao: 0, regra });
+  // Gravado por função que não conhece a pont-v2 (publicação parcial): refaz.
+  assert.equal(velho(ag({ esc_a: bloco() }), V2), true);
+  assert.equal(velho(ag({ esc_a: bloco({ somaQuadTotaisPesos: 5202 }), esc_b: bloco() }), V2), true, "basta um bloco sem o campo");
+  assert.equal(velho(ag({ esc_a: bloco({ somaQuadTotaisPesos: "5202" }) }), V2), true, "campo que não é inteiro não serve");
+  // Completo, vazio ou sem blocos: nada a refazer.
+  assert.equal(velho(ag({ esc_a: bloco({ somaQuadTotaisPesos: 5202 }) }), V2), false);
+  assert.equal(velho(ag({ esc_a: { n: 0 } }), V2), false);
+  assert.equal(velho(ag({}), V2), false);
+  assert.equal(velho({ baseAtualizadoEm: 1000, geracao: 0 }, V2), false);
+  // Sessão pont-v1 e chamada sem regra: como sempre, o campo não existe e não é exigido.
+  assert.equal(velho(ag({ esc_a: bloco() }), V1), false);
+  assert.equal(velho(ag({ esc_a: bloco() }), undefined), false);
+});
+
 test("painel: gravação monotônica do agregado", () => {
   assert.equal(painel.podeSobrescrever(null, { geracao: 0, baseAtualizadoEm: 5 }), true);
   assert.equal(painel.podeSobrescrever({ geracao: 0, baseAtualizadoEm: 5 }, { geracao: 0, baseAtualizadoEm: 5 }), true);
@@ -760,7 +781,9 @@ test("util: textoLimpo e normalização de espaços", () => {
 // Público: rascunho e contrato de silêncio
 // ---------------------------------------------------------------------------
 
-const VERSAO_Q = conteudoQ.QUESTIONARIO_ATUAL;
+// Por extenso: estes testes são a referência do q-caixa-v2 com a pont-v1 (a
+// sessão aberta em produção), não da versão atual do código.
+const VERSAO_Q = "q-caixa-v2";
 
 test("público: ordem embaralhada cobre as 10 perguntas com as 4 opções", () => {
   const ordem = publico.montarOrdem(VERSAO_Q);
@@ -1368,12 +1391,12 @@ test("admin: exportar.pdf sai só pela caixaRelatorio, de sessão que abriu, no 
 
 function submissaoCompleta(escolaId, pts, atualizadoEmMs) {
   const { pontuar } = require("../src/motor/pontuacao");
-  const q = conteudoQ.QUESTIONARIOS[conteudoQ.QUESTIONARIO_ATUAL];
+  const q = conteudoQ.QUESTIONARIOS[VERSAO_Q];
   const sel = {};
   q.perguntas.forEach((p, i) => {
     sel[p.codigo] = p.opcoes.find((o) => o.pontos === pts[i]).id;
   });
-  const r = pontuar(conteudoQ.QUESTIONARIO_ATUAL, sel);
+  const r = pontuar(VERSAO_Q, sel);
   assert.equal(r.ok, true);
   return { escolaId, respostas: r.respostas, total: r.total, nivel: r.nivel, valida: true, atualizadoEm: util.ts(atualizadoEmMs) };
 }
@@ -1984,15 +2007,18 @@ test("admin: benchmark novo aceita modelo de origem opcional e saneado; a listag
   });
 });
 
-test("admin: sessão nova congela q-caixa-v2 e prat-v3; sem publicado, o ROI é o qualitativo", async () => {
+test("admin: sessão nova congela q-caixa-v3, pont-v2 e prat-v3; sem publicado, o ROI é o qualitativo", async () => {
   await comMemDb({}, async () => {
     const v = await adminMod.versoesAtuais();
-    assert.equal(v.questionario, "q-caixa-v2");
+    assert.equal(v.questionario, "q-caixa-v3");
+    assert.equal(v.pontuacao, "pont-v2");
+    assert.equal(v.recomendacao, "rec-v1");
     assert.equal(v.praticas, "prat-v3");
     assert.equal(v.roi, conteudoRoi.SEMENTE_ROI.id, "nada publicado: hipótese qualitativa, nunca a calculadora em validação");
     assert.deepEqual(v.benchmarks, { br: "br-alun-2026-v2", eua: "eua-bersin-2026-v2" }, "a maior versão publicada de cada grupo");
     const s = await chamarAdmin("sessoes.criar", { titulo: "Sessão da revisão", data: "2026-12-08", demo: true });
-    assert.equal(s.versoes.questionario, "q-caixa-v2");
+    assert.equal(s.versoes.questionario, "q-caixa-v3");
+    assert.equal(s.versoes.pontuacao, "pont-v2");
     assert.equal(s.versoes.praticas, "prat-v3");
     await chamarAdmin("roi.publicar", { id: "roi-calculadora-v1", confirmacao: true });
     assert.equal((await adminMod.versoesAtuais()).roi, "roi-calculadora-v1");
@@ -4419,4 +4445,337 @@ test("sessoes.excluir (corridas): o que muda entre a leitura e a transação é 
       assert.deepEqual(banco.listar("mail").map((m) => m.id), ["0fora0001"], "só o de fora fica");
     }
   );
+});
+
+// ---------------------------------------------------------------------------
+// Pontuação por versão (14/12/2026): a sessão conclui, agrega e exporta pela
+// regra CONGELADA nela. A pont-v2 (média com pesos, cortes 1,75 / 2,75 /
+// 3,75) e o q-caixa-v3 só entram em sessão nova; sessão aberta, encerrada ou
+// reaberta em q-caixa-v2 e pont-v1 segue como sempre.
+// ---------------------------------------------------------------------------
+
+const VERSOES_NOVAS = Object.freeze({ ...VERSOES_ABERTA, questionario: "q-caixa-v3", pontuacao: "pont-v2", praticas: "prat-v3" });
+const sessaoDaRegra = (versoes, extra = {}) => sessaoDeTeste("aberta", { versoes: JSON.parse(JSON.stringify(versoes)), ...extra });
+const CAMPOS_SUBMISSAO_V1 = ["escolaId", "participanteId", "questionarioVersao", "pontuacaoVersao", "respostas", "total", "nivel", "enviadoEm", "atualizadoEm", "valida", "motivoInvalidacao"];
+
+/**
+ * Conclusão pelo caminho público com os pontos pedidos (texto de 10 dígitos,
+ * Q01 a Q10), no questionário da sessão. Devolve a submissão gravada.
+ */
+async function concluirComPontos(banco, sessaoId, email, perfil, versaoQ) {
+  const rawRequest = { headers: { "x-forwarded-for": "198.51.100.91" } };
+  const r = await publico.rascunhoCriar({
+    data: { sessaoId, nome: "Pessoa Teste", email, escolaId: ESC_REAL, avisoVersao: AVISO_PRIVACIDADE.versao, ciencia: true },
+    rawRequest,
+  });
+  const caminho = `caixa_rascunhos/${cripto.hashToken(r.token)}`;
+  const selecoes = {};
+  conteudoQ.QUESTIONARIOS[versaoQ].perguntas.forEach((p, i) => {
+    selecoes[p.codigo] = p.opcoes.find((o) => o.pontos === Number(perfil[i])).id;
+  });
+  banco._dados.set(caminho, { ...banco._dados.get(caminho), selecoes });
+  const e = await publico.enviar({ data: { token: r.token, chave: `chave-${email}` }, rawRequest });
+  assert.equal(e.concluido, true);
+  const hmac = cripto.hmacEmail(email);
+  return banco.listar(`caixa_sessoes/${sessaoId}/submissoes`).find((s) => s.participanteId === hmac);
+}
+
+test("conclusão: sessão pont-v1 grava como sempre; sessão pont-v2 grava total, total com pesos e nível da regra nova", async () => {
+  const S1 = "ses_reguav1aaa";
+  const S2 = "ses_reguav2aaa";
+  await comMemDb(
+    {
+      [`caixa_sessoes/${S1}`]: sessaoDaRegra(VERSOES_ABERTA, { slug: "regua-v1" }),
+      [`caixa_sessoes/${S2}`]: sessaoDaRegra(VERSOES_NOVAS, { slug: "regua-v2" }),
+    },
+    async (banco) => {
+      // 3333333331: soma simples 28 (média 2,8 → N3 na pont-v1); com pesos 45 (45/17 = 2,65 → N2 na pont-v2).
+      const a = await concluirComPontos(banco, S1, "um@example.com", "3333333331", "q-caixa-v2");
+      const { id: _a, ...docA } = a;
+      assert.deepEqual(Object.keys(docA).sort(), CAMPOS_SUBMISSAO_V1.slice().sort(), "sessão pont-v1: exatamente os campos de antes");
+      assert.deepEqual([a.questionarioVersao, a.pontuacaoVersao, a.total, a.nivel], ["q-caixa-v2", "pont-v1", 28, 3]);
+      assert.equal("totalPesos" in a, false);
+      assert.deepEqual(a.respostas.Q10, { opcao: "fzu5t", pontos: 1 }, "alternativa de 1 ponto do q-caixa-v2");
+
+      const b = await concluirComPontos(banco, S2, "um@example.com", "3333333331", "q-caixa-v3");
+      const { id: _b, ...docB } = b;
+      assert.deepEqual(Object.keys(docB).sort(), [...CAMPOS_SUBMISSAO_V1, "totalPesos"].sort());
+      assert.deepEqual([b.questionarioVersao, b.pontuacaoVersao, b.total, b.totalPesos, b.nivel], ["q-caixa-v3", "pont-v2", 28, 45, 2]);
+      assert.deepEqual(b.respostas.Q10, { opcao: "zp5m4", pontos: 1 }, "alternativa de 1 ponto reescrita no q-caixa-v3");
+
+      // Fronteiras da soma com pesos na pont-v2 e perfis em que as réguas divergem.
+      const casos = [
+        ["2121212121", 15, 25, 2, 1],
+        ["4343434343", 35, 59, 4, 3],
+        ["4444344434", 38, 66, 4, 4],
+        ["4441111144", 25, 47, 3, 3],
+        ["1111111111", 10, 17, 1, 1],
+      ];
+      for (const [perfil, total, totalPesos, n1, n2] of casos) {
+        const s1 = await concluirComPontos(banco, S1, `p${perfil}@example.com`, perfil, "q-caixa-v2");
+        const s2 = await concluirComPontos(banco, S2, `p${perfil}@example.com`, perfil, "q-caixa-v3");
+        assert.deepEqual([s1.total, s1.nivel, "totalPesos" in s1], [total, n1, false], `pont-v1 ${perfil}`);
+        assert.deepEqual([s2.total, s2.totalPesos, s2.nivel], [total, totalPesos, n2], `pont-v2 ${perfil}`);
+      }
+
+      // Painel de cada sessão pela regra dela, com as mesmas seis pessoas.
+      await chamarAdmin("sementes.garantir", {});
+      const visao = async (sid) => {
+        painel.limparCacheVisao();
+        return painel.painel({ auth: { uid: UID_ADMIN }, data: { sessaoId: sid } });
+      };
+      const v1 = await visao(S1);
+      const v2 = await visao(S2);
+      // Soma simples: 28 + 15 + 35 + 38 + 25 + 10 = 151; com pesos: 45 + 25 + 59 + 66 + 47 + 17 = 259.
+      assert.equal(v1.pulso.respostas, 6);
+      assert.equal(v1.pulso.media, 151 / 60);
+      assert.equal(v1.pulso.nivel, 3, "2,52 é nível 3 na pont-v1");
+      assert.deepEqual(v1.escolas[0].distribuicao.contagens, [1, 1, 2, 2]);
+      assert.deepEqual([v1.escala.pontuacao, v1.escala.comPesos, v1.escala.cortes], ["pont-v1", false, [1.5, 2.5, 3.5]]);
+      assert.ok(v1.dimensoes.colunas.every((c) => c.peso === 1));
+      assert.equal(v2.pulso.respostas, 6);
+      assert.equal(v2.pulso.media, 259 / 102);
+      assert.equal(v2.pulso.nivel, 2, "2,54 é nível 2 na pont-v2");
+      assert.deepEqual(v2.escolas[0].distribuicao.contagens, [2, 1, 2, 1]);
+      assert.deepEqual([v2.escala.pontuacao, v2.escala.comPesos, v2.escala.cortes, v2.escala.somaPesos], ["pont-v2", true, [1.75, 2.75, 3.75], 17]);
+      assert.deepEqual(v2.dimensoes.colunas.map((c) => c.peso), [2, 2, 2, 1, 1, 2, 2, 1, 1, 3]);
+      assert.deepEqual(v2.dimensoes.caixa, v1.dimensoes.caixa, "médias por dimensão iguais nas duas regras");
+
+      // Bloco gravado: o da pont-v1 sem campo novo; o da pont-v2 com a soma dos quadrados com pesos.
+      const bloco = (sid) => banco.ler(`caixa_agregados/${sid}`).porEscola[ESC_REAL];
+      assert.deepEqual(Object.keys(bloco(S1)).sort(), ["n", "niveis", "niveisQ", "soma", "somaQ", "somaQuadTotais"]);
+      assert.equal(bloco(S2).somaQuadTotaisPesos, 45 ** 2 + 25 ** 2 + 59 ** 2 + 66 ** 2 + 47 ** 2 + 17 ** 2);
+      assert.equal(bloco(S2).soma, 151);
+
+      // CSV: só a sessão pont-v2 ganha as linhas dos pesos e dos cortes.
+      const csv1 = (await chamarAdmin("exportar.csv", { sessaoId: S1 })).conteudo;
+      const csv2 = (await chamarAdmin("exportar.csv", { sessaoId: S2 })).conteudo;
+      assert.ok(csv1.includes("\r\nPontuação;pont-v1\r\nPráticas;prat-v2\r\n"));
+      assert.ok(!csv1.includes("Pesos na média geral") && !csv1.includes("Cortes dos níveis"));
+      assert.match(csv1, /\r\nEscola A;A;Com respostas;6;2,52;3 — [^;]+;não;1;1;2;2;/);
+      assert.ok(
+        csv2.includes(
+          '\r\nPontuação;pont-v2\r\nPesos na média geral;"Q10 peso 3; Q01, Q02, Q03, Q06 e Q07 peso 2; Q04, Q05, Q08 e Q09 peso 1 (média com pesos; soma dos pesos: 17)"\r\n' +
+            'Cortes dos níveis;"nível 2 a partir de 1,75; nível 3 a partir de 2,75; nível 4 a partir de 3,75"\r\nPráticas;prat-v3\r\n'
+        )
+      );
+      assert.match(csv2, /\r\nEscola A;A;Com respostas;6;2,54;2 — [^;]+;não;2;1;2;1;/);
+
+      // Histórico: réguas diferentes aparecem lado a lado, sem variação.
+      const c = await chamarAdmin("historico.comparar", { sessaoIds: [S1, S2], escolaId: ESC_REAL });
+      assert.deepEqual([c.compativel, c.motivo], [false, "versoes_diferentes"]);
+      // Cada linha do histórico e cada ponto da comparação levam a régua da própria sessão.
+      const reguas = { [S1]: { pontuacao: "pont-v1", cortes: [1.5, 2.5, 3.5] }, [S2]: { pontuacao: "pont-v2", cortes: [1.75, 2.75, 3.75] } };
+      const lista = await chamarAdmin("historico.listar", {});
+      for (const sid of [S1, S2]) {
+        assert.deepEqual(lista.find((x) => x.sessaoId === sid).escala, reguas[sid]);
+        assert.deepEqual(c.lado.find((x) => x.sessaoId === sid).escala, reguas[sid]);
+      }
+
+      // Agregado da sessão pont-v2 regravado por função que não conhece a regra (publicação parcial):
+      // sem a soma dos quadrados com pesos. A leitura seguinte refaz o bloco em vez de ficar sem desvio.
+      const desvioAntes = v2.pulso.desvioPadrao;
+      assert.ok(desvioAntes > 0);
+      const caminhoAg = `caixa_agregados/${S2}`;
+      const { somaQuadTotaisPesos: _q, ...blocoAntigo } = bloco(S2);
+      banco._dados.set(caminhoAg, { ...banco.ler(caminhoAg), porEscola: { [ESC_REAL]: blocoAntigo } });
+      assert.equal("somaQuadTotaisPesos" in bloco(S2), false);
+      const refeita = await visao(S2);
+      assert.equal(refeita.pulso.desvioPadrao, desvioAntes);
+      assert.equal(refeita.pulso.media, 259 / 102);
+      assert.equal(bloco(S2).somaQuadTotaisPesos, 45 ** 2 + 25 ** 2 + 59 ** 2 + 66 ** 2 + 47 ** 2 + 17 ** 2);
+      // A sessão pont-v1 não tem o campo e não é recalculada por isso.
+      const revisaoV1 = banco.ler(`caixa_agregados/${S1}`).revisao;
+      await visao(S1);
+      assert.equal(banco.ler(`caixa_agregados/${S1}`).revisao, revisaoV1);
+    }
+  );
+});
+
+test("conclusão: id de pontuação que o código não registra é recusado e nada é gravado", async () => {
+  const { pontuacao: _p, ...semPontuacao } = VERSOES_ABERTA;
+  for (const [rotulo, versoes] of [
+    ["id desconhecido", { ...VERSOES_ABERTA, pontuacao: "pont-v9" }],
+    ["sem id", semPontuacao],
+    ["id que é nome de propriedade", { ...VERSOES_ABERTA, pontuacao: "constructor" }],
+  ]) {
+    const sid = "ses_regrafora1";
+    await comMemDb({ [`caixa_sessoes/${sid}`]: sessaoDaRegra(versoes) }, async (banco) => {
+      await assert.rejects(concluirComPontos(banco, sid, "pessoa@example.com", "3333333333", "q-caixa-v2"), (e) => e.code === "unavailable", rotulo);
+      assert.equal(banco.listar(`caixa_sessoes/${sid}/submissoes`).length, 0, rotulo);
+      assert.equal(banco.listar(`caixa_sessoes/${sid}/participantes`).length, 0, rotulo);
+      assert.equal(banco.listar("caixa_envios").length, 0, rotulo);
+      const rasc = banco.listar("caixa_rascunhos");
+      assert.equal(rasc.length, 1, rotulo);
+      assert.ok(!rasc[0].finalizado && rasc[0].selecoes, `${rotulo}: o rascunho segue vivo, com as respostas`);
+    });
+  }
+});
+
+test("público: a instrução e as alternativas são as da versão congelada na sessão", async () => {
+  const INSTRUCAO_V2 =
+    "Considere as práticas que efetivamente acontecem hoje na sua escola temática, e não apenas as que estão previstas. Escolha a alternativa que melhor representa a realidade predominante.";
+  const INSTRUCAO_V3 =
+    "Responda pelo que já é rotina na maior parte da sua escola temática. O que existe só em piloto ou em casos isolados conta como pontual; o que está só planejado não conta. Na dúvida entre duas alternativas, escolha a que afirma menos.";
+  util.definirDb(
+    fakeDb({
+      "caixa_slugs/edicao-v2": { sessaoId: "ses_instrucaov2" },
+      "caixa_slugs/edicao-v3": { sessaoId: "ses_instrucaov3" },
+      "caixa_sessoes/ses_instrucaov2": sessaoDaRegra(VERSOES_ABERTA, { slug: "edicao-v2" }),
+      "caixa_sessoes/ses_instrucaov3": sessaoDaRegra(VERSOES_NOVAS, { slug: "edicao-v3" }),
+      "caixa_config/geral": { sessaoPadrao: "ses_instrucaov3", pausaEnvios: false },
+    })
+  );
+  try {
+    const pedir = async (slug) => {
+      publico._cachePublico.clear();
+      return publico.sessaoPublica({ data: slug ? { slug } : {}, rawRequest: { headers: { "x-forwarded-for": "203.0.113.19" } } });
+    };
+    const idsDe = (r) => r.questionario.perguntas.flatMap((p) => p.opcoes.map((o) => o.id));
+    const textoDe = (r, id) => r.questionario.perguntas.flatMap((p) => p.opcoes).find((o) => o.id === id).texto;
+
+    const v2 = await pedir("edicao-v2");
+    assert.equal(v2.questionario.versao, "q-caixa-v2");
+    assert.equal(v2.questionario.instrucao, INSTRUCAO_V2);
+    for (const id of ["ppntb", "axveh", "ieq3m", "fzu5t"]) assert.ok(idsDe(v2).includes(id), id);
+    for (const id of ["2ijld", "u3uan", "fslak", "zp5m4"]) assert.ok(!idsDe(v2).includes(id), id);
+    assert.equal(textoDe(v2, "fzu5t"), "Acompanhamos principalmente oferta, presença, horas de treinamento, conclusão ou satisfação.");
+
+    const v3 = await pedir("edicao-v3");
+    assert.equal(v3.questionario.versao, "q-caixa-v3");
+    assert.equal(v3.questionario.instrucao, INSTRUCAO_V3);
+    for (const id of ["2ijld", "u3uan", "fslak", "zp5m4"]) assert.ok(idsDe(v3).includes(id), id);
+    for (const id of ["ppntb", "axveh", "ieq3m", "fzu5t"]) assert.ok(!idsDe(v3).includes(id), id);
+    assert.equal(textoDe(v3, "zp5m4"), "Não acompanhamos as iniciativas de forma regular, ou acompanhamos só oferta, presença, horas, conclusão ou satisfação.");
+    assert.equal(idsDe(v3).length, 40);
+    assert.equal(idsDe(v3).filter((id) => idsDe(v2).includes(id)).length, 36);
+    assert.equal(v3.questionario.textoCadastro, v2.questionario.textoCadastro);
+    assert.deepEqual(Object.keys(v3.questionario).sort(), Object.keys(v2.questionario).sort());
+    // Nada de pontos, pesos, regra ou nível na resposta pública, nas duas versões.
+    for (const r of [v2, v3]) {
+      const json = JSON.stringify(r).toLowerCase();
+      for (const proibido of ["pontos", "pontuação", "pont-v", "peso", "nível", "corte", "benchmark"]) {
+        assert.equal(json.includes(proibido), false, `resposta pública contém "${proibido}"`);
+      }
+    }
+    // A sessão padrão (sem slug) é a v3.
+    assert.equal((await pedir("")).questionario.instrucao, INSTRUCAO_V3);
+  } finally {
+    util.definirDb(null);
+    publico._cachePublico.clear();
+  }
+});
+
+test("checklist: pontuação registrada passa (atual ou não); id desconhecido ou ausente não passa", async () => {
+  const { pontuacao: _p, ...semPontuacao } = VERSOES_ABERTA;
+  await comMemDb(
+    {
+      "caixa_sessoes/ses_ckpontv1aa": sessaoDaRegra(VERSOES_ABERTA),
+      "caixa_sessoes/ses_ckpontv2aa": sessaoDaRegra(VERSOES_NOVAS),
+      "caixa_sessoes/ses_ckpontv9aa": sessaoDaRegra({ ...VERSOES_ABERTA, pontuacao: "pont-v9" }),
+      "caixa_sessoes/ses_ckpontsem1": sessaoDaRegra(semPontuacao),
+      // Rascunho gravado quando a atual era a pont-v1: o checklist olha a atual.
+      "caixa_sessoes/ses_ckrascunho": sessaoDeTeste("rascunho"),
+    },
+    async () => {
+      await chamarAdmin("sementes.garantir", {});
+      const item = async (sid, nome) => {
+        const i = (await chamarAdmin("sessoes.checklist", { sessaoId: sid })).find((x) => x.item === nome);
+        return [i.ok, i.detalhe];
+      };
+      assert.deepEqual(await item("ses_ckpontv1aa", "Versão da pontuação"), [true, "pont-v1"], "sessão antiga segue válida");
+      assert.deepEqual(await item("ses_ckpontv1aa", "Versão do questionário"), [true, "q-caixa-v2"]);
+      assert.deepEqual(await item("ses_ckpontv2aa", "Versão da pontuação"), [true, "pont-v2"]);
+      assert.deepEqual(await item("ses_ckpontv2aa", "Versão do questionário"), [true, "q-caixa-v3"]);
+      assert.deepEqual(await item("ses_ckpontv9aa", "Versão da pontuação"), [false, "pont-v9"]);
+      assert.deepEqual(await item("ses_ckpontsem1", "Versão da pontuação"), [false, "ausente"]);
+      assert.deepEqual(await item("ses_ckrascunho", "Versão da pontuação"), [true, "pont-v2"]);
+      assert.deepEqual(await item("ses_ckrascunho", "Versão do questionário"), [true, "q-caixa-v3"]);
+    }
+  );
+});
+
+test("regra nova só por sessão nova: abrir e duplicar congelam q-caixa-v3 e pont-v2; a sessão de origem não muda", async () => {
+  const ORIG = "ses_origemv1aa";
+  await comMemDb(
+    {
+      ...BASE_ABRIR,
+      // Rascunho criado antes da mudança (versões antigas gravadas na criação).
+      [SES_RASC]: rascunhoParaAbrir(false),
+      [`caixa_sessoes/${ORIG}`]: sessaoA15("encerrada", {}, { slug: "origem-v1", encerradaEm: util.ts(Date.now() - 60 * 1000) }),
+    },
+    (banco) =>
+      comMarcaNoDeploy(async () => {
+        await chamarAdmin("sementes.garantir", {});
+        assert.deepEqual([banco.ler(SES_RASC).versoes.questionario, banco.ler(SES_RASC).versoes.pontuacao], ["q-caixa-v2", "pont-v1"]);
+        // O rascunho já mostra a escala em que vai abrir.
+        const previa = await painel.construirVisao(await util.lerSessao(SID_RASC), { papel: "admin" });
+        assert.deepEqual([previa.versoes.questionario, previa.versoes.pontuacao, previa.escala.pontuacao], ["q-caixa-v3", "pont-v2", "pont-v2"]);
+
+        assert.equal((await abrirRasc()).status, "aberta");
+        const aberta = banco.ler(SES_RASC);
+        assert.deepEqual([aberta.versoes.questionario, aberta.versoes.pontuacao, aberta.versoes.recomendacao], ["q-caixa-v3", "pont-v2", "rec-v1"]);
+        const sub = await concluirComPontos(banco, SID_RASC, "nova@example.com", "4444444441", "q-caixa-v3");
+        assert.deepEqual([sub.pontuacaoVersao, sub.total, sub.totalPesos, sub.nivel], ["pont-v2", 37, 59, 3]);
+
+        const dup = await chamarAdmin("sessoes.duplicar", { sessaoId: ORIG, titulo: "Edição seguinte", data: "2027-03-15", slug: "edicao-seguinte" });
+        const copia = banco.ler(`caixa_sessoes/${dup.id}`);
+        assert.equal(copia.status, "rascunho");
+        assert.deepEqual([copia.versoes.questionario, copia.versoes.pontuacao], ["q-caixa-v3", "pont-v2"]);
+        const origem = banco.ler(`caixa_sessoes/${ORIG}`);
+        assert.deepEqual([origem.versoes.questionario, origem.versoes.pontuacao, origem.status], ["q-caixa-v2", "pont-v1", "encerrada"]);
+      })
+  );
+});
+
+test("sessão pont-v1 aberta, encerrada e reaberta: conclui, agrega e exporta como antes da pont-v2", async () => {
+  const sid = "ses_abertaaaaa";
+  await comMemDb({ [`caixa_sessoes/${sid}`]: sessaoDaRegra(VERSOES_ABERTA) }, async (banco) => {
+    await chamarAdmin("sementes.garantir", {});
+    const visao = async () => {
+      painel.limparCacheVisao();
+      return painel.painel({ auth: { uid: UID_ADMIN }, data: { sessaoId: sid } });
+    };
+    const transicionar = (transicao, motivo) => chamarAdmin("sessoes.transicionar", { sessaoId: sid, transicao, ...(motivo ? { motivo } : {}) });
+    const versoes = () => banco.ler(`caixa_sessoes/${sid}`).versoes;
+
+    // Aberta: 3333333331 (28 → N3) e 4444444442 (38 → N4). Na pont-v2 seriam N2 e N3.
+    const a = await concluirComPontos(banco, sid, "a@example.com", "3333333331", "q-caixa-v2");
+    const b = await concluirComPontos(banco, sid, "b@example.com", "4444444442", "q-caixa-v2");
+    assert.deepEqual([a.nivel, b.nivel, a.pontuacaoVersao, "totalPesos" in a], [3, 4, "pont-v1", false]);
+    let v = await visao();
+    assert.deepEqual([v.pulso.respostas, v.pulso.media, v.pulso.nivel], [2, 3.3, 3]);
+    assert.deepEqual(v.escolas[0].distribuicao.contagens, [0, 0, 1, 1]);
+    assert.equal(v.escala.pontuacao, "pont-v1");
+    const csvAberta = (await chamarAdmin("exportar.csv", { sessaoId: sid })).conteudo;
+    assert.match(csvAberta, /\r\nEscola A;A;Com respostas;2;3,3;3 — [^;]+;sim;0;0;1;1;/);
+
+    // Encerrada: mesmos números; o histórico resume pela pont-v1.
+    assert.equal((await transicionar("encerrar")).status, "encerrada");
+    v = await visao();
+    assert.deepEqual([v.pulso.media, v.pulso.nivel, v.escala.pontuacao], [3.3, 3, "pont-v1"]);
+    const csvEncerrada = (await chamarAdmin("exportar.csv", { sessaoId: sid })).conteudo;
+    assert.match(csvEncerrada, /\r\nEscola A;A;Com respostas;2;3,3;3 — [^;]+;sim;0;0;1;1;/);
+    assert.ok(!csvEncerrada.includes("Pesos na média geral"));
+    // Mesmas linhas de resultado (escolas e dimensões) antes e depois de encerrar.
+    const resultados = (csv) => csv.split("\r\n").filter((l) => l.startsWith("Escola A;"));
+    assert.ok(resultados(csvAberta).length >= 2);
+    assert.deepEqual(resultados(csvEncerrada), resultados(csvAberta));
+    const resumo = (await chamarAdmin("historico.listar", {})).find((x) => x.sessaoId === sid);
+    assert.deepEqual([resumo.caixa.media, resumo.caixa.nivel, resumo.versoes.pontuacao], [3.3, 3, "pont-v1"]);
+    assert.deepEqual(versoes(), JSON.parse(JSON.stringify(VERSOES_ABERTA)), "encerrar não mexe nas versões");
+
+    // Reaberta: continua em q-caixa-v2 e pont-v1, e a conclusão nova entra pela regra antiga.
+    assert.equal((await transicionar("reabrir", "teste de reabertura")).status, "aberta");
+    assert.deepEqual(versoes(), JSON.parse(JSON.stringify(VERSOES_ABERTA)), "reabrir não troca a regra");
+    const c = await concluirComPontos(banco, sid, "c@example.com", "2121212121", "q-caixa-v2");
+    assert.deepEqual([c.total, c.nivel, c.pontuacaoVersao, "totalPesos" in c], [15, 2, "pont-v1", false]);
+    v = await visao();
+    assert.deepEqual([v.pulso.respostas, v.pulso.media, v.pulso.nivel], [3, 81 / 30, 3]);
+    assert.deepEqual(v.escolas[0].distribuicao.contagens, [0, 1, 1, 1]);
+    assert.deepEqual(Object.keys(banco.ler(`caixa_agregados/${sid}`).porEscola[ESC_REAL]).sort(), ["n", "niveis", "niveisQ", "soma", "somaQ", "somaQuadTotais"]);
+    // Uma alternativa que só existe no q-caixa-v3 não vale nesta sessão: a conclusão é recusada.
+    await assert.rejects(concluirComPontos(banco, sid, "d@example.com", "3333333331", "q-caixa-v3"), (e) => e.code === "invalid-argument");
+    assert.equal(banco.listar(`caixa_sessoes/${sid}/submissoes`).length, 3);
+  });
 });

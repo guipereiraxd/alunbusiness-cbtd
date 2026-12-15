@@ -37,7 +37,11 @@ const { celula, exportarAgregado, nomeArquivoCsv } = require("../src/motor/csv")
 
 // ---------------------------------------------------------------- ajudantes
 
-const V2 = Q.QUESTIONARIOS[Q.QUESTIONARIO_ATUAL];
+// Os testes deste arquivo até a seção "pont-v2 e q-caixa-v3" são a referência
+// do q-caixa-v2 com a pont-v1 (a sessão de 11/12/2026 e a que está aberta):
+// as versões vão por extenso, e não pelas constantes "atuais", para que uma
+// versão nova no código não mude o que eles conferem.
+const V2 = Q.QUESTIONARIOS["q-caixa-v2"];
 const NOMES_ANTIGOS = ["Transacional & Essencial", "Estabelecida & Florescendo", "Compreensiva & Escalando", "Ágil & Indispensável"];
 const uniforme = (v) => Array(10).fill(v);
 
@@ -50,7 +54,7 @@ function selecoes(pts) {
 }
 
 function submissao(escolaId, pts, extra = {}) {
-  const r = pontuar(Q.QUESTIONARIO_ATUAL, selecoes(pts));
+  const r = pontuar("q-caixa-v2", selecoes(pts));
   assert.equal(r.ok, true);
   return { escolaId, respostas: r.respostas, total: r.total, nivel: r.nivel, valida: true, ...extra };
 }
@@ -135,8 +139,8 @@ function escolaPorChave(visao, chave) {
 
 describe("conteúdo versionado", () => {
   test("questionário v2: 10 perguntas × 4 alternativas, pontos 1–4", () => {
-    assert.equal(Q.QUESTIONARIO_ATUAL, "q-caixa-v2");
-    assert.deepEqual(Object.keys(Q.QUESTIONARIOS), ["q-caixa-v2"]);
+    assert.equal(Q.QUESTIONARIO_ATUAL, "q-caixa-v3");
+    assert.deepEqual(Object.keys(Q.QUESTIONARIOS), ["q-caixa-v2", "q-caixa-v3"]);
     assert.equal(V2.perguntas.length, 10);
     assert.deepEqual(Q.CODIGOS, ["Q01", "Q02", "Q03", "Q04", "Q05", "Q06", "Q07", "Q08", "Q09", "Q10"]);
     for (const p of V2.perguntas) {
@@ -186,7 +190,9 @@ describe("conteúdo versionado", () => {
   });
 
   test("conteúdo público não menciona o envio surpresa", () => {
-    const publico = JSON.stringify([Q.paraPublico("q-caixa-v2"), Q.INSTRUCAO, Q.TEXTO_CADASTRO, AVISO_PRIVACIDADE]);
+    // A instrução mora em cada versão e sai em paraPublico; valem todas.
+    const publico = JSON.stringify([Object.keys(Q.QUESTIONARIOS).map((id) => Q.paraPublico(id)), Q.TEXTO_CADASTRO, AVISO_PRIVACIDADE]);
+    assert.ok(Object.keys(Q.QUESTIONARIOS).every((id) => Q.paraPublico(id).instrucao.length > 40));
     assert.doesNotMatch(publico, /certificad|certificate|envio agendado/i);
     for (const arq of ["questionario.js", "aviso.js"]) {
       const fonte = fs.readFileSync(path.join(__dirname, "..", "src", "conteudo", arq), "utf8");
@@ -288,7 +294,8 @@ describe("conteúdo versionado", () => {
 
 describe("pontuação individual", () => {
   test("nivelDaMedia sem arredondar", () => {
-    assert.equal(PONTUACAO_ATUAL, "pont-v1");
+    assert.equal(PONTUACAO_ATUAL, "pont-v2");
+    // Sem regra, vale a pont-v1 (referência): os cortes de sempre.
     assert.equal(nivelDaMedia(1), 1);
     assert.equal(nivelDaMedia(1.4999999), 1);
     assert.equal(nivelDaMedia(1.5), 2);
@@ -847,6 +854,7 @@ describe("visão — modo anônimo e nominal", () => {
       "benchmark",
       "catalogo",
       "dimensoes",
+      "escala",
       "escolas",
       "modeloMaturidade",
       "niveis",

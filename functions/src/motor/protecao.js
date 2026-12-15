@@ -26,10 +26,16 @@
 //   não na outra.
 // O modo anônimo (códigos no lugar dos nomes) continua em visao.js.
 //
+// É também o lugar onde a REGRA de pontuação entra na leitura: médias, níveis
+// e desvio de cada escola e da Caixa saem pela regra congelada na sessão
+// (pontuacao.regraDaSessao), e ela segue na saída (`regra`) para a visão, o
+// histórico e o CSV usarem a mesma, sem resolver de novo.
+//
 // A string "elegivel" segue como valor de contrato porque o telão, o admin,
 // o CSV e o histórico filtram por ela; agora quer dizer "tem respostas".
 
 const { normalizarBloco, combinar, estatisticas } = require("./agregacao");
+const { regraDaSessao } = require("./pontuacao");
 
 // O único lugar com o limite do selo. A visão repassa o número (só como
 // informação, para o painel, o telão e o CSV explicarem o selo); nenhum
@@ -39,6 +45,7 @@ const AMOSTRA_LIMITADA_ABAIXO_DE = 3;
 function protegerAgregado({ sessao, agregado }) {
   if (!sessao || typeof sessao !== "object") throw new TypeError("sessao é obrigatória");
   const porEscola = (agregado && agregado.porEscola) || {};
+  const regra = regraDaSessao(sessao);
 
   // Só escolas CONFIGURADAS na sessão entram; chaves estranhas no snapshot
   // são ignoradas (nunca iteramos o snapshot para produzir saída).
@@ -52,13 +59,13 @@ function protegerAgregado({ sessao, agregado }) {
   });
   const escolas = configuradas.map((escola) => {
     const bruto = Object.prototype.hasOwnProperty.call(porEscola, escola.id) ? porEscola[escola.id] : null;
-    const bloco = normalizarBloco(bruto);
+    const bloco = normalizarBloco(bruto, regra);
     const n = bloco.n;
     return {
       escola,
       bloco,
       status: n === 0 ? "sem_respostas" : "elegivel",
-      est: n > 0 ? estatisticas(bloco) : null,
+      est: n > 0 ? estatisticas(bloco, regra) : null,
       amostraLimitada: n > 0 && n < AMOSTRA_LIMITADA_ABAIXO_DE,
     };
   });
@@ -66,12 +73,14 @@ function protegerAgregado({ sessao, agregado }) {
   // "elegiveis" mantém o nome por compatibilidade com quem lê a saída
   // (visao.js, historico.js); agora quer dizer "escolas com respostas".
   const elegiveis = escolas.filter((x) => x.bloco.n > 0);
-  const blocoCobertura = combinar(elegiveis.map((x) => x.bloco));
+  const blocoCobertura = combinar(elegiveis.map((x) => x.bloco), regra);
   const nTotal = blocoCobertura.n;
   // estatisticas() devolve null quando n = 0.
-  const caixa = estatisticas(blocoCobertura);
+  const caixa = estatisticas(blocoCobertura, regra);
 
   return {
+    // Regra de pontuação que leu este agregado (objeto de pontuacao.REGRAS).
+    regra,
     limiteAmostra: AMOSTRA_LIMITADA_ABAIXO_DE,
     escolas,
     elegiveis,

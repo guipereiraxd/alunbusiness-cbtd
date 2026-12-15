@@ -192,6 +192,8 @@ ul.notas li::before { content: ''; position: absolute; left: 0; top: 1.5mm; widt
 .heatmap .hm-q { font-size: 7.4pt; font-weight: 400; color: var(--tx2); text-align: center; vertical-align: bottom; padding: 0 .6mm 1mm; line-height: 1.18; }
 .heatmap .hm-q b { display: block; color: var(--tinta); font-size: 8pt; font-weight: 600; }
 .heatmap .hm-q span { display: block; }
+/* Peso da dimensão na média geral: só em sessão com pesos (pont-v2). */
+.heatmap .hm-q .hm-peso { font-style: normal; font-weight: 400; font-size: 6.8pt; color: var(--tx2); margin-left: .3mm; white-space: nowrap; }
 .heatmap th:first-child { width: 27mm; }
 .heatmap .hm-q--media { width: 14mm; }
 .hm-esc { text-align: left; font-size: 8.6pt; font-weight: 600; padding-right: 2mm; line-height: 1.22; overflow-wrap: anywhere; }
@@ -292,6 +294,8 @@ ul.dest li.vazio { display: block; color: var(--tx2); font-style: italic; }
 .perfil-cab .leg-marc { text-transform: none; letter-spacing: 0; }
 .perfil-linha { display: grid; grid-template-columns: 60mm 1fr 8mm; gap: 2.4mm; align-items: center; }
 .perfil-linha--regua { margin-bottom: -.6mm; }
+.perfil--pesos .perfil-linha { grid-template-columns: 60mm 9mm 1fr 8mm; }
+.perfil-peso { font-size: 6.8pt; color: var(--tx2); white-space: nowrap; }
 .perfil-q { font-size: 7.3pt; white-space: nowrap; }
 .perfil-q b { color: var(--tx2); font-weight: 500; margin-right: .8mm; }
 .perfil-v { font-size: 8pt; font-weight: 600; text-align: right; }

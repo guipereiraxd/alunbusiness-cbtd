@@ -4,9 +4,10 @@
 //
 // Por que mora no código e não no banco: o instrumento só muda por release
 // (o git é o histórico) e cada sessão congela o id da versão ao abrir. Mudar
-// um texto ou ponto exige uma versão nova ("q-caixa-v3"), nunca editar esta,
-// para que as respostas antigas continuem interpretáveis sem recálculo
-// silencioso.
+// um texto, um ponto ou a instrução exige uma versão nova (como o
+// "q-caixa-v3" abaixo), nunca editar uma publicada, para que as respostas
+// antigas continuem interpretáveis sem recálculo silencioso. Uma sessão
+// aberta segue servindo a versão que congelou, mesmo que não seja a atual.
 //
 // Por que os ids das opções são opacos: a ordem exibida é embaralhada por
 // pergunta e por tentativa, e o navegador recebe só id + texto. Se o id
@@ -15,11 +16,19 @@
 // a posição na lista deste arquivo segue N1→N4 só para facilitar a revisão
 // humana, e paraPublico() devolve as opções em outra ordem (por id).
 
-const QUESTIONARIO_ATUAL = "q-caixa-v2";
+// Versão que as sessões NOVAS congelam ao abrir.
+const QUESTIONARIO_ATUAL = "q-caixa-v3";
 
-const INSTRUCAO =
-  "Considere as práticas que efetivamente acontecem hoje na sua escola temática, e não apenas as que estão previstas. Escolha a alternativa que melhor representa a realidade predominante.";
+// Versão de uma sessão FORA do rascunho que não tenha o id gravado: a única
+// que existia antes de a abertura congelar versões diferentes. Só rótulo de
+// exportação usa (csv.js); a abertura sempre grava o id, então nenhuma
+// sessão conhecida depende disto.
+const QUESTIONARIO_LEGADO = "q-caixa-v2";
 
+// A instrução mostrada acima das perguntas mora DENTRO de cada versão
+// (campo `instrucao`): mudar a instrução muda o que a pessoa lê antes de
+// responder, então é mudança de instrumento. O servidor entrega a da versão
+// congelada na sessão (publico.js). O texto do cadastro vale para todas.
 const TEXTO_CADASTRO =
   "Responda considerando a realidade atual da escola temática à qual você pertence. Não há respostas certas ou erradas. Os resultados serão apresentados de forma consolidada.";
 
@@ -35,6 +44,8 @@ function congelar(obj) {
 
 const V2 = {
   id: "q-caixa-v2",
+  instrucao:
+    "Considere as práticas que efetivamente acontecem hoje na sua escola temática, e não apenas as que estão previstas. Escolha a alternativa que melhor representa a realidade predominante.",
   perguntas: [
     {
       codigo: "Q01",
@@ -149,10 +160,60 @@ const V2 = {
   ],
 };
 
-const QUESTIONARIOS = congelar({ "q-caixa-v2": V2 });
+// q-caixa-v3 (decisão de 14/12/2026): as mesmas dez perguntas do q-caixa-v2,
+// com os mesmos códigos, títulos, enunciados e pontos. Mudam a instrução e
+// quatro alternativas de 1 ponto, reescritas para descrever também quem
+// ainda não tem a prática (o texto anterior supunha que ela já existia).
+// Continua com quatro alternativas por pergunta: não há quinta opção. As
+// quatro reescritas ganham id novo (uma alternativa com outro texto é outra
+// alternativa); as outras 36 seguem com o id e o texto do q-caixa-v2, e por
+// isso são derivadas dele, sem cópia que possa divergir.
+const REESCRITAS_V3 = {
+  Q03: {
+    sai: "ppntb",
+    id: "2ijld",
+    texto: "A maior parte do aprendizado ocorre em treinamentos separados do dia a dia; fora deles, aprende-se de modo informal, sem apoio da escola.",
+  },
+  Q05: {
+    sai: "axveh",
+    id: "u3uan",
+    texto: "Em geral, as pessoas participam quando convocadas ou para cumprir requisitos; buscar aprendizado por iniciativa própria é exceção.",
+  },
+  Q06: {
+    sai: "ieq3m",
+    id: "fslak",
+    texto: "A participação das lideranças é rara ou se limita a aprovar treinamentos e liberar pessoas quando necessário.",
+  },
+  Q10: {
+    sai: "fzu5t",
+    id: "zp5m4",
+    texto: "Não acompanhamos as iniciativas de forma regular, ou acompanhamos só oferta, presença, horas, conclusão ou satisfação.",
+  },
+};
 
-// Códigos das dez dimensões na ordem fixa do instrumento. O motor usa esta
-// lista para exigir "exatamente as 10 perguntas" e para montar colunas.
+const V3 = {
+  id: "q-caixa-v3",
+  instrucao:
+    "Responda pelo que já é rotina na maior parte da sua escola temática. O que existe só em piloto ou em casos isolados conta como pontual; o que está só planejado não conta. Na dúvida entre duas alternativas, escolha a que afirma menos.",
+  perguntas: V2.perguntas.map((p) => {
+    const troca = REESCRITAS_V3[p.codigo];
+    if (!troca) return p;
+    // A alternativa trocada tem de ser a de 1 ponto que o v2 tinha: se o id
+    // não bater, o arquivo foi editado errado e o módulo não carrega.
+    const alvo = p.opcoes.find((o) => o.id === troca.sai);
+    if (!alvo || alvo.pontos !== 1) throw new Error(`q-caixa-v3: alternativa ${troca.sai} de ${p.codigo} não é a de 1 ponto do q-caixa-v2`);
+    return {
+      ...p,
+      opcoes: p.opcoes.map((o) => (o === alvo ? { id: troca.id, pontos: o.pontos, texto: troca.texto } : o)),
+    };
+  }),
+};
+
+const QUESTIONARIOS = congelar({ "q-caixa-v2": V2, "q-caixa-v3": V3 });
+
+// Códigos das dez dimensões na ordem fixa do instrumento, iguais em todas as
+// versões. O motor usa esta lista para exigir "exatamente as 10 perguntas" e
+// para montar colunas.
 const CODIGOS = congelar(V2.perguntas.map((p) => p.codigo));
 
 // Títulos curtos por dimensão (painel, recomendações, CSV).
@@ -166,14 +227,16 @@ function obter(versaoId) {
     : null;
 }
 
-// Versão para o navegador: mesma estrutura, SEM `pontos`. As opções saem
-// ordenadas por id (que é aleatório) para que nem a ordem desta resposta
-// denuncie a escala; a ordem de exibição de cada tentativa vem do rascunho.
+// Versão para o navegador: mesma estrutura, SEM `pontos`, com a instrução da
+// versão. As opções saem ordenadas por id (que é aleatório) para que nem a
+// ordem desta resposta denuncie a escala; a ordem de exibição de cada
+// tentativa vem do rascunho.
 function paraPublico(versaoId) {
   const q = obter(versaoId);
   if (!q) return null;
   return {
     id: q.id,
+    instrucao: q.instrucao,
     perguntas: q.perguntas.map((p) => ({
       codigo: p.codigo,
       titulo: p.titulo,
@@ -195,7 +258,7 @@ function opcoesPorPergunta(versaoId) {
 
 module.exports = {
   QUESTIONARIO_ATUAL,
-  INSTRUCAO,
+  QUESTIONARIO_LEGADO,
   TEXTO_CADASTRO,
   QUESTIONARIOS,
   CODIGOS,

@@ -15,7 +15,10 @@
 //   e TODA lista/objeto por escola é montado na ordem dos códigos. Se
 //   iterássemos na ordem da configuração (muitas vezes alfabética), a
 //   posição de um código em qualquer lista denunciaria o nome por trás dele;
-// - nominal só vale com `nominalPermitido`; caso contrário cai para anônimo.
+// - nominal só vale com `nominalPermitido`; caso contrário cai para anônimo;
+// - médias, níveis e recomendações saem pela regra de pontuação congelada na
+//   sessão, e `escala` descreve essa regra (cortes, faixas, pesos) para o
+//   telão, o admin, o CSV e o relatório mostrarem sem repetir números.
 
 const { NIVEIS, FONTE_MODELO, EVIDENCIAS_NIVEL4, PARADIGMA } = require("../conteudo/niveis");
 const { obter, QUESTIONARIO_ATUAL } = require("../conteudo/questionario");
@@ -25,6 +28,7 @@ const { MATRIZ, SEMENTE_ROI, AVISO, PROXIMO_N4, roiNumericoDisponivel } = requir
 const { mediaIgualitaria } = require("./agregacao");
 const { recomendar, salvaguardasDa } = require("./recomendacoes");
 const { protegerAgregado } = require("./protecao");
+const { escalaDaRegra, pesoDe } = require("./pontuacao");
 const { outrasPorUltimo } = require("../conteudo/escolas");
 
 const ROTULO_CAIXA = "Caixa — percepções de participantes";
@@ -59,7 +63,11 @@ function salvaguardaDoCatalogo(p) {
   return propria.length ? propria.join(" ") : null;
 }
 
-function notasMetodologia(limiteAmostra) {
+// escala: a VISAO.escala da sessão. Só em regra com pesos entra a nota que
+// diz como a média de cada resposta é formada; a lista de uma sessão
+// pont-v1 fica com as oito notas de sempre (o CSV e o PDF dela não mudam).
+function notasMetodologia(limiteAmostra, escala) {
+  const comPesos = escala && escala.comPesos === true && escala.pesosTexto;
   return [
     "Os resultados expressam percepções de participantes presentes, sujeitas a seleção e autoavaliação; não são auditoria de maturidade institucional nem medida de desempenho individual.",
     "Não há amostragem representativa: os resultados não devem ser extrapolados para todas as escolas nem para toda a Caixa.",
@@ -68,6 +76,9 @@ function notasMetodologia(limiteAmostra) {
     NOTA_BR,
     `Toda escola com ao menos uma resposta completa tem seus resultados exibidos; em escolas com poucas respostas, os números podem refletir as percepções de uma única pessoa. Escolas com menos de ${limiteAmostra} respostas levam o selo “amostra limitada”, que só pede cautela. Os totais da Caixa incluem todas as escolas com respostas.`,
     "Média Caixa ponderada pelo número de respondentes (equivale à média de todas as respostas válidas); a média das escolas com peso igual, quando exibida, é rotulada à parte.",
+    ...(comPesos
+      ? [`A média de cada resposta é a média com pesos das dez dimensões (${escala.pesosTexto}); a média de uma escola ou da Caixa é a média dessas médias. A média de cada dimensão não tem peso.`]
+      : []),
     "Percentuais inteiros calculados pelo método dos maiores restos para somarem 100.",
   ];
 }
@@ -270,20 +281,28 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
   const versaoPraticas = versoes.praticas || PRATICAS_ATUAL;
   const catalogoVersao = obterPraticas(versaoPraticas);
   if (!catalogoVersao) throw new Error(`Versão de práticas desconhecida: ${versaoPraticas}`);
-  const colunas = obter(versaoQuest).perguntas.map((p) => ({ codigo: p.codigo, titulo: p.titulo }));
 
+  // A regra de pontuação da sessão vem de protegerAgregado, o mesmo lugar
+  // que calcula as estatísticas com ela.
   const prot = protegerAgregado({ sessao, agregado });
+  const regra = prot.regra;
+  // Cada coluna leva o peso da dimensão na média geral (1 em todas na
+  // pont-v1), para a tela reconciliar a média geral com as dez médias.
+  const colunas = obter(versaoQuest).perguntas.map((p) => ({ codigo: p.codigo, titulo: p.titulo, peso: pesoDe(regra, p.codigo) }));
   const { itens, provisorios } = identificarEscolas(prot.escolas, modo, sessao.status);
   // "elegivel" = escola com ao menos uma resposta (protecao.js).
   const elegiveis = itens.filter((x) => x.status === "elegivel");
   const caixa = prot.caixa;
 
   // Recomendações primeiro: o ROI por escola reaproveita as prioridades.
+  // O nível do escopo é o da estatística (não é recalculado lá dentro).
   const recomendar_ = (est) =>
     recomendar({
       mediasQ: est.mediasQ,
       n: est.n,
       media: est.media,
+      nivel: est.nivel,
+      regra,
       praticasVersao: versaoPraticas,
       questionarioVersao: versaoQuest,
     });
@@ -408,6 +427,12 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
     };
   }
 
+  // Escala da regra de pontuação congelada na sessão (em rascunho, a
+  // atual): mínimo e máximo, cortes, faixas de média por nível, pesos por
+  // dimensão e o limite das recomendações. `pontuacao` é o id da regra que
+  // de fato calculou esta visão.
+  const escala = escalaDaRegra(regra, colunas.map((c) => c.codigo));
+
   return {
     sessao: {
       id: sessao.id ?? null,
@@ -449,6 +474,7 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
       notaModelo: NOTA_MODELO,
       notas: NOTAS_BENCHMARK.slice(),
     },
+    escala,
     escolas,
     dimensoes: {
       colunas,
@@ -486,7 +512,7 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
       origem: p.origem,
       salvaguarda: salvaguardaDoCatalogo(p),
     })),
-    notas: { metodologia: notasMetodologia(prot.limiteAmostra), interpretacao: INTERPRETACAO },
+    notas: { metodologia: notasMetodologia(prot.limiteAmostra, escala), interpretacao: INTERPRETACAO },
     versoes,
   };
 }

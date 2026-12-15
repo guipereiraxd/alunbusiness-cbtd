@@ -15,8 +15,8 @@
 // quebra "\r\n" e BOM UTF-8 (sem BOM o Excel abre acentos quebrados).
 
 const { nomeDoNivel, FONTE_MODELO } = require("../conteudo/niveis");
-const { mediaExibicao } = require("./pontuacao");
-const { QUESTIONARIO_ATUAL } = require("../conteudo/questionario");
+const { mediaExibicao, obterRegra, regraDaSessao, escalaDaRegra } = require("./pontuacao");
+const { QUESTIONARIO_ATUAL, QUESTIONARIO_LEGADO } = require("../conteudo/questionario");
 const { PRATICAS_ATUAL, SALVAGUARDA_IA } = require("../conteudo/praticas");
 
 const SEP = ";";
@@ -59,10 +59,11 @@ function linha(valores) {
   return valores.map(celula).join(SEP);
 }
 
-// Médias 1–4 arredondadas para exibição sem virar string (celula cuida da
-// vírgula), com a mesma regra do telão e do admin: nunca "2,50" com nível 2.
-function decMedia(v) {
-  return mediaExibicao(v);
+// Regra de pontuação que montou a visão: o id em visao.escala é o da regra
+// de fato aplicada. Uma visão sem escala (montada por código anterior) cai
+// na regra das versões que ela traz.
+function regraDaVisao(visao) {
+  return obterRegra(visao.escala && visao.escala.pontuacao) || regraDaSessao({ id: visao.sessao.id, status: visao.sessao.status, versoes: visao.versoes });
 }
 
 function rotuloNivel(n) {
@@ -77,6 +78,12 @@ function exportarAgregado(visao, sessao) {
   const colunas = (visao.dimensoes && visao.dimensoes.colunas) || [];
   const codigos = colunas.map((c) => c.codigo);
   const v = visao.versoes || {};
+  const regra = regraDaVisao(visao);
+  // Médias 1–4 arredondadas para exibição sem virar string (celula cuida da
+  // vírgula), com a mesma regra do telão e do admin e pelos cortes da
+  // sessão: nunca "2,50" com nível 2 (pont-v1) nem "2,75" com nível 2
+  // (pont-v2).
+  const decMedia = (m) => mediaExibicao(m, regra);
   const L = [];
 
   L.push(["Diagnóstico de maturidade em educação corporativa — exportação agregada"]);
@@ -97,8 +104,18 @@ function exportarAgregado(visao, sessao) {
   L.push([]);
   L.push(["Versões"]);
   // Sessão em rascunho ainda não congelou versões; a visão usou as atuais.
-  L.push(["Questionário", v.questionario || QUESTIONARIO_ATUAL]);
+  // Fora do rascunho, a falta do id é sessão anterior ao registro de
+  // versões: o rótulo não acompanha a troca da versão atual.
+  L.push(["Questionário", v.questionario || (s.status === "rascunho" ? QUESTIONARIO_ATUAL : QUESTIONARIO_LEGADO)]);
   L.push(["Pontuação", v.pontuacao]);
+  // Só em regra com pesos (pont-v2): duas linhas dizem os pesos e os cortes,
+  // para quem refizer a conta na planilha. O arquivo de uma sessão pont-v1
+  // sai idêntico ao de sempre.
+  if (regra.comPesos) {
+    const escala = escalaDaRegra(regra, codigos);
+    L.push(["Pesos na média geral", `${escala.pesosTexto} (média com pesos; soma dos pesos: ${escala.somaPesos})`]);
+    L.push(["Cortes dos níveis", escala.cortesTexto.split(" · ").map((c, i) => `nível ${i + 2} a partir de ${c}`).join("; ")]);
+  }
   L.push(["Práticas", v.praticas || PRATICAS_ATUAL]);
   L.push(["Recomendação", v.recomendacao]);
   L.push(["Benchmark Brasil", v.benchmarks && v.benchmarks.br]);

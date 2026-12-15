@@ -71,16 +71,79 @@ window.CAIXA_GRAFICOS = (function () {
     casas = casas || 0;
     return Number(v).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
   }
+  /* ── régua da sessão (VISAO.escala) ───────────────────────────
+     Cortes, faixas e pesos são da pontuação congelada na sessão que está na
+     tela e chegam prontos em VISAO.escala; nada disso é fixo aqui. Quem
+     desenha passa a escala da própria VISAO a cada chamada (não há "escala
+     atual" guardada): uma média nunca é lida pela régua de outra sessão.
+     Sem escala (servidor anterior) ou com a pont-v1, vale a régua de sempre,
+     com os mesmos números e textos: é o que mantém a tela das sessões
+     antigas exatamente como era. */
+  var CORTES_V1 = [1.5, 2.5, 3.5];
+  var avisouEscala = false;
+  // A escala quando ela muda a tela; null quando vale a régua de sempre.
+  function escalaNova(escala) {
+    if (!escala || typeof escala !== "object" || escala.pontuacao === "pont-v1") return null;
+    var c = escala.cortes;
+    var ok = Array.isArray(c) && c.length === 3 && c.every(function (x) { return typeof x === "number" && isFinite(x); }) &&
+      c[0] > 1 && c[0] < c[1] && c[1] < c[2] && c[2] < 4;
+    if (!ok && !avisouEscala && window.console) {
+      avisouEscala = true;
+      console.warn("[telão] escala da sessão sem três cortes válidos: usando a régua 1,5 · 2,5 · 3,5");
+    }
+    return ok ? escala : null;
+  }
+  function cortesDe(escala) { var e = escalaNova(escala); return e ? e.cortes : CORTES_V1; }
+  // Cortes aplicados à média NÃO arredondada, como no motor (a média igual
+  // ao corte já é o nível de cima). O telão só precisa disto para pintar a
+  // dimensão: o nível geral de cada grupo já vem na VISAO.
+  function nivelDaMedia(m, escala) {
+    if (m == null || !isFinite(m)) return null;
+    var c = cortesDe(escala);
+    return m < c[0] ? 1 : m < c[1] ? 2 : m < c[2] ? 3 : 4;
+  }
   // Média 1–4 com duas casas que nunca cruza o corte do nível ao lado:
-  // arredondar 2,495 daria "2,50", que é nível 3, para uma média de nível 2.
-  // Arredonda normalmente e, só se o arredondado cair em outro nível, mostra
-  // o corte − 0,01 ("2,49"). Fora da beira dos cortes, igual a num(v, 2).
+  // arredondar 2,495 daria "2,50", que é nível 3, para uma média de nível 2
+  // (na pont-v2, 2,746 daria "2,75"). Arredonda normalmente e, só se o
+  // arredondado cair em outro nível, mostra o corte − 0,01 ("2,49"; "2,74").
+  // Fora da beira dos cortes, igual a num(v, 2). Mesma regra de
+  // mediaExibicao (functions/src/motor/pontuacao.js).
   // Só para médias da escala 1–4; desvio, amplitude e reais usam num().
-  function media(v) {
+  function media(v, escala) {
     if (v == null || !isFinite(v)) return "—";
     var m = Number(v), r = Math.round(m * 100) / 100;
-    if (nivelDaMedia(r) !== nivelDaMedia(m)) r = [1.5, 2.5, 3.5][nivelDaMedia(m) - 1] - 0.01;
+    if (nivelDaMedia(r, escala) !== nivelDaMedia(m, escala)) r = cortesDe(escala)[nivelDaMedia(m, escala) - 1] - 0.01;
     return num(r, 2);
+  }
+  // "1,5" e "1,75": as casas que o corte tem, no mínimo uma (inteiro sem casas).
+  function corteTexto(c) {
+    return num(c, c % 1 === 0 ? 0 : Math.abs(c * 10 - Math.round(c * 10)) < 1e-9 ? 1 : 2);
+  }
+  // "1,5 · 2,5 · 3,5"
+  function cortesTexto(escala) {
+    var e = escalaNova(escala);
+    if (e && typeof e.cortesTexto === "string" && e.cortesTexto) return e.cortesTexto;
+    return cortesDe(escala).map(corteTexto).join(" · ");
+  }
+  // Faixa de média de cada nível, para a legenda do heatmap.
+  function faixasTexto(escala) {
+    var e = escalaNova(escala);
+    if (!e) return ["< 1,5", "1,5 a 2,49", "2,5 a 3,49", "≥ 3,5"];
+    var f = e.faixas;
+    if (Array.isArray(f) && f.length === 4 && f.every(function (x) { return x && typeof x.texto === "string" && x.texto; })) {
+      return f.map(function (x) { return x.texto; });
+    }
+    var c = e.cortes;
+    return ["< " + corteTexto(c[0]), corteTexto(c[0]) + " a " + num(c[1] - 0.01, 2), corteTexto(c[1]) + " a " + num(c[2] - 0.01, 2), "≥ " + corteTexto(c[2])];
+  }
+  // Sessão em que a média geral tem pesos por dimensão.
+  function comPesos(escala) { var e = escalaNova(escala); return !!(e && e.comPesos === true); }
+  // "peso 2", "peso 3" para a dimensão (coluna da VISAO); vazio na sessão
+  // sem pesos e na dimensão de peso 1, que não leva rótulo.
+  function rotuloPeso(coluna, escala) {
+    if (!comPesos(escala) || !coluna) return "";
+    var p = coluna.peso;
+    return typeof p === "number" && isFinite(p) && p > 0 && p !== 1 ? "peso " + num(p, p % 1 === 0 ? 0 : 2) : "";
   }
   function pct(v) { return v == null || !isFinite(v) ? "—" : num(v, 0) + "%"; }
   // diferença em pontos percentuais: nunca "ganho", só a distância entre dois números
@@ -88,12 +151,6 @@ window.CAIXA_GRAFICOS = (function () {
     if (v == null || !isFinite(v)) return "—";
     var r = Math.round(v);
     return (r > 0 ? "+" : r < 0 ? MENOS : "") + num(Math.abs(r), 0) + " p.p.";
-  }
-  // Mesmos cortes do motor (DESIGN §5.1), aplicados à média NÃO arredondada.
-  // O telão só precisa disto para pintar a dimensão (a VISAO traz a média).
-  function nivelDaMedia(m) {
-    if (m == null || !isFinite(m)) return null;
-    return m < 1.5 ? 1 : m < 2.5 ? 2 : m < 3.5 ? 3 : 4;
   }
 
   /* ── medidas ─────────────────────────────────────────────────── */
@@ -413,9 +470,10 @@ window.CAIXA_GRAFICOS = (function () {
     });
     alvo.appendChild(sv);
   }
-  /* cfg = { media, corVar, aria, dica:[itens], foco } — média nula não desenha nada;
-     `foco` é a chave estável do alvo focável (o telão redesenha a cada
-     retrato novo e devolve o foco pelo data-foco) */
+  /* cfg = { media, corVar, aria, dica:[itens], foco, escala } — média nula não
+     desenha nada; `foco` é a chave estável do alvo focável (o telão redesenha
+     a cada retrato novo e devolve o foco pelo data-foco); `escala` é a
+     VISAO.escala da sessão (arredondamento do número ao lado da barra) */
   function barraMedia(alvo, cfg) {
     alvo.textContent = "";
     var fs = base(), W = Math.max(80, alvo.clientWidth), H = Math.max(fs * 1.4, alvo.clientHeight);
@@ -427,10 +485,10 @@ window.CAIXA_GRAFICOS = (function () {
       p.style.fill = cor(cfg.corVar || "--tl-serie-media");
       var alvoDica = s("rect", { x: sc.x1, y: y0 - 4, width: Math.max(8, xm - sc.x1), height: bh + 8, fill: "transparent",
         tabindex: 0, role: "img", "aria-label": limpo(cfg.aria), "class": "tl-alvo", "data-foco": cfg.foco || null }, sv);
-      ligar(alvoDica, function () { return cfg.dica || [{ valor: media(cfg.media), rotulo: "média 1–4" }]; });
+      ligar(alvoDica, function () { return cfg.dica || [{ valor: media(cfg.media, cfg.escala), rotulo: "média 1–4" }]; });
       var t = s("text", { x: xm + fs * 0.35, y: y0 + bh / 2, "font-size": fs * 0.9, "dominant-baseline": "central",
         "class": "tl-tinta tl-num", "font-weight": 700 }, sv);
-      t.textContent = media(cfg.media);
+      t.textContent = media(cfg.media, cfg.escala);
     }
     alvo.appendChild(sv);
   }
@@ -484,11 +542,13 @@ window.CAIXA_GRAFICOS = (function () {
   }
 
   /* ══ A · régua de maturidade 1–4 ═══════════════════════════════════
-     As faixas têm a largura verdadeira dos cortes (1–1,5 · 1,5–2,5 ·
-     2,5–3,5 · 3,5–4): o nível 1 e o 4 são mais estreitos de propósito.
-     cfg = { media|null, niveis:[{nivel,nome,original}], coresVar:[4], mensagem }
+     As faixas têm a largura verdadeira dos cortes da sessão (na pont-v1,
+     1–1,5 · 1,5–2,5 · 2,5–3,5 · 3,5–4): o nível 1 e o 4 são mais estreitos
+     de propósito.
+     cfg = { media|null, niveis:[{nivel,nome,original}], coresVar:[4], mensagem, escala }
      `original` (nome no idioma do modelo de origem) vai numa linha menor,
-     em itálico, sob o nome em português. */
+     em itálico, sob o nome em português. `escala` é a VISAO.escala da sessão:
+     dela saem os cortes das faixas, as marcas e o arredondamento da média. */
   function regua(alvo, cfg) {
     alvo.textContent = "";
     var fs0 = base(), W = Math.max(200, alvo.clientWidth), H = Math.max(fs0 * 6, alvo.clientHeight);
@@ -504,13 +564,13 @@ window.CAIXA_GRAFICOS = (function () {
     var sv = svgRaiz(W, H, cfg.aria);
     var mx = fs0 * 0.8, x1 = mx, x4 = W - mx;
     function x(v) { return x1 + (v - 1) / 3 * (x4 - x1); }
-    var cortes = [1, 1.5, 2.5, 3.5, 4];
+    var cortes = [1].concat(cortesDe(cfg.escala), [4]);
     var fsMarca = fs * 2.1;
     var yTicks = oy + fsMarca * 1.55 + fs * 0.9, bh = fs * 2.4, yb = yTicks + fs * 0.45;
     cortes.forEach(function (c) {
       var t = s("text", { x: x(c), y: yTicks, "font-size": fs * 0.78, "text-anchor": c === 1 ? "start" : c === 4 ? "end" : "middle",
         "class": "tl-tx2 tl-num", "font-weight": 600 }, sv);
-      t.textContent = num(c, c % 1 ? 1 : 0);
+      t.textContent = corteTexto(c);
     });
     var fsNome = fs * 0.85;
     for (var i = 0; i < 4; i++) {
@@ -538,7 +598,7 @@ window.CAIXA_GRAFICOS = (function () {
       s("circle", { cx: xm, cy: yb + bh / 2, r: fs * 0.42, "class": "tl-ponteiro-p" }, sv);
       var lm = s("text", { x: xm, y: oy + fsMarca * 1.05, "font-size": fsMarca, "text-anchor": xm < W * 0.12 ? "start" : xm > W * 0.88 ? "end" : "middle",
         "class": "tl-tinta", "font-weight": 800 }, sv);
-      lm.textContent = media(cfg.media);
+      lm.textContent = media(cfg.media, cfg.escala);
     } else if (cfg.mensagem) {
       var tm = s("text", { x: W / 2, y: oy + fsMarca * 0.95, "font-size": fs * 1.05, "text-anchor": "middle", "class": "tl-tx2", "font-weight": 600 }, sv);
       tm.textContent = limpo(cfg.mensagem);
@@ -547,11 +607,14 @@ window.CAIXA_GRAFICOS = (function () {
   }
 
   /* ══ D · heatmap escolas × Q01–Q10 ═════════════════════════════════
-     cfg = { titulo, colunas:[{codigo,titulo}], coresVar:[4], nomesNivel:[4],
+     cfg = { titulo, colunas:[{codigo,titulo,peso}], coresVar:[4], nomesNivel:[4],
              linhas:[{ chave, rotulo, sub, valores:{Q01:m}|null, status,
                        fortes:[], frageis:[], caixa:bool, clicavel:bool,
                        limitada:bool }],
-             aoSelecionar(chave) }
+             aoSelecionar(chave), escala }
+     `escala` é a VISAO.escala da sessão: a cor da célula é o nível da média
+     da dimensão pelos cortes dela. Em sessão com pesos, a dimensão de peso
+     2 ou 3 leva "peso 2" / "peso 3" ao lado do código, em texto menor.
      Linha sem valores (escola sem respostas): uma faixa com contorno
      fino e o texto do status — nenhuma cor de nível, nenhum número.
      Rótulos: nunca abaixo de 12 px (piso do telão). O sub-rótulo ("n 2 ·
@@ -577,7 +640,16 @@ window.CAIXA_GRAFICOS = (function () {
     var fsTit = Math.min.apply(null, tit.map(function (t) { return t.fs; }));
     tit = cfg.colunas.map(function (c) { return { linhas: quebrar(c.titulo, cw - fs * 0.35, fsTit, 400) }; });
     var nTit = Math.max.apply(null, tit.map(function (t) { return t.linhas.length; }));
-    var cabH = fsCod * 1.3 + nTit * fsTit * 1.18 + fs * 0.45;
+    // Peso da dimensão na média geral (só em sessão com pesos; peso 1 não
+    // leva rótulo): ao lado do código se couber em todas as colunas, senão
+    // numa linha própria sob o código. Sempre no piso de 12 px, nunca abaixo.
+    var pesos = cfg.colunas.map(function (c) { return rotuloPeso(c, cfg.escala); });
+    var temPeso = pesos.some(Boolean), fsPeso = fsMin;
+    var pesoAoLado = temPeso && cfg.colunas.every(function (c, ci) {
+      return !pesos[ci] || medir(c.codigo, fsCod, 800) + medir(" · " + pesos[ci], fsPeso, 400) <= cw - fs * 0.25;
+    });
+    var linhaPeso = temPeso && !pesoAoLado ? fsPeso * 1.25 : 0;
+    var cabH = fsCod * 1.3 + linhaPeso + nTit * fsTit * 1.18 + fs * 0.45;
 
     var temCaixa = linhas.length && linhas[0].caixa;
     var vaoCaixa = temCaixa ? fs * 0.55 : 0;
@@ -590,8 +662,17 @@ window.CAIXA_GRAFICOS = (function () {
     cfg.colunas.forEach(function (c, ci) {
       var cx = Lw + ci * cw + cw / 2;
       var tc = s("text", { x: cx, y: fsCod, "font-size": fsCod, "text-anchor": "middle", "class": "tl-tinta", "font-weight": 800 }, sv);
-      tc.textContent = limpo(c.codigo);
-      textoSvg(sv, tit[ci].linhas, cx, fsCod * 1.3 + fsTit, fsTit, { "text-anchor": "middle", "class": "tl-tx2" });
+      if (pesos[ci] && pesoAoLado) {
+        s("tspan", null, tc).textContent = limpo(c.codigo);
+        s("tspan", { "font-size": fsPeso, "font-weight": 400, "class": "tl-tx2" }, tc).textContent = "\u00a0·\u00a0" + pesos[ci];
+      } else {
+        tc.textContent = limpo(c.codigo);
+        if (pesos[ci]) {
+          var tp = s("text", { x: cx, y: fsCod * 1.3 + fsPeso * 0.85, "font-size": fsPeso, "text-anchor": "middle", "class": "tl-tx2" }, sv);
+          tp.textContent = pesos[ci];
+        }
+      }
+      textoSvg(sv, tit[ci].linhas, cx, fsCod * 1.3 + linhaPeso + fsTit, fsTit, { "text-anchor": "middle", "class": "tl-tx2" });
     });
 
     // Rótulos de todas as linhas para uma altura `alt`: tenta 1 linha, depois
@@ -668,7 +749,7 @@ window.CAIXA_GRAFICOS = (function () {
         var m = l.valores[c.codigo];
         var x = Lw + ci * cw;
         if (m == null || !isFinite(m)) return; // sem valor, sem célula
-        var nv = nivelDaMedia(m);
+        var nv = nivelDaMedia(m, cfg.escala);
         var corVar = cfg.coresVar[nv - 1];
         var rect = s("rect", { x: x + 1, y: ry + 1, width: cw - 2, height: rh - 2, rx: 3, "class": "tl-marca tl-hm-cel" }, sv);
         rect.style.fill = cor(corVar);
@@ -676,13 +757,14 @@ window.CAIXA_GRAFICOS = (function () {
         var forte = (l.fortes || []).indexOf(c.codigo) >= 0, fragil = (l.frageis || []).indexOf(c.codigo) >= 0;
         var marca = forte ? " ▲" : fragil ? " ▼" : "";
         var fsCel = Math.max(fsMin, Math.min(fs * 0.9, rh * 0.42));
-        while (medir(media(m) + marca, fsCel, 700) > cw - fs * 0.3 && fsCel > fsMin) fsCel -= 0.5;
+        var txtCel = media(m, cfg.escala);
+        while (medir(txtCel + marca, fsCel, 700) > cw - fs * 0.3 && fsCel > fsMin) fsCel -= 0.5;
         var tt = s("text", { x: x + cw / 2, y: ry + rh / 2, "font-size": fsCel, "text-anchor": "middle", "dominant-baseline": "central",
           "font-weight": 700, "class": "tl-num", "pointer-events": "none" }, sv);
         tt.style.fill = tintaSobre(corVar);
-        tt.textContent = media(m) + marca;
+        tt.textContent = txtCel + marca;
         ligar(rect, function () {
-          var it = [{ valor: media(m), rotulo: l.rotulo + " · " + c.codigo + " " + c.titulo, cor: cor(corVar) },
+          var it = [{ valor: txtCel, rotulo: l.rotulo + " · " + c.codigo + " " + c.titulo, cor: cor(corVar) },
             { valor: "Nível " + nv, rotulo: (cfg.nomesNivel || [])[nv - 1] || "" }];
           if (forte) it.push({ valor: "▲", rotulo: "entre as duas maiores médias" });
           if (fragil) it.push({ valor: "▼", rotulo: "entre as três menores médias" });
@@ -695,12 +777,18 @@ window.CAIXA_GRAFICOS = (function () {
   }
 
   /* ══ análise de uma escola: Q01–Q10 em barras na escala 1–4 ══════════
-     cfg = { titulo, colunas:[{codigo,titulo}], valores:{Q01:m}, fortes, frageis, corVar } */
+     cfg = { titulo, colunas:[{codigo,titulo,peso}], valores:{Q01:m}, fortes, frageis, corVar, escala }
+     `escala` é a VISAO.escala da sessão (nível e arredondamento de cada
+     dimensão; em sessão com pesos, "peso 2" / "peso 3" depois do título). */
   function barrasDimensoes(alvo, cfg) {
     alvo.textContent = "";
     var fs = base(), W = Math.max(320, alvo.clientWidth), H = Math.max(fs * 14, alvo.clientHeight);
     var n = cfg.colunas.length, fsR = fs * 0.82;
-    var Lw = Math.min(W * 0.42, Math.max.apply(null, cfg.colunas.map(function (c) { return medir(c.codigo + " · " + c.titulo, fsR, 600); })) + fs);
+    // peso da dimensão na média geral, depois do título (só em sessão com pesos)
+    var pesos = cfg.colunas.map(function (c) { var t = rotuloPeso(c, cfg.escala); return t ? " · " + t : ""; });
+    var Lw = Math.min(W * 0.42, Math.max.apply(null, cfg.colunas.map(function (c, i) {
+      return medir(c.codigo + " · " + c.titulo, fsR, 600) + (pesos[i] ? medir(pesos[i], fsR, 400) : 0);
+    })) + fs);
     var cabH = fs * 1.3, rh = Math.min(fs * 2.4, (H - cabH) / n);
     H = cabH + rh * n;
     var sv = svgRaiz(W, H, cfg.titulo);
@@ -714,7 +802,10 @@ window.CAIXA_GRAFICOS = (function () {
     cfg.colunas.forEach(function (c, i) {
       var ry = cabH + i * rh, m = cfg.valores ? cfg.valores[c.codigo] : null;
       var rot = s("text", { x: 0, y: ry + rh / 2, "font-size": fsR, "dominant-baseline": "central", "class": "tl-tinta", "font-weight": 600 }, sv);
-      rot.textContent = limpo(c.codigo + " · " + c.titulo);
+      if (pesos[i]) {
+        s("tspan", null, rot).textContent = limpo(c.codigo + " · " + c.titulo);
+        s("tspan", { "font-weight": 400, "class": "tl-tx2" }, rot).textContent = pesos[i].replace(/ /g, "\u00a0");
+      } else rot.textContent = limpo(c.codigo + " · " + c.titulo);
       if (m == null || !isFinite(m)) return;
       var bh = Math.min(fs * 1.2, rh * 0.55), y0 = ry + (rh - bh) / 2;
       var p = s("path", { d: pathBarraH(x(1), y0, x(m) - x(1), bh, 4), "class": "tl-marca" }, sv);
@@ -722,9 +813,9 @@ window.CAIXA_GRAFICOS = (function () {
       var forte = (cfg.fortes || []).indexOf(c.codigo) >= 0, fragil = (cfg.frageis || []).indexOf(c.codigo) >= 0;
       var tv = s("text", { x: x(m) + fs * 0.35, y: ry + rh / 2, "font-size": fs * 0.82, "dominant-baseline": "central",
         "class": "tl-tinta tl-num", "font-weight": 700 }, sv);
-      tv.textContent = media(m) + (forte ? " ▲" : fragil ? " ▼" : "");
+      tv.textContent = media(m, cfg.escala) + (forte ? " ▲" : fragil ? " ▼" : "");
       ligar(p, function () {
-        return [{ valor: media(m), rotulo: c.codigo + " " + c.titulo }, { valor: "Nível " + nivelDaMedia(m), rotulo: "pela média da dimensão" }];
+        return [{ valor: media(m, cfg.escala), rotulo: c.codigo + " " + c.titulo }, { valor: "Nível " + nivelDaMedia(m, cfg.escala), rotulo: "pela média da dimensão" }];
       });
     });
     alvo.appendChild(sv);
@@ -758,6 +849,8 @@ window.CAIXA_GRAFICOS = (function () {
 
   return {
     h: h, s: s, limpo: limpo, num: num, media: media, pct: pct, pp: pp, soma: soma, nivelDaMedia: nivelDaMedia,
+    escalaNova: escalaNova, cortesDe: cortesDe, corteTexto: corteTexto, cortesTexto: cortesTexto, faixasTexto: faixasTexto,
+    comPesos: comPesos, rotuloPeso: rotuloPeso,
     base: base, medir: medir, quebrar: quebrar, caber: caber, cor: cor, resolver: resolver, tintaSobre: tintaSobre,
     precisaAro: precisaAro, aplicarAro: aplicarAro,
     ligar: ligar, esconderTip: esconderTip, legenda: legenda,

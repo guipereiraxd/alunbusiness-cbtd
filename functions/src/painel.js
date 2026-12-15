@@ -34,12 +34,24 @@ const cripto = require("./cripto");
  *   vista sempre terá hora maior que a de qualquer leitura já feita).
  * - `geracaoSessao`: contador que a sessão incrementa quando submissões são
  *   APAGADAS (exclusão de titular) — apagar não deixa rastro de data.
+ * - `regra` (opcional): a regra de pontuação da sessão. Em regra com pesos,
+ *   bloco com respostas e sem `somaQuadTotaisPesos` foi gravado por código
+ *   que não conhece a regra (função que ficou na versão anterior numa
+ *   publicação parcial): a média sairia certa, mas o desvio padrão ficaria
+ *   vazio para sempre numa sessão já encerrada. Recalcular refaz o campo.
+ *   Em sessão pont-v1 a regra não muda nada aqui.
  */
-function agregadoVelho({ agregado, ultimaAtualizacaoMs, geracaoSessao }) {
+function agregadoVelho({ agregado, ultimaAtualizacaoMs, geracaoSessao, regra }) {
   if (!agregado) return true;
   const base = ms(agregado.baseAtualizadoEm);
   if (ultimaAtualizacaoMs != null && (base == null || ultimaAtualizacaoMs > base)) return true;
   if ((geracaoSessao || 0) > (agregado.geracao || 0)) return true;
+  if (regra && regra.comPesos === true) {
+    const porEscola = agregado.porEscola && typeof agregado.porEscola === "object" ? agregado.porEscola : {};
+    for (const b of Object.values(porEscola)) {
+      if (b && Number.isInteger(b.n) && b.n > 0 && !(Number.isInteger(b.somaQuadTotaisPesos) && b.somaQuadTotaisPesos >= 0)) return true;
+    }
+  }
   return false;
 }
 
@@ -63,6 +75,7 @@ function podeSobrescrever(gravado, novo) {
 
 async function recalcularAgregado(sessaoId) {
   const { agregar } = require("./motor/agregacao");
+  const { regraDaSessao } = require("./motor/pontuacao");
   const { ts } = require("./util");
   const banco = db();
   const sessaoRef = banco.collection(COL.sessoes).doc(sessaoId);
@@ -70,6 +83,11 @@ async function recalcularAgregado(sessaoId) {
   // acontecer no meio, gravamos a geração antiga e o próximo pedido refaz.
   const sSnap = await sessaoRef.get();
   const geracao = (sSnap.exists && sSnap.get("agregadoGeracao")) || 0;
+  // A regra de pontuação é a congelada na sessão dona do agregado: é ela que
+  // decide o formato do bloco (o campo do desvio com pesos) e o nível de uma
+  // submissão sem nível válido gravado. Sessão que não existe mais não tem
+  // regra nem agregado: nada é somado e nada é gravado (transação abaixo).
+  const regra = sSnap.exists ? regraDaSessao({ id: sessaoId, ...sSnap.data() }) : null;
   // Lê TODAS (válidas e invalidadas) numa consulta só: a base precisa
   // refletir também a invalidação mais recente; agregar() ignora as
   // inválidas. Volume esperado: centenas a poucos milhares por sessão.
@@ -82,7 +100,7 @@ async function recalcularAgregado(sessaoId) {
     if (t != null && (baseMs == null || t > baseMs)) baseMs = t;
     lista.push({ escolaId: s.escolaId, respostas: s.respostas, nivel: s.nivel, valida: s.valida });
   });
-  const { porEscola } = agregar(lista);
+  const porEscola = regra ? agregar(lista, regra).porEscola : {};
 
   const ref = banco.collection(COL.agregados).doc(sessaoId);
   return banco.runTransaction(async (tx) => {
@@ -107,6 +125,7 @@ async function recalcularAgregado(sessaoId) {
 }
 
 async function obterAgregado(sessao) {
+  const { regraDaSessao } = require("./motor/pontuacao");
   const banco = db();
   const sid = sessao.id;
   const [ultima, agSnap] = await Promise.all([
@@ -115,7 +134,7 @@ async function obterAgregado(sessao) {
   ]);
   const agregado = agSnap.exists ? agSnap.data() : null;
   const ultimaAtualizacaoMs = ultima.empty ? null : ms(ultima.docs[0].get("atualizadoEm"));
-  if (!agregadoVelho({ agregado, ultimaAtualizacaoMs, geracaoSessao: sessao.agregadoGeracao })) return agregado;
+  if (!agregadoVelho({ agregado, ultimaAtualizacaoMs, geracaoSessao: sessao.agregadoGeracao, regra: regraDaSessao(sessao) })) return agregado;
   return recalcularAgregado(sid);
 }
 

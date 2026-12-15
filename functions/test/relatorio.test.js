@@ -11,7 +11,7 @@ const path = require("node:path");
 
 const AG = require("../src/motor/agregacao");
 const { montarVisao } = require("../src/motor/visao");
-const { pontuar, PONTUACAO_ATUAL } = require("../src/motor/pontuacao");
+const { pontuar, obterRegra } = require("../src/motor/pontuacao");
 const REC = require("../src/motor/recomendacoes");
 const Q = require("../src/conteudo/questionario");
 const { PRATICAS_ATUAL } = require("../src/conteudo/praticas");
@@ -24,7 +24,14 @@ const { recursosDoDocumento } = require("../src/relatorio/pdf");
 
 // ---------------------------------------------------------------- dados
 
-const QV = Q.QUESTIONARIOS[Q.QUESTIONARIO_ATUAL];
+// As versões vão por extenso, nunca pelas constantes "atuais" do código: o
+// mesmo modelo de relatório (rel-v2) descreve a regra congelada na sessão.
+// - REF_V1: a referência de sempre (q-caixa-v2 com pont-v1), a das sessões
+//   de 11/12/2026 e da que estava aberta em 14/12/2026. É o padrão de todos
+//   os casos abaixo; o relatório dela não pode mudar.
+// - REF_V2: q-caixa-v3 com pont-v2 (média com pesos, régua de três quartos).
+const REF_V1 = Object.freeze({ questionario: "q-caixa-v2", pontuacao: "pont-v1" });
+const REF_V2 = Object.freeze({ questionario: "q-caixa-v3", pontuacao: "pont-v2" });
 
 function prng(semente) {
   let a = semente >>> 0;
@@ -37,19 +44,23 @@ function prng(semente) {
   };
 }
 
-function submissao(escolaId, pts) {
+// A submissão como publico.js grava: `totalPesos` só em sessão com pesos.
+function submissao(escolaId, pts, ref = REF_V1) {
+  const regra = obterRegra(ref.pontuacao);
   const sel = {};
-  QV.perguntas.forEach((p, i) => {
+  Q.QUESTIONARIOS[ref.questionario].perguntas.forEach((p, i) => {
     sel[p.codigo] = p.opcoes.find((o) => o.pontos === pts[i]).id;
   });
-  const r = pontuar(Q.QUESTIONARIO_ATUAL, sel);
+  const r = pontuar(ref.questionario, sel, regra);
   assert.equal(r.ok, true);
-  return { escolaId, respostas: r.respostas, total: r.total, nivel: r.nivel, valida: true };
+  const s = { escolaId, respostas: r.respostas, total: r.total, nivel: r.nivel, valida: true };
+  if (regra.comPesos) s.totalPesos = r.totalPesos;
+  return s;
 }
 
 // As 15 escolas oficiais (com "Outras"): de 1 a 9 respostas cada, uma escola
 // sem resposta e "Outras" com 2.
-function submissoesOficiais(semente = 7) {
+function submissoesOficiais(semente = 7, ref = REF_V1) {
   const rnd = prng(semente);
   const subs = [];
   ESCOLAS_OFICIAIS.forEach((e, i) => {
@@ -57,7 +68,7 @@ function submissoesOficiais(semente = 7) {
     const n = e.id === ESCOLA_OUTRAS_ID ? 2 : 1 + (i % 9);
     const base = 1.4 + (i % 5) * 0.5;
     for (let k = 0; k < n; k += 1) {
-      subs.push(submissao(e.id, Array.from({ length: 10 }, () => Math.min(4, Math.max(1, Math.round(base + (rnd() - 0.5) * 2))))));
+      subs.push(submissao(e.id, Array.from({ length: 10 }, () => Math.min(4, Math.max(1, Math.round(base + (rnd() - 0.5) * 2)))), ref));
     }
   });
   return subs;
@@ -67,7 +78,7 @@ function roiPublicado(extra = {}) {
   return { ...structuredClone(ROI.SEMENTE_CALCULADORA), status: "publicado", responsavel: "uid-teste", aprovadoEm: "2026-12-08T12:00:00Z", ...extra };
 }
 
-function visao({ status = "encerrada", modo = "anonimo", titulo = "Qual é o próximo nível da educação corporativa da Caixa?", rotulos = {}, roiModelo = roiPublicado(), subs = submissoesOficiais(), bm = [SEMENTES[0], SEMENTES[1]] } = {}) {
+function visao({ ref = REF_V1, status = "encerrada", modo = "anonimo", titulo = "Qual é o próximo nível da educação corporativa da Caixa?", rotulos = {}, roiModelo = roiPublicado(), subs = submissoesOficiais(7, ref), bm = [SEMENTES[0], SEMENTES[1]] } = {}) {
   const escolas = ESCOLAS_OFICIAIS.map((e, i) => ({ id: e.id, rotulo: rotulos[e.id] || e.nome, codigo: String.fromCharCode(65 + ((i * 7) % 15)), ordem: e.ordem }));
   return montarVisao({
     sessao: {
@@ -78,8 +89,8 @@ function visao({ status = "encerrada", modo = "anonimo", titulo = "Qual é o pr�
       demo: false,
       escolas,
       versoes: {
-        questionario: Q.QUESTIONARIO_ATUAL,
-        pontuacao: PONTUACAO_ATUAL,
+        questionario: ref.questionario,
+        pontuacao: ref.pontuacao,
         praticas: PRATICAS_ATUAL,
         recomendacao: REC.RECOMENDACAO_ATUAL,
         benchmarks: { br: bm[0].id, eua: bm[1].id },
@@ -88,7 +99,7 @@ function visao({ status = "encerrada", modo = "anonimo", titulo = "Qual é o pr�
       privacidade: { modo, nominalPermitido: modo === "nominal" },
       metaPublico: null,
     },
-    agregado: { revisao: 4, ...AG.agregar(subs) },
+    agregado: { revisao: 4, ...AG.agregar(subs, obterRegra(ref.pontuacao)) },
     benchmarks: { br: bm[0], eua: bm[1] },
     roiModelo,
     papel: "admin",
@@ -99,6 +110,8 @@ function visao({ status = "encerrada", modo = "anonimo", titulo = "Qual é o pr�
 const fichas = (html) => [...html.matchAll(/data-ajuste="ficha:([^"]+)"/g)].map((m) => m[1]);
 // Texto visível: sem o <head> (CSS e título) e sem as tags.
 const semTags = (html) => html.replace(/<head>[\s\S]*?<\/head>/, " ").replace(/<[^>]+>/g, " ");
+// As páginas de um tipo ("modelo", "mapa", "ficha"…), ainda em HTML.
+const paginasDo = (html, tipo) => html.split("<section").filter((p) => p.includes(`data-tipo="${tipo}"`)).join("");
 
 // ---------------------------------------------------------------- gerador
 
@@ -171,7 +184,6 @@ test("relatório: 'Outras' fica na tabela e no mapa; no nominal não ganha ficha
   const fN = fichas(nominal);
   assert.ok(!fN.includes(ESCOLA_OUTRAS_ID), "sem ficha de Outras");
   assert.ok(fN.length >= 13);
-  const paginasDo = (html, tipo) => html.split("<section").filter((p) => p.includes(`data-tipo="${tipo}"`)).join("");
   assert.match(paginasDo(nominal, "escolas"), /class="esc-nome">Outras/, "Outras na tabela");
   assert.match(paginasDo(nominal, "mapa"), /class="hm-esc">Outras/, "Outras no mapa de calor");
   // O motor põe "Outras" por último: a nota da tabela diz isso no nominal.
@@ -195,8 +207,9 @@ test("relatório: textos do algoritmo e do selo saem das constantes do motor", (
   assert.equal(pessoasAbaixoDe(30), "até 29 pessoas");
   const V = visao();
   const txt = semTags(gerarHtml(V, {}).html).replace(/\s+/g, " ");
-  const corte = REC.CORTE_N4.toFixed(1).replace(".", ",");
-  assert.ok(txt.includes(corte), `corte ${corte} no texto`);
+  // O limite "abaixo do nível 4" vem da escala da sessão (3,5 na pont-v1).
+  assert.equal(V.escala.corteRecomendacao, 3.5);
+  assert.ok(txt.includes(`até ${["zero", "uma", "duas", "três"][REC.MAX_PRIORIDADES]} dimensões com média abaixo de 3,5, da menor para a maior`), "regra das prioridades com o corte da sessão");
   assert.ok(txt.includes(pessoasAbaixoDe(V.sessao.amostraLimitadaAbaixoDe)));
   assert.ok(txt.includes(`modelo do relatório ${VERSAO_RELATORIO}`));
   // Nenhum "10" fixo sobre o número de dimensões que não venha do questionário.
@@ -238,6 +251,160 @@ test("relatório: sessão sem respostas sai com a página de espera, sem fichas"
   assert.equal(fichas(html).length, 0);
 });
 
+// ---------------------------------------------------------------- régua da sessão
+
+const texto = (V, op = {}) => semTags(gerarHtml(V, op).html).replace(/\s+/g, " ");
+// Falha mostrando só o trecho encontrado (o relatório inteiro tem dezenas de páginas).
+function ausente(txt, re, rotulo) {
+  const m = re.exec(txt);
+  assert.ok(m === null, m ? `${rotulo}: achou "${txt.slice(Math.max(0, m.index - 60), m.index + m[0].length + 60)}"` : rotulo);
+}
+// A cor do nível na rampa do relatório (gerador.js, RAMPA).
+const COR_NIVEL = { 1: "#8099FF", 2: "#4166FF", 3: "#012AD3", 4: "#001364" };
+const ESCOLA_1 = ESCOLAS_OFICIAIS[0].id;
+// Uma escola só, com as respostas dadas (uma lista de 10 pontos por pessoa).
+const visaoDe = (ref, respostas) => visao({ ref, subs: respostas.map((pts) => submissao(ESCOLA_1, pts, ref)) });
+
+test("relatório pont-v1: régua, faixas, cálculo e recomendações com os textos de sempre", () => {
+  const V = visao();
+  assert.equal(V.escala.pontuacao, "pont-v1");
+  const { html } = gerarHtml(V, {});
+  const txt = semTags(html).replace(/\s+/g, " ");
+  assert.ok(txt.includes("Cada participante responde a 10 perguntas, uma por dimensão, escolhendo a alternativa que descreve a prática real da sua escola. Cada alternativa vale de 1 a 4 e todas as dimensões têm o mesmo peso. A média de 1 a 4 define o nível, com cortes em 1,5, 2,5 e 3,5. A média de uma escola considera todas as respostas dela; a da Caixa, todas as respostas da sessão."));
+  for (const faixa of ["Média de 1,00 a 1,49", "Média de 1,50 a 2,49", "Média de 2,50 a 3,49", "Média de 3,50 a 4,00"]) assert.ok(txt.includes(faixa), faixa);
+  // Régua e marcas de corte, caractere por caractere como no rel-v2 de 11/12.
+  assert.ok(html.includes('<div class="regua"><span style="left:0">1</span><span style="left:16.67%">1,5</span><span style="left:50%">2,5</span><span style="left:83.33%">3,5</span><span style="left:100%">4</span></div>'));
+  assert.ok(html.includes('<i class="corte" style="left:16.666666666666664%"></i><i class="corte" style="left:50%"></i><i class="corte" style="left:83.33333333333334%"></i>'));
+  assert.match(txt, /: média \d,\d\d de 4, com 58 respostas de 14 escolas\./);
+  assert.ok(txt.includes("Média de todas as respostas (cada pessoa conta uma vez)."));
+  assert.ok(txt.includes("Desvio padrão das médias individuais, na escala de 1 a 4."));
+  assert.ok(txt.includes("Nomes das dimensões na página 3."));
+  assert.ok(txt.includes("Média de 1 a 4, nível e distribuição das pessoas por nível."));
+  // Nada da régua nova nem dos pesos.
+  ausente(txt, /com pesos|peso[ \u00a0]\d|A nota geral|começa em|Média de 1,75|Média de 2,75|Média de 3,75|média abaixo de 3,75/, "pont-v1 sem a régua nova");
+  ausente(html, /<span style="left:[^"]*">(1,75|2,75|3,75)<\/span>|transform:translateX\(-100%\)"/, "pont-v1 sem as marcas novas na régua");
+  ausente(html.slice(html.indexOf("</head>")), /hm-peso|perfil--pesos|perfil-peso/, "pont-v1 sem as classes do peso");
+});
+
+test("relatório pont-v2: 'Como a nota é calculada', faixas e régua saem da escala da sessão", () => {
+  const V = visao({ ref: REF_V2 });
+  assert.equal(V.escala.pontuacao, "pont-v2");
+  assert.deepEqual(V.versoes.questionario, "q-caixa-v3");
+  const { html, versao } = gerarHtml(V, {});
+  assert.equal(versao, "rel-v2", "o modelo do relatório não muda: muda a regra da sessão");
+  const txt = semTags(html).replace(/\s+/g, " ");
+  const modelo = semTags(paginasDo(html, "modelo")).replace(/\s+/g, " ");
+  const como = modelo.slice(modelo.indexOf("Como a nota é calculada"), modelo.indexOf("As 10 dimensões"));
+  assert.equal(
+    como.trim(),
+    "Como a nota é calculada Cada participante responde a 10 perguntas, uma por dimensão, escolhendo a alternativa que descreve a prática real da sua escola. " +
+      "Cada alternativa vale de 1 a 4. A nota geral é a média das dez dimensões com pesos. Mensuração de impacto (Q10) tem peso 3. " +
+      "Papel estratégico e performance (Q01), Competências críticas e velocidade (Q02), Aprendizagem no fluxo de trabalho (Q03), Liderança comprometida (Q06) e Carreira, reconhecimento e mobilidade (Q07) têm peso 2. " +
+      "As outras quatro têm peso 1. O nível 2 começa em 1,75, o nível 3 em 2,75 e o nível 4 em 3,75. " +
+      "A média de uma escola considera todas as respostas dela; a da Caixa, todas as respostas da sessão."
+  );
+  ausente(como, /[—–]/, "sem travessão");
+  ausente(como, /ponderad/i, "'ponderada' já quer dizer 'pelo número de respondentes'");
+  for (const faixa of ["Média de 1,00 a 1,74", "Média de 1,75 a 2,74", "Média de 2,75 a 3,74", "Média de 3,75 a 4,00"]) assert.ok(modelo.includes(faixa), faixa);
+  // Régua: marcas em 25%, 58,33% e 91,67% (a última ancorada por dentro, para não encostar no 4).
+  assert.ok(html.includes('<div class="regua"><span style="left:0">1</span><span style="left:25%">1,75</span><span style="left:58.33%">2,75</span><span style="left:91.67%;transform:translateX(-100%)">3,75</span><span style="left:100%">4</span></div>'));
+  assert.ok(html.includes('<i class="corte" style="left:25%"></i><i class="corte" style="left:58.333333333333336%"></i><i class="corte" style="left:91.66666666666666%"></i>'));
+  // Regra das recomendações com o limite da sessão.
+  assert.equal(V.escala.corteRecomendacao, 3.75);
+  assert.ok(txt.includes("até três dimensões com média abaixo de 3,75, da menor para a maior"));
+  // A média geral é dita "com pesos" onde aparece sozinha.
+  assert.match(txt, /: média com pesos \d,\d\d de 4, com 58 respostas de 14 escolas\./);
+  assert.ok(txt.includes("Média com pesos de todas as respostas (cada pessoa conta uma vez). Pesos das dimensões na página 3."));
+  assert.ok(txt.includes("Nomes e pesos das dimensões na página 3."));
+  // Nenhum texto da régua antiga sobra em nenhuma página.
+  ausente(txt, /1,5, 2,5 e 3,5|todas as dimensões têm o mesmo peso|1,00 a 1,49|1,50 a 2,49|2,50 a 3,49|3,50 a 4,00|média abaixo de 3,5,/, "pont-v2 sem os textos da régua antiga");
+  ausente(html, /<span style="left:[^"]*">(1,5|2,5|3,5)<\/span>|left:16\.6|left:83\.3/, "pont-v2 sem as marcas antigas");
+  // "Ponderada" só no sentido que já tinha (pelo número de respondentes, nas
+  // notas da VISAO), nunca para os pesos entre dimensões: nas páginas em que
+  // o relatório fala da média e dos pesos a palavra não aparece.
+  for (const tipo of ["resumo", "modelo", "escolas", "mapa", "prioridades", "ficha"]) ausente(semTags(paginasDo(html, tipo)), /ponderad/i, `pont-v2, página "${tipo}" sem 'ponderada'`);
+  // As versões congeladas na página de notas são as da sessão.
+  assert.match(txt, /questionário\s*q-caixa-v3 · pontuação\s*pont-v2/);
+});
+
+test("relatório pont-v2: o peso aparece junto do nome da dimensão no mapa de calor e na ficha", () => {
+  const V = visao({ ref: REF_V2 });
+  const { html } = gerarHtml(V, {});
+  const pesos = { Q01: 2, Q02: 2, Q03: 2, Q04: 1, Q05: 1, Q06: 2, Q07: 2, Q08: 1, Q09: 1, Q10: 3 };
+  assert.deepEqual(Object.fromEntries(V.dimensoes.colunas.map((c) => [c.codigo, c.peso])), pesos);
+  const mapa = paginasDo(html, "mapa");
+  const ficha = html.split("<section").find((p) => p.includes('data-tipo="ficha"'));
+  for (const c of V.dimensoes.colunas) {
+    assert.ok(mapa.includes(`<th class="hm-q"><b>${c.codigo} <i class="hm-peso">peso\u00a0${c.peso}</i></b><span>${c.titulo}</span></th>`), `mapa: ${c.codigo}`);
+    assert.match(ficha, new RegExp(`<span class="perfil-q"><b>${c.codigo}</b> ${c.titulo}[^]*?</span><span class="perfil-peso">peso\u00a0${c.peso}</span>`), `ficha: ${c.codigo}`);
+  }
+  assert.ok(mapa.includes('<th class="hm-q hm-q--media"><b>Média</b><span>geral, com pesos</span></th>'));
+  assert.ok(semTags(mapa).replace(/\s+/g, " ").includes("A média geral usa o peso indicado em cada dimensão; por isso não é a média simples das dez células."));
+  assert.ok(ficha.includes('<div class="perfil perfil--pesos">'));
+  assert.ok(ficha.includes("<span>Média por dimensão e peso na média geral</span>"));
+  // A linha da régua da ficha tem a mesma coluna do peso, para alinhar.
+  assert.ok(ficha.includes('<div class="perfil-linha perfil-linha--regua"><span class="perfil-q"></span><span class="perfil-peso"></span><div class="regua">'));
+});
+
+test("relatório pont-v2: nomes, pesos e cortes do texto vêm da VISAO, não de texto fixo", () => {
+  const V = structuredClone(visao({ ref: REF_V2 }));
+  // Outra distribuição de pesos e outros títulos, só na VISAO: o texto acompanha.
+  V.dimensoes.colunas.forEach((c, i) => {
+    c.titulo = `Dimensão ${i + 1}`;
+    c.peso = i === 0 ? 5 : i < 3 ? 4 : 1;
+  });
+  const modelo = semTags(paginasDo(gerarHtml(V, {}).html, "modelo")).replace(/\s+/g, " ");
+  assert.ok(modelo.includes("Dimensão 1 (Q01) tem peso 5. Dimensão 2 (Q02) e Dimensão 3 (Q03) têm peso 4. As outras sete têm peso 1."), modelo.slice(modelo.indexOf("Como a nota"), modelo.indexOf("As 10 dimensões")));
+  ausente(modelo, /Mensuração de impacto \(Q10\) tem peso 3/, "texto fixo");
+});
+
+test("relatório: sem a escala da sessão o gerador recusa, em vez de adivinhar a régua", () => {
+  const V = structuredClone(visao());
+  delete V.escala;
+  assert.throws(() => gerarHtml(V, {}), /escala de pontuação/);
+  const W = structuredClone(visao());
+  W.escala.pontuacao = "pont-v9";
+  assert.throws(() => gerarHtml(W, {}), /escala de pontuação/);
+});
+
+test("relatório: nível e arredondamento da dimensão seguem a régua da sessão (2,60 e 2,746)", () => {
+  // Cinco pessoas, Q01 com 3, 3, 3, 2 e 2: média 2,60 na dimensão. É nível 3
+  // na pont-v1 (corte 2,5) e nível 2 na pont-v2 (corte 2,75).
+  const cinco = [3, 3, 3, 2, 2].map((q1) => [q1, 3, 3, 3, 3, 3, 3, 3, 3, 3]);
+  for (const [ref, nivel] of [[REF_V1, 3], [REF_V2, 2]]) {
+    const V = visaoDe(ref, cinco);
+    assert.equal(V.dimensoes.caixa.Q01, 2.6);
+    const mapa = paginasDo(gerarHtml(V, {}).html, "mapa");
+    assert.ok(mapa.includes(`<td class="hm-cel" style="background:${COR_NIVEL[nivel]};color:#FFFFFF">2,60</td>`), `${ref.pontuacao}: 2,60 com a cor do nível ${nivel}`);
+  }
+  // 71 pessoas, Q01 somando 195: média 2,7464… Na pont-v2 é nível 2 e não
+  // pode aparecer como 2,75 (que já seria nível 3): sai 2,74. Na pont-v1 o
+  // arredondamento comum não contradiz o nível 3.
+  const muitas = Array.from({ length: 71 }, (_, i) => [i < 53 ? 3 : 2, 3, 3, 3, 3, 3, 3, 3, 3, 3]);
+  for (const [ref, exibida, nivel] of [[REF_V1, "2,75", 3], [REF_V2, "2,74", 2]]) {
+    const V = visaoDe(ref, muitas);
+    assert.ok(Math.abs(V.dimensoes.caixa.Q01 - 195 / 71) < 1e-12);
+    const mapa = paginasDo(gerarHtml(V, {}).html, "mapa");
+    assert.ok(mapa.includes(`<td class="hm-cel" style="background:${COR_NIVEL[nivel]};color:#FFFFFF">${exibida}</td>`), `${ref.pontuacao}: ${exibida} no nível ${nivel}`);
+  }
+});
+
+test("relatório pont-v2: o nível geral e a média são os da média com pesos", () => {
+  // Perfil 3333333331 (referência da decisão de 14/12/2026): soma com pesos
+  // 45, média 2,647…, nível 2 na pont-v2; na pont-v1, média 2,80, nível 3.
+  const perfil = [[3, 3, 3, 3, 3, 3, 3, 3, 3, 1]];
+  const v2 = visaoDe(REF_V2, perfil);
+  assert.equal(v2.pulso.nivel, 2);
+  assert.ok(Math.abs(v2.pulso.media - 45 / 17) < 1e-12);
+  const t2 = texto(v2);
+  assert.match(t2, /a Caixa está no nível 2, [^:]+: média com pesos 2,65 de 4, com 1 resposta de 1 escola\./);
+  const v1 = visaoDe(REF_V1, perfil);
+  assert.equal(v1.pulso.nivel, 3);
+  assert.match(texto(v1), /a Caixa está no nível 3, [^:]+: média 2,80 de 4, com 1 resposta de 1 escola\./);
+  // Q10 com média 1,00 é a dimensão mais frágil e a primeira prioridade nas duas regras.
+  assert.equal(v2.recomendacoes.caixa.prioridades[0].dimensao, "Q10");
+});
+
 // ---------------------------------------------------------------- medição
 
 test("relatório: laço de ajuste reduz escolas por página e adensa a ficha até o limite", () => {
@@ -263,23 +430,27 @@ function chromeInstalado() {
   }
 }
 
-test("relatório: PDF de verdade (Chrome), só Fira Sans, sem página estourada", { skip: !chromeInstalado() && "Chrome do Puppeteer não instalado", timeout: 180000 }, async () => {
-  const { gerarPdf, fecharNavegador } = require("../src/relatorio/pdf");
-  try {
-    for (const modo of ["anonimo", "nominal"]) {
-      const r = await gerarPdf(visao({ modo }), { logoCaixa: true, retratoEm: "2026-12-01T21:05:00Z" });
-      assert.equal(r.pdf.subarray(0, 5).toString(), "%PDF-", modo);
-      assert.deepEqual(r.avisos, [], `${modo}: medição sem problemas`);
-      assert.ok(r.paginas >= 20 && r.paginas <= 30, `${modo}: ${r.paginas} páginas`);
-      const bruto = r.pdf.toString("latin1");
-      const fontes = new Set([...bruto.matchAll(/\/BaseFont\s*\/[A-Z]{6}\+([A-Za-z0-9-]+)/g)].map((m) => m[1]));
-      assert.ok(fontes.size > 0, `${modo}: fontes embutidas`);
-      for (const f of fontes) assert.match(f, /^FiraSans-/, `${modo}: fonte ${f}`);
+// Nas duas regras: a pont-v2 tem texto mais longo na página do modelo, uma
+// coluna a mais na ficha e o peso no cabeçalho do mapa de calor.
+for (const ref of [REF_V1, REF_V2]) {
+  test(`relatório ${ref.pontuacao}: PDF de verdade (Chrome), só Fira Sans, sem página estourada`, { skip: !chromeInstalado() && "Chrome do Puppeteer não instalado", timeout: 180000 }, async () => {
+    const { gerarPdf, fecharNavegador } = require("../src/relatorio/pdf");
+    try {
+      for (const modo of ["anonimo", "nominal"]) {
+        const r = await gerarPdf(visao({ ref, modo }), { logoCaixa: true, retratoEm: "2026-12-01T21:05:00Z" });
+        assert.equal(r.pdf.subarray(0, 5).toString(), "%PDF-", modo);
+        assert.deepEqual(r.avisos, [], `${modo}: medição sem problemas`);
+        assert.ok(r.paginas >= 20 && r.paginas <= 30, `${modo}: ${r.paginas} páginas`);
+        const bruto = r.pdf.toString("latin1");
+        const fontes = new Set([...bruto.matchAll(/\/BaseFont\s*\/[A-Z]{6}\+([A-Za-z0-9-]+)/g)].map((m) => m[1]));
+        assert.ok(fontes.size > 0, `${modo}: fontes embutidas`);
+        for (const f of fontes) assert.match(f, /^FiraSans-/, `${modo}: fonte ${f}`);
+      }
+    } finally {
+      await fecharNavegador();
     }
-  } finally {
-    await fecharNavegador();
-  }
-});
+  });
+}
 
 test("relatório: fontes dos benchmarks nomeadas (pesquisas de 2026), sem asterisco nem modelo anterior", () => {
   const v2 = [SEMENTES.find((x) => x.id === "br-alun-2026-v2"), SEMENTES.find((x) => x.id === "eua-bersin-2026-v2")];

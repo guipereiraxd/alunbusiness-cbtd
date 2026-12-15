@@ -60,6 +60,9 @@
   var NOTA_ABA = {
     // O "poucas respostas" vira "menos de N respostas" em notaPulso(), com o
     // limite que a VISAO manda.
+    // "escolas" e "dimensoes" são os textos da pont-v1 (e de servidor sem
+    // VISAO.escala); sessão com outra régua usa notaEscolas() e
+    // notaDimensoes(), com os cortes que a VISAO manda.
     pulso: "Percepções de participantes presentes — não é auditoria de maturidade nem amostra representativa. Escolas com poucas respostas levam o selo “amostra limitada”: leia com cautela.",
     benchmark: "Comparação contextual e exploratória: outras amostras e instrumentos. Diferenças em pontos percentuais, sem significância estatística nem ganho causal.",
     escolas: "Escala fixa de 1 a 4; nível pelos cortes 1,5 · 2,5 · 3,5 aplicados à média não arredondada. Ordem padrão por código (anônimo) ou nome (nominal) — não é ranking.",
@@ -108,6 +111,26 @@
 
   /* ── dados auxiliares da VISAO ───────────────────────────────── */
   function V() { return est.exibida; }
+  // Régua da sessão que está na tela (VISAO.escala): cortes, faixas e pesos
+  // da pontuação congelada nela, lidos a cada desenho do retrato exibido.
+  // Ausente (servidor anterior) ou pont-v1: G cai na régua de sempre e os
+  // textos ficam os de NOTA_ABA (ver G.escalaNova).
+  function E() { return (V() && V().escala) || null; }
+  function med(v) { return G.media(v, E()); }
+  // Notas da regra em sessão com régua própria: os números saem da escala.
+  var NOTA_PESOS = "Média com pesos (indicados na aba Dimensões)";
+  function notaEscolas() {
+    var e = G.escalaNova(E());
+    if (!e) return NOTA_ABA.escolas;
+    return "Escala fixa de 1 a 4. " + (G.comPesos(e) ? NOTA_PESOS + " · nível" : "Nível") + " pelos cortes " + G.cortesTexto(e) +
+      " aplicados à média não arredondada. Ordem padrão por código (anônimo) ou nome (nominal). Não é ranking.";
+  }
+  // As faixas de média de cada nível já estão na legenda do heatmap; aqui
+  // só entra o que a legenda não diz: para que serve o peso.
+  function notaDimensoes() {
+    if (!G.comPesos(E())) return NOTA_ABA.dimensoes;
+    return "Cor = nível da média da dimensão. O peso ao lado do código vale só para a média geral. ▲ duas maiores e ▼ três menores médias da linha, desempate pelo código. Pequenas diferenças não são evidência robusta.";
+  }
   function nivelInfo(n) {
     var l = (V() && V().niveis) || [];
     for (var i = 0; i < l.length; i++) if (l[i] && l[i].nivel === n) return l[i];
@@ -577,13 +600,14 @@
     txt("k1-sub", p.respostas == null ? msgCaixaNula().toLowerCase() : (p.meta && p.meta.valor ? "meta " + G.num(p.meta.valor) : ""));
     txt("k2", p.escolasComRespostas == null ? "—" : G.num(p.escolasComRespostas));
     txt("k2-sub", "de " + G.num(p.escolasConfiguradas || 0) + " configuradas");
-    txt("k3", p.media == null ? "—" : G.media(p.media));
+    txt("k3", p.media == null ? "—" : med(p.media));
     trocarNos($("k3-sub"), p.media == null ? [msgCaixaNula()] : ["Nível " + p.nivel + " · ", nomeComOriginal(p.nivel)]);
   }
   function roiNumerico() { var r = V() && V().roi; return !!(r && r.modelo && r.modelo.numerico); }
   function renderRodape() {
     if (!V()) return;
-    var aba = ABAS[est.aba].id, nota = aba === "pulso" ? notaPulso() : NOTA_ABA[aba];
+    var aba = ABAS[est.aba].id;
+    var nota = aba === "pulso" ? notaPulso() : aba === "escolas" ? notaEscolas() : aba === "dimensoes" ? notaDimensoes() : NOTA_ABA[aba];
     if (aba === "valor") {
       var m = (V().roi && V().roi.modelo) || {};
       nota = roiNumerico() ? NOTA_VALOR_NUMERICO : (m.aviso ? m.aviso + ". " : "") + nota;
@@ -785,19 +809,19 @@
     // média com peso igual por escola: sempre rotulada à parte, nunca no lugar da ponderada
     if (p.media != null && p.mediaIgualitaria && p.mediaIgualitaria.valor != null) {
       titulo.appendChild(h("span", { cls: "tl-notas", text: (p.mediaIgualitaria.rotulo || "Média das escolas (peso igual por escola)") + ": " +
-        G.media(p.mediaIgualitaria.valor) + " em " + qtd(p.mediaIgualitaria.escolas, "escola", "escolas") + " — referência à parte" +
+        med(p.mediaIgualitaria.valor) + " em " + qtd(p.mediaIgualitaria.escolas, "escola", "escolas") + " — referência à parte" +
         (p.desvioPadrao != null ? " · desvio padrão das médias individuais: " + G.num(p.desvioPadrao, 2) : "") }));
     }
     var resumo = p.media == null ? msgCaixaNula() + ": a média da Caixa aparece com a primeira resposta válida." :
-      "Média " + G.media(p.media) + " — nível " + p.nivel + " (" + nomeNivel(p.nivel) + ")" +
+      "Média " + med(p.media) + " — nível " + p.nivel + " (" + nomeNivel(p.nivel) + ")" +
       (p.cobertura ? ", com base em " + qtd(p.cobertura.n, "resposta", "respostas") + " de " + qtd(p.cobertura.escolas, "escola", "escolas") + "." : ".") +
-      " Média ponderada pelo número de respostas.";
+      " Média ponderada pelo número de respostas." + (G.comPesos(E()) ? " " + NOTA_PESOS + "." : "");
     f.appendChild(titulo);
     f.appendChild(g);
     f.appendChild(h("figcaption", { cls: "tl-resumo", text: resumo }));
     wrap.appendChild(f);
     painel.appendChild(wrap);
-    G.regua(g, { media: p.media, niveis: v.niveis, coresVar: NIVEL_VAR, mensagem: msgCaixaNula(),
+    G.regua(g, { media: p.media, niveis: v.niveis, coresVar: NIVEL_VAR, mensagem: msgCaixaNula(), escala: E(),
       aria: "Régua de maturidade de 1 a 4. " + resumo });
   }
 
@@ -966,7 +990,7 @@
 
     // quantas linhas cabem: mede a área depois de montada
     var leg = G.legenda([
-      { corVar: "--tl-serie-media", rotulo: "Média (escala fixa 1–4)" },
+      { corVar: "--tl-serie-media", rotulo: G.comPesos(E()) ? "Média com pesos (escala fixa 1–4)" : "Média (escala fixa 1–4)" },
       { corVar: NIVEL_VAR[0], rotulo: "N1" }, { corVar: NIVEL_VAR[1], rotulo: "N2" },
       { corVar: NIVEL_VAR[2], rotulo: "N3" }, { corVar: NIVEL_VAR[3], rotulo: "N4", extra: "distribuição das percepções por nível" }
     ], "Legenda");
@@ -998,7 +1022,7 @@
         linhas: pagina.map(function (e) {
           if (e.status !== "elegivel") return [e.rotulo, statusTexto(e), null, null, null, null, null, null, null, null];
           var d = e.distribuicao || { percentuais: [] };
-          return [e.rotulo, e.amostraLimitada ? "Com respostas · amostra limitada" : "Com respostas", G.num(e.n), G.media(e.media),
+          return [e.rotulo, e.amostraLimitada ? "Com respostas · amostra limitada" : "Com respostas", G.num(e.n), med(e.media),
             "N" + e.nivel + " · " + nomeNivel(e.nivel)].concat([0, 1, 2, 3].map(function (i) { return G.pct(d.percentuais[i]); }))
             .concat([e.amplitudeQ != null ? G.num(e.amplitudeQ, 2) : null]);
         })
@@ -1046,9 +1070,9 @@
     G.eixoMedia(eixo);
     aDesenhar.forEach(function (x) {
       var e = x[2];
-      G.barraMedia(x[0], { media: e.media, corVar: "--tl-serie-media", foco: "media-" + e.chave,
-        aria: e.rotulo + ": média " + G.media(e.media) + ", nível " + e.nivel + ", " + qtd(e.n, "resposta", "respostas"),
-        dica: [{ valor: G.media(e.media), rotulo: e.rotulo + " · média 1–4", cor: G.cor("--tl-serie-media") },
+      G.barraMedia(x[0], { media: e.media, corVar: "--tl-serie-media", foco: "media-" + e.chave, escala: E(),
+        aria: e.rotulo + ": média " + med(e.media) + ", nível " + e.nivel + ", " + qtd(e.n, "resposta", "respostas"),
+        dica: [{ valor: med(e.media), rotulo: e.rotulo + " · média 1–4", cor: G.cor("--tl-serie-media") },
           { valor: "N" + e.nivel, rotulo: nomeNivel(e.nivel) }, { valor: G.num(e.n), rotulo: (e.n === 1 ? "resposta" : "respostas") + (e.amostraLimitada ? " · amostra limitada" : "") }] });
       if (e.distribuicao) G.barraSegmentada(x[1], { partes: partesDist(e), comTexto: true, aria: ariaDist(e) });
     });
@@ -1068,7 +1092,7 @@
     painel.appendChild(ctl);
     var f = figura(painel, "");
     var leg = h("div", { cls: "tl-hm-leg", attrs: { "aria-label": "Legenda do heatmap" } });
-    ["< 1,5", "1,5 a 2,49", "2,5 a 3,49", "≥ 3,5"].forEach(function (faixa, i) {
+    G.faixasTexto(E()).forEach(function (faixa, i) {
       var sw = h("span", { cls: "tl-sw", attrs: { "aria-hidden": "true" } });
       sw.style.background = G.cor(NIVEL_VAR[i]);
       G.aplicarAro(sw, NIVEL_VAR[i]);
@@ -1106,7 +1130,7 @@
     if (linhas.some(function (l) { return l.limitada; })) {
       leg.appendChild(h("span", null, [h("b", { text: "◆", attrs: { "aria-hidden": "true" } }), "amostra limitada (" + textoLimiteAmostra() + ": leia com cautela)"]));
     }
-    var fr = d.caixa && dc.frageis && dc.frageis.length ? dc.frageis.map(function (c) { return c + " " + tituloQ(c) + " (" + G.media(d.caixa[c]) + ")"; }).join("; ") : null;
+    var fr = d.caixa && dc.frageis && dc.frageis.length ? dc.frageis.map(function (c) { return c + " " + tituloQ(c) + " (" + med(d.caixa[c]) + ")"; }).join("; ") : null;
     f.cap.textContent = fr ? "Na média Caixa, as dimensões mais frágeis são " + fr + "." : "Média Caixa por dimensão: " + msgCaixaNula().toLowerCase() + ".";
 
     if (est.tabela.dimensoes) {
@@ -1120,10 +1144,13 @@
           var dest = [];
           if (l.fortes && l.fortes.length) dest.push("▲ " + l.fortes.join(", "));
           if (l.frageis && l.frageis.length) dest.push("▼ " + l.frageis.join(", "));
-          return [l.rotulo + (l.limitada ? " (amostra limitada)" : "")].concat(d.colunas.map(function (c) { return l.valores[c.codigo] == null ? null : G.media(l.valores[c.codigo]); })).concat([dest.join(" · ")]);
+          return [l.rotulo + (l.limitada ? " (amostra limitada)" : "")].concat(d.colunas.map(function (c) { return l.valores[c.codigo] == null ? null : med(l.valores[c.codigo]); })).concat([dest.join(" · ")]);
         })
       }));
-      f.g.appendChild(G.h("p", { cls: "tl-notas", text: d.colunas.map(function (c) { return c.codigo + " " + c.titulo; }).join(" · ") }));
+      f.g.appendChild(G.h("p", { cls: "tl-notas", text: d.colunas.map(function (c) {
+        var peso = G.rotuloPeso(c, E());
+        return c.codigo + " " + c.titulo + (peso ? " (" + peso + ")" : "");
+      }).join(" · ") }));
       return;
     }
     var area = h("div");
@@ -1131,7 +1158,7 @@
     area.style.height = Math.max(160, Math.floor(f.g.clientHeight - altExt(leg))) + "px";
     f.g.appendChild(area);
     G.heatmap(area, { titulo: "Heatmap: média por dimensão de cada escola", colunas: d.colunas, coresVar: NIVEL_VAR,
-      nomesNivel: nomesNiveis(), linhas: linhas, aoSelecionar: abrirEscola });
+      nomesNivel: nomesNiveis(), linhas: linhas, aoSelecionar: abrirEscola, escala: E() });
   }
 
   function abrirEscola(chave) {
@@ -1142,7 +1169,7 @@
     txt("de-titulo", "Análise · " + e.rotulo);
     vazio(corpo);
     corpo.appendChild(h("p", null, [h("b", null, ["Nível " + e.nivel + " · ", nomeComOriginal(e.nivel)]),
-      " — média " + G.media(e.media) + " em " + qtd(e.n, "resposta", "respostas") + (e.amostraLimitada ? " (amostra limitada: leia com cautela)" : "") +
+      " — média " + med(e.media) + " em " + qtd(e.n, "resposta", "respostas") + (e.amostraLimitada ? " (amostra limitada: leia com cautela)" : "") +
       (e.amplitudeQ != null ? "; amplitude entre dimensões " + G.num(e.amplitudeQ, 2) : "") + "."]));
     var dist = h("div", { cls: "tl-dlg-dist" });
     corpo.appendChild(h("p", { cls: "tl-notas", text: "Distribuição das percepções por nível (N1 → N4)" }));
@@ -1150,7 +1177,7 @@
     var graf = h("div", { cls: "tl-dlg-graf" });
     corpo.appendChild(graf);
     var dest = e.destaques || {};
-    var fmt = function (l) { return (l || []).map(function (c) { return c + " " + tituloQ(c) + " (" + G.media(e.dimensoes[c]) + ")"; }).join("; "); };
+    var fmt = function (l) { return (l || []).map(function (c) { return c + " " + tituloQ(c) + " (" + med(e.dimensoes[c]) + ")"; }).join("; "); };
     if (dest.fortes && dest.fortes.length) corpo.appendChild(h("p", null, [h("b", { text: "▲ Mais fortes: " }), fmt(dest.fortes)]));
     if (dest.frageis && dest.frageis.length) corpo.appendChild(h("p", null, [h("b", { text: "▼ Mais frágeis: " }), fmt(dest.frageis)]));
     corpo.appendChild(h("p", { cls: "tl-notas", text: "Percepções de quem respondeu nesta escola; pequenas diferenças entre dimensões não são evidência robusta." }));
@@ -1158,7 +1185,7 @@
     dlg.showModal();
     G.barraSegmentada(dist, { partes: partesDist(e), comTexto: true, focavel: true, foco: "dist", aria: ariaDist(e) });
     G.barrasDimensoes(graf, { titulo: "Média por dimensão de " + e.rotulo, colunas: colunasQ(), valores: e.dimensoes,
-      fortes: dest.fortes, frageis: dest.frageis, corVar: "--tl-serie-media" });
+      fortes: dest.fortes, frageis: dest.frageis, corVar: "--tl-serie-media", escala: E() });
   }
 
   /* ══ E · Potencial de geração de valor / ROI ══════════════════════ */
@@ -1663,7 +1690,7 @@
         h("dt", { text: "Nível atual" }), h("dd", null, [h("b", null, ["N" + nv + " · ", nomeComOriginal(nv)]),
           // com faixas na tela, a média 1–4 sai daqui: lado a lado com a faixa
           // ela convidaria a interpolar um valor dentro do intervalo
-          (num ? " — n = " : " — média " + G.media(e.media) + ", n = ") + G.num(e.n) + (e.amostraLimitada ? " (amostra limitada)" : "")]),
+          (num ? " — n = " : " — média " + med(e.media) + ", n = ") + G.num(e.n) + (e.amostraLimitada ? " (amostra limitada)" : "")]),
         focoNivel(nv) ? h("dt", { text: "Foco" }) : null, focoNivel(nv) ? h("dd", { text: focoNivel(nv) }) : null,
         h("dt", { text: "Natureza do valor no nível atual" }), h("dd", { text: r.valorAtual || "" }),
         h("dt", { text: "Próximo estágio" }), h("dd", null, proxNos),
@@ -1781,7 +1808,7 @@
     var e = est.passos === "caixa" ? null : escolaPorChave(est.passos);
     aj.appendChild(h("div", { cls: "tl-passos-cab" }, [
       h("h3", null, [nome + " · Nível " + r.nivel + " — ", nomeComOriginal(r.nivel)]),
-      h("span", { text: "média " + G.media(r.media) + " · n = " + G.num(r.n) + (e && e.amostraLimitada ? " · amostra limitada" : "") })
+      h("span", { text: "média " + med(r.media) + " · n = " + G.num(r.n) + (e && e.amostraLimitada ? " · amostra limitada" : "") })
     ]));
     var prios = h("div", { cls: "tl-prios" });
     (r.prioridades || []).slice(0, 3).forEach(function (p) {
@@ -1794,7 +1821,7 @@
       prios.appendChild(h("article", { cls: "tl-prio" }, [
         h("span", { cls: "tl-prio-cod" }, [p.dimensao, p.consolidacao ? h("span", { cls: "tl-tag", text: "consolidação" }) : null]),
         h("h4", { text: p.titulo || tituloQ(p.dimensao) }),
-        h("span", { cls: "tl-prio-ev", text: "Média " + G.media(p.media) + " · nível " + p.nivelDimensao + " → alvo nível " + p.alvo }),
+        h("span", { cls: "tl-prio-ev", text: "Média " + med(p.media) + " · nível " + p.nivelDimensao + " → alvo nível " + p.alvo }),
         p.porQueAgora ? h("p", { cls: "tl-prio-pq", text: p.porQueAgora }) : null,
         praticas.length ? h("ul", { attrs: { "aria-label": "Práticas" } }, praticas) : null,
         h("dl", null, [

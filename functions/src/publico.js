@@ -39,7 +39,7 @@ const { pendenciasEnvioDemo } = require("./prontidao");
 
 const conteudoQ = require("./conteudo/questionario");
 const { AVISO_PRIVACIDADE } = require("./conteudo/aviso");
-const { pontuar, PONTUACAO_ATUAL } = require("./motor/pontuacao");
+const { pontuar, obterRegra } = require("./motor/pontuacao");
 
 // ---------------------------------------------------------------------------
 // Auxiliares puros (testáveis sem banco).
@@ -187,7 +187,10 @@ async function lerSessaoPublica(slug, chave) {
         escolas,
         questionario: {
           versao: q.id,
-          instrucao: conteudoQ.INSTRUCAO,
+          // A instrução é a da versão congelada na sessão, não a da versão
+          // atual: quem responde a uma sessão aberta antes de um instrumento
+          // novo continua lendo o texto que valia quando ela abriu.
+          instrucao: q.instrucao,
           textoCadastro: conteudoQ.TEXTO_CADASTRO,
           // Remapeia campo a campo: garante que nada além de id/texto saia,
           // mesmo que o conteúdo ganhe campos internos no futuro.
@@ -381,12 +384,14 @@ async function enviar(request) {
     if (!sessao || sessao.status !== "aberta") return { erro: "fechada", sessao };
     if (!escolaDaSessao(sessao, r.escolaId)) return { erro: "escola" };
     const versoes = sessao.versoes || {};
-    if (versoes.pontuacao !== PONTUACAO_ATUAL) {
-      // Nunca pontuar com algoritmo diferente do congelado na sessão.
-      return { erro: "versao" };
-    }
+    // Pontua com a regra CONGELADA na sessão, seja ou não a atual: uma
+    // sessão aberta em pont-v1 conclui em pont-v1 depois que a pont-v2
+    // passa a ser a das sessões novas. Só um id que o código não registra é
+    // recusado: nunca pontuar com regra diferente da congelada.
+    const regra = obterRegra(versoes.pontuacao);
+    if (!regra) return { erro: "versao" };
 
-    const p = pontuar(versoes.questionario, r.selecoes || {});
+    const p = pontuar(versoes.questionario, r.selecoes || {}, regra);
     if (!p.ok) return { erro: p.erro };
 
     let contato;
@@ -420,7 +425,14 @@ async function enviar(request) {
       questionarioVersao: versoes.questionario,
       pontuacaoVersao: versoes.pontuacao,
       respostas: p.respostas,
+      // total: soma simples dos pontos (10 a 40), em toda sessão.
+      // totalPesos: soma com os pesos da regra (17 a 68 na pont-v2); só
+      // existe quando a regra tem pesos, para a submissão de uma sessão
+      // pont-v1 continuar com exatamente os campos de sempre (nela, a soma
+      // com pesos é o próprio total).
+      // nivel: o da regra congelada; a agregação o respeita.
       total: p.total,
+      ...(regra.comPesos ? { totalPesos: p.totalPesos } : {}),
       nivel: p.nivel,
       enviadoEm: agora,
       // Hora de COMMIT (não do relógio da instância): o painel usa o maior

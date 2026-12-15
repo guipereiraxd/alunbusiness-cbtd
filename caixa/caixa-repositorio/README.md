@@ -81,7 +81,9 @@ Firebase (ver Deploy).
 
 Questionário, pontuação, práticas e algoritmo mudam só por release de
 código, em `functions/src/conteudo/` e `functions/src/motor/`. Ao abrir, a
-sessão congela os ids das versões em uso.
+sessão congela os ids das versões em uso, e dali em diante é lida sempre
+por elas: uma versão nova no código vale para as sessões que abrirem
+depois, nunca para as que já abriram (ver "Instrumento e pontuação").
 
 ### Níveis (modelo 2026)
 
@@ -109,18 +111,121 @@ fonte e a ressalva de que são associações da pesquisa, não garantia de
 retorno. Os nomes de 2025 só aparecem como rótulo de origem da calculadora de
 ROI (os benchmarks são das pesquisas de 2026, no modelo atual).
 
-### Instrumento `q-caixa-v2`
+### Instrumento e pontuação
 
-Dez perguntas, uma por dimensão (Q01–Q10), quatro alternativas de 1 a 4
-pontos, ordem das alternativas embaralhada por participante. Em relação à
-primeira versão (que nunca coletou dados), Q01, Q02, Q04, Q05, Q07, Q08 e Q09
-foram revisadas; a antiga Q09 (reflexão, confiança e experimentação) passou
-para a Q05, e a nova Q09 trata de IA aplicada à aprendizagem. Pontuação
-`pont-v1`: média das 10 respostas, nível pelos pontos médios (1,5 / 2,5 /
-3,5). Práticas `prat-v3` (inclui as complementares C19–C28) e recomendações
-`rec-v1`, determinísticas, sem IA. A `prat-v3` só revisa texto em relação à
-`prat-v2` (C02 e os indicadores percentuais, agora "% de …"); sessões que
-congelaram a `prat-v2` continuam com os textos dela.
+Dez perguntas, uma por dimensão (Q01 a Q10), quatro alternativas de 1 a 4
+pontos, ordem das alternativas embaralhada por participante. Não existe
+quinta alternativa. O código registra duas versões do instrumento e duas da
+pontuação, e cada sessão usa as que congelou ao abrir:
+
+| | Instrumento | Pontuação | Sessões |
+|---|---|---|---|
+| Atual | `q-caixa-v3` | `pont-v2` | as que abrirem com este código publicado |
+| Anterior, ainda suportada | `q-caixa-v2` | `pont-v1` | as que abriram antes |
+
+**Uma versão por sessão.** `QUESTIONARIO_ATUAL` e `PONTUACAO_ATUAL` dizem só
+o que a sessão nova congela. Conclusão, agregação, painel, telão, histórico,
+CSV e relatório em PDF usam a regra congelada na sessão
+(`regraDaSessao` em `functions/src/motor/pontuacao.js`), e o participante lê
+a instrução e as alternativas da versão dela. Uma sessão que abriu em
+`q-caixa-v2` e `pont-v1` continua assim, aberta ou encerrada, com os mesmos
+números, níveis, textos e arquivos de antes. Não há escolha de versão por
+sessão nem conversão de uma sessão para outra regra: metodologia nova entra
+por sessão nova (ver Operação, "Publicar a metodologia nova e abrir a sessão
+do evento"). Uma versão registrada não é editada nem sai do código enquanto
+alguma sessão a usar; mudar texto, ponto, peso ou corte é criar um id novo.
+Se uma sessão tiver um id de pontuação que o código não registra, nenhum
+diagnóstico dela é concluído (o participante vê a mensagem de serviço
+temporariamente indisponível e nada é gravado), e as leituras caem na
+`pont-v1` com aviso no log.
+
+**`q-caixa-v3`** (decisão de 14/12/2026). Tem os mesmos códigos, títulos,
+enunciados e pontos do `q-caixa-v2`. Mudam duas coisas:
+
+- *Quatro alternativas de 1 ponto* (Q03, Q05, Q06 e Q10) foram reescritas
+  para descrever também quem ainda não tem a prática; o texto anterior
+  supunha que ela já existia. As quatro ganharam ids novos (`REESCRITAS_V3`
+  em `functions/src/conteudo/questionario.js`). As outras 36 alternativas
+  mantêm o id e o texto.
+- *A instrução* passou a ser: "Responda pelo que já é rotina na maior parte
+  da sua escola temática. O que existe só em piloto ou em casos isolados
+  conta como pontual; o que está só planejado não conta. Na dúvida entre
+  duas alternativas, escolha a que afirma menos." A instrução mora dentro de
+  cada versão (campo `instrucao`), então a sessão em `q-caixa-v2` continua
+  mostrando a instrução antiga.
+
+**`pont-v2`** (decisão de 14/12/2026).
+
+- *Média com pesos.* Mensuração de impacto (Q10) tem peso 3; os cinco
+  fundamentos (Q01, Q02, Q03, Q06 e Q07) têm peso 2; Q04, Q05, Q08 e Q09 têm
+  peso 1. A soma dos pesos é 17. Para uma pessoa, a média é a soma dos
+  pontos multiplicados pelos pesos (de 17 a 68) dividida por 17. Para um
+  grupo, entram todas as respostas do grupo numa divisão só, nunca média de
+  médias. A média continua entre 1 e 4.
+- *Régua de três quartos.* O nível 2 começa em 1,75, o nível 3 em 2,75 e o
+  nível 4 em 3,75, sobre a média sem arredondar. A média exatamente no corte
+  já é o nível de cima. Para uma pessoa, na soma com pesos, 30 já é nível 2,
+  47 já é nível 3 e 64 já é nível 4.
+- *A mesma régua vale para cada dimensão.* O nível de uma dimensão (a cor no
+  mapa de calor e o texto "a dimensão está no nível N") sai da média da
+  dimensão pelos mesmos cortes. A média de uma dimensão não tem peso: o peso
+  só entra na média geral.
+- *Recomendações.* Continuam `rec-v1` (até três dimensões de menor média
+  abaixo do nível 4), mas o nível de cada dimensão e o limite "abaixo do
+  nível 4" saem da régua congelada na sessão: 3,75 em `pont-v2` e 3,5 em
+  `pont-v1`.
+- *Vocabulário.* No produto, "ponderada" quer dizer "pelo número de
+  respondentes" (a média da Caixa). Os pesos entre perguntas são sempre
+  "média com pesos", "peso 2" e "peso 3".
+- *Dados gravados.* A submissão de uma sessão `pont-v2` guarda `total` (soma
+  simples, de 10 a 40) e `totalPesos` (soma com pesos, de 17 a 68), e o
+  bloco do agregado ganha `somaQuadTotaisPesos`, usado no desvio padrão. Nas
+  sessões `pont-v1` os documentos ficam com os campos de sempre. Se o
+  agregado de uma sessão `pont-v2` for regravado sem esse campo (função que
+  ficou no código anterior numa publicação parcial), a leitura seguinte
+  pelo código atual refaz o agregado das respostas.
+
+Para dar a dimensão da mudança, esta é a conta sobre os 1.048.576 jeitos
+possíveis de responder às dez perguntas. É combinatória, não a distribuição
+de quem respondeu:
+
+| Pontuação | Nível 1 | Nível 2 | Nível 3 | Nível 4 |
+|---|---|---|---|---|
+| `pont-v1` | 991 | 465.145 | 579.547 | 2.893 |
+| `pont-v2` | 21.147 | 742.773 | 284.495 | 161 |
+
+Da `pont-v1` para a `pont-v2`, 321.176 jeitos de responder descem um nível,
+504 sobem um nível e nenhum desce dois.
+
+**Onde as telas leem a regra.** A visão consolidada (a mesma do painel, do
+telão, do CSV e do relatório) traz a chave `escala`, com o id da pontuação,
+o mínimo e o máximo, os cortes, as faixas de média por nível, os pesos e o
+limite das recomendações. Cada coluna de dimensão traz o `peso`. Telão,
+admin, CSV e relatório em PDF mostram a régua que vem dali, sessão por
+sessão. O teste `functions/test/regra-guarda.test.js` falha se algum módulo
+de `functions/src` classificar ou arredondar uma média sem a regra da
+sessão, e `functions/test/pontuacao-v2.test.js` guarda os casos de
+referência da `pont-v2`. Os testes de referência do `q-caixa-v2` com
+`pont-v1` continuam no lugar e não devem ser editados: são a prova de que a
+regra antiga não mudou.
+
+**`q-caixa-v2` com `pont-v1`** (versão anterior, ainda suportada). Em
+relação à primeira versão (que nunca coletou dados), Q01, Q02, Q04, Q05,
+Q07, Q08 e Q09 foram revisadas; a antiga Q09 (reflexão, confiança e
+experimentação) passou para a Q05, e a nova Q09 trata de IA aplicada à
+aprendizagem. Pontuação `pont-v1`: média simples das 10 respostas, todas
+com peso 1, e nível pelos pontos médios (1,5 / 2,5 / 3,5). Os mesmos cortes
+valem para o nível de cada dimensão, e o limite das recomendações é 3,5.
+
+**Histórico entre edições.** A variação entre duas edições só é calculada
+quando as duas têm o mesmo instrumento e a mesma pontuação. Uma edição em
+`pont-v1` e outra em `pont-v2` saem lado a lado, sem variação, com o aviso
+de versões diferentes.
+
+**Práticas e recomendações.** Práticas `prat-v3` (inclui as complementares
+C19–C28) e recomendações `rec-v1`, determinísticas, sem IA. A `prat-v3` só
+revisa texto em relação à `prat-v2` (C02 e os indicadores percentuais, agora
+"% de …"); sessões que congelaram a `prat-v2` continuam com os textos dela.
 
 ### Benchmarks
 
@@ -545,6 +650,90 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   Reabrir uma sessão encerrada só vale dentro do prazo de retenção (90 dias
   após o encerramento, ver Retenção automática); depois disso o servidor
   recusa e o caminho é duplicar a sessão.
+- **Publicar a metodologia nova e abrir a sessão do evento** (`q-caixa-v3`
+  e `pont-v2`, decisão de 14/12/2026; ver "Instrumento e pontuação"). A
+  publicação não muda nenhuma sessão que já abriu: ela continua em
+  `q-caixa-v2` e `pont-v1`, com a mesma instrução, os mesmos níveis e os
+  mesmos arquivos, e pode ficar aberta durante a publicação, porque cada
+  sessão é lida pelas versões que congelou. A regra nova só entra por
+  sessão nova. O aviso de privacidade não muda nesta publicação, então a
+  regra "nunca com sessão aberta" do item Privacidade não se aplica; mesmo
+  assim, prefira um horário sem ninguém respondendo.
+  1. *Publicar o site e, logo em seguida, as funções.* Primeiro o site
+     (Deploy, passo 5; espere o workflow do GitHub Pages terminar), depois
+     as funções (Deploy, passo 3). Nessa ordem, o intervalo entre os dois
+     se comporta como hoje: o telão e o admin novos, falando com o servidor
+     anterior, não recebem a régua da sessão (`escala`) e usam a de sempre,
+     1,5 · 2,5 · 3,5, que é a única que aquele servidor aplica. Na ordem
+     inversa, uma sessão nova aberta no intervalo já seria classificada
+     pela `pont-v2` no servidor e desenhada pelo site anterior com os
+     cortes antigos, que ele tem fixos. Em qualquer ordem, só duplique ou
+     abra a sessão nova depois de os dois estarem publicados. Confira que
+     o `firebase deploy` terminou sem erro em TODAS as funções do codebase
+     `caixa` (as dez, da `caixaSessaoPublica` à `caixaManutencao`; a saída
+     lista uma linha por função). Uma função que fique no código anterior
+     não dá erro: lê a sessão `pont-v2` pela régua antiga. É o caso da
+     `caixaRelatorio`, que geraria o PDF da sessão nova com os cortes 1,5 ·
+     2,5 · 3,5. Se alguma falhar, repita o deploy antes de abrir a sessão.
+  2. *Recarregar com força* (Cmd+Shift+R ou Ctrl+Shift+R) toda aba aberta
+     do telão e do admin. Os scripts do site não têm versão no endereço:
+     uma aba aberta continua com o código anterior até ser recarregada.
+  3. *Duplicar, conferir e abrir.*
+     - Na página da sessão atual, **Duplicar configuração** pede título,
+       slug e data. A cópia nasce em rascunho, sem pessoas, respostas,
+       envios nem registros, no modo anônimo e sem o envio de teste do
+       certificado.
+     - No rascunho, o quadro **Versões (previstas; congeladas ao abrir)**
+       tem de mostrar questionário `q-caixa-v3` e pontuação `pont-v2`. Se
+       mostrar `q-caixa-v2` ou `pont-v1`, as funções novas ainda não estão
+       no ar: não abra.
+     - Link. O participante entra por `/caixa/?s=<slug>`, e `/caixa/` sem
+       `?s=` abre a sessão padrão. O slug só pode ser trocado com a sessão
+       em rascunho, e o slug de uma sessão que já abriu só fica livre
+       quando ela é excluída. Por isso a sessão nova não herda o slug da
+       antiga: ajuste o slug dela ainda no rascunho e use o link e o QR
+       novos (seção "Link e QR do participante"). Se o material do evento
+       aponta para `/caixa/` sem `?s=`, basta usar **Definir como sessão
+       padrão** na sessão nova, depois de abrir: com uma sessão em rascunho
+       como padrão, `/caixa/` diz que o diagnóstico não está disponível. A
+       antiga continua acessível pelo `?s=` dela.
+     - Com o envio do certificado ligado, refaça o envio de teste (aba
+       **Envios**), que a cópia não herda. Complete o checklist e use
+       **Abrir sessão**. É na abertura que a sessão congela `q-caixa-v3` e
+       `pont-v2`.
+     - Responda um diagnóstico de teste pelo link novo e confira: a
+       instrução nova na tela das perguntas; no telão, na aba Escolas, a
+       nota da regra com os cortes 1,75 · 2,75 · 3,75; no Painel do admin, em
+       "Notas metodológicas e versões", `q-caixa-v3` e `pont-v2`; no CSV,
+       as linhas "Pesos na média geral" e "Cortes dos níveis". Gere também
+       o relatório em PDF da sessão nova (**Baixar relatório (PDF)**) e
+       confira, na página 3, em "Como a nota é calculada", os pesos e a
+       frase "O nível 2 começa em 1,75, o nível 3 em 2,75 e o nível 4 em
+       3,75": o PDF sai de outra função (`caixaRelatorio`), que os itens
+       anteriores não exercitam. Se o PDF falar em 1,5, 2,5 e 3,5, essa
+       função ficou no código anterior: refaça o deploy das funções.
+       Depois invalide a resposta de teste (aba **Envios**, Suporte ao
+       titular, **Invalidar submissão**), para ela não entrar no
+       consolidado.
+     - Se o link da sessão antiga já circulou, use **Encerrar coleta** nela
+       quando a nova estiver valendo. O link antigo passa a dizer que a
+       edição está encerrada, e os resultados dela continuam no painel, no
+       CSV, no relatório e no histórico, pela regra antiga.
+  4. *Voltar atrás.* Não é preciso desfazer a publicação, porque as duas
+     regras convivem no código. A sessão antiga em `pont-v1` continua
+     válida: se foi encerrada, **Reabrir coleta** (com motivo, dentro do
+     prazo de retenção) a devolve à coleta com as mesmas versões, e
+     **Definir como sessão padrão** nela devolve o endereço `/caixa/`. Não
+     a arquive enquanto quiser esse caminho, porque sessão arquivada não
+     reabre. A sessão nova pode ser encerrada e arquivada, ou, se só tiver
+     testes, excluída depois de encerrada (ver "Excluir sessão"). Duas
+     coisas não existem: abrir sessão nova na regra antiga (toda sessão
+     nova congela as versões atuais) e comparar a edição antiga com a nova
+     com variação (o histórico mostra as duas lado a lado). Não volte as
+     funções para um código anterior a esta mudança enquanto houver sessão
+     em `q-caixa-v3` e `pont-v2` fora do rascunho: aquele código não
+     conhece nenhum dos dois, mostraria a sessão como indisponível ao
+     participante e leria os resultados dela pela régua antiga.
 - **Escolas**: a lista oficial das Escolas de Negócios da Caixa (recebida
   em 10/12/2026) está em `functions/src/conteudo/escolas.js`: CORED, DIAUD,
   DIJUR, VIART, VICOR, VIFIC, VIGOV, VIHAB, VISOL, VIMAR, VINAT, VIPES,
@@ -701,7 +890,17 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
     sem ler o `aviso-v4`.
 - **Telão**: login com papel ou link de projeção com validade de até 12 h,
   revogável. CSV agregado na página da sessão, com o mesmo recorte do painel
-  (inclusive o modo anônimo).
+  (inclusive o modo anônimo). Telão, admin e CSV mostram a régua da sessão
+  que está na tela (ver "Instrumento e pontuação"): numa sessão `pont-v2`,
+  os cortes 1,75 · 2,75 · 3,75 e o peso de cada dimensão; numa `pont-v1`,
+  os cortes 1,5 · 2,5 · 3,5, como sempre. O CSV de sessão `pont-v2` traz,
+  logo depois da linha "Pontuação", as linhas "Pesos na média geral" e
+  "Cortes dos níveis", e, nas notas metodológicas (as mesmas do admin e do
+  PDF), uma nota a mais dizendo que a média de cada resposta é a média com
+  pesos; o de sessão `pont-v1` sai igual ao de antes. No Histórico e em
+  "Comparar edições" do admin, cada linha é arredondada pela régua da
+  própria sessão, que o servidor manda no resumo (`escala`, com o id da
+  pontuação e os cortes).
 - **Relatório consolidado em PDF** (só admin): botão **Baixar relatório
   (PDF)** na página da sessão e no Painel. Sai de sessão que chegou a abrir:
   aberta (marcado como resultados parciais, com os dados do momento),
@@ -717,7 +916,10 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   partir do layout aprovado em 10/12/2026, com a Fira Sans embutida
   (`functions/assets/fontes`, licença OFL), e baixado direto. Se a medição
   ainda acusar página estourada depois dos ajustes automáticos, o PDF sai
-  mesmo assim e o admin vê o aviso com as páginas. Cada geração vai para a
+  mesmo assim e o admin vê o aviso com as páginas. O relatório descreve a
+  régua da sessão: as faixas de média por nível, as marcas de corte, o
+  texto "Como a nota é calculada" e a regra das recomendações saem da
+  escala congelada nela (`pont-v1` ou `pont-v2`). Cada geração vai para a
   auditoria (`exportar.pdf`: modo, status, revisão, páginas, versão do
   modelo do relatório).
 - **Lote falso no telão (robô, QR vazado)**: não há App Check; a defesa é
@@ -937,7 +1139,15 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
 - **CSP do admin e do telão**: `/caixa/admin/` e `/caixa/apresentacao/`
   ainda não têm CSP. Ela precisa ser testada com login real (Auth, Safari no
   iPad) antes de publicar.
-- **Piloto do instrumento**: `q-caixa-v2` e os pontos de corte precisam de
-  piloto e validação antes de uso em escala.
+- **Piloto do instrumento**: nenhuma versão passou por piloto. Os textos do
+  `q-caixa-v3` e os pesos e cortes da `pont-v2` são decisão de produto de
+  14/12/2026 e precisam de validação antes de uso em escala. Ficaram para
+  depois: reescrever as alternativas dos níveis 3 e 4 para dizerem em
+  quanto da organização a prática acontece, o que pede teste prévio com
+  poucas pessoas e uma versão nova do instrumento; uma pergunta opcional
+  depois do envio, fora da nota, sobre perguntas em que nenhuma alternativa
+  descrevia a realidade; e reler as respostas reais pela régua nova, fora
+  do sistema, só para leitura e sem dado pessoal, para conferir pesos e
+  cortes.
 - **Referências externas**: fonte primária da série EUA a validar; metadados
   completos da amostra brasileira a receber.

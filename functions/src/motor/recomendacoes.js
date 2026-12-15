@@ -16,13 +16,16 @@ const {
   SALVAGUARDA,
   SALVAGUARDA_IA,
 } = require("../conteudo/praticas");
-const { nivelDaMedia, mediaExibicao } = require("./pontuacao");
+const { REGRA_LEGADA, exigirRegra, nivelDaMedia, mediaExibicao, pesoDe } = require("./pontuacao");
 
+// A rec-v1 (até três dimensões de menor média abaixo do nível 4) não tem
+// régua própria: o nível de cada dimensão e o limite "abaixo do nível 4" vêm
+// da regra de pontuação congelada na sessão (3,5 na pont-v1; 3,75 na
+// pont-v2). Abaixo do limite a dimensão é candidata a prioridade; do limite
+// para cima, só entra como consolidação. Quem exibe o limite lê
+// VISAO.escala.corteRecomendacao; aqui não há constante com ele.
 const RECOMENDACAO_ATUAL = "rec-v1";
 
-// Abaixo deste valor a dimensão ainda não chegou ao nível 4 e é candidata a
-// prioridade; acima, só entra como consolidação.
-const CORTE_N4 = 3.5;
 const MAX_PRIORIDADES = 3;
 const MAX_CONSOLIDACAO = 2;
 const MAX_PRATICAS_POR_DIMENSAO = 2;
@@ -79,15 +82,15 @@ function escolherPraticas(catalogo, dimensao, alvo, usadas) {
   return { praticas: complementares.slice(0, MAX_PRATICAS_POR_DIMENSAO), recuo: complementares.length > 0 };
 }
 
-function fraseEvidencia(media, n) {
+function fraseEvidencia(media, n, regra) {
   // mediaExibicao: o texto não pode dizer "Média 2,50 … nível 2".
-  const m = `Média ${formatarDecimal(mediaExibicao(media), 2)}`;
+  const m = `Média ${formatarDecimal(mediaExibicao(media, regra), 2)}`;
   if (!Number.isInteger(n) || n < 0) return m;
   return `${m} em ${n} ${n === 1 ? "resposta" : "respostas"}`;
 }
 
-function porQueAgora({ media, nivelDimensao, alvo }, n, { consolidacaoGeral, recuo }) {
-  const base = fraseEvidencia(media, n);
+function porQueAgora({ media, nivelDimensao, alvo }, n, { consolidacaoGeral, recuo, regra }) {
+  const base = fraseEvidencia(media, n, regra);
   if (consolidacaoGeral || nivelDimensao >= 4) {
     return `${base}: a dimensão já está no nível 4; o foco é consolidar e renovar capacidades.`;
   }
@@ -96,15 +99,23 @@ function porQueAgora({ media, nivelDimensao, alvo }, n, { consolidacaoGeral, rec
 }
 
 /**
- * recomendar({ mediasQ, n, praticasVersao, media?, questionarioVersao?, catalogo? })
+ * recomendar({ mediasQ, n, praticasVersao, regra, media?, nivel?, questionarioVersao?, catalogo? })
  *  - mediasQ: { Q01: média não arredondada, … } (só dimensões numéricas contam)
  *  - n: respostas que sustentam as médias (entra no "por que agora")
- *  - media: média geral exata; se ausente, é a média simples das dimensões
- *    (equivalente quando todas pesam 1, mas sujeita a arredondamento binário
- *    — passe a exata sempre que tiver)
+ *  - regra: regra de pontuação da sessão (pontuacao.regraDaSessao). Dela
+ *    saem o nível de cada dimensão, o limite do nível 4 e o arredondamento
+ *    do texto. Sem regra vale a pont-v1 (só nos testes de referência).
+ *  - media: média geral exata; se ausente, é a média das dimensões com os
+ *    pesos da regra (sujeita a arredondamento binário — passe a exata
+ *    sempre que tiver)
+ *  - nivel: nível do escopo já calculado na agregação (estatisticas). É
+ *    devolvido como veio, sem recálculo; só na falta dele o nível sai da
+ *    média geral pela regra.
  *  - catalogo: substitui o catálogo da versão (usado em testes de recuo)
  */
-function recomendar({ mediasQ, n, praticasVersao, media, questionarioVersao, catalogo } = {}) {
+function recomendar({ mediasQ, n, praticasVersao, media, nivel, questionarioVersao, catalogo, regra = REGRA_LEGADA } = {}) {
+  exigirRegra(regra);
+  const corteN4 = regra.cortes[2];
   const versaoPraticas = praticasVersao || PRATICAS_ATUAL;
   const lista = Array.isArray(catalogo) ? catalogo : obterPraticas(versaoPraticas);
   if (!lista) throw new Error(`Versão de práticas desconhecida: ${versaoPraticas}`);
@@ -120,12 +131,12 @@ function recomendar({ mediasQ, n, praticasVersao, media, questionarioVersao, cat
     .map((p) => p.codigo)
     .filter((c) => Object.prototype.hasOwnProperty.call(medias, c) && numero(medias[c]))
     .map((c) => {
-      const nivelDimensao = nivelDaMedia(medias[c]);
+      const nivelDimensao = nivelDaMedia(medias[c], regra);
       return { codigo: c, media: medias[c], nivelDimensao, alvo: Math.min(4, nivelDimensao + 1) };
     })
     .sort((a, b) => a.media - b.media || (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
 
-  const abaixo = avaliadas.filter((d) => d.media < CORTE_N4);
+  const abaixo = avaliadas.filter((d) => d.media < corteN4);
   const consolidacaoGeral = abaixo.length === 0;
   const escolhidas = consolidacaoGeral
     ? avaliadas.slice(0, MAX_CONSOLIDACAO)
@@ -152,18 +163,23 @@ function recomendar({ mediasQ, n, praticasVersao, media, questionarioVersao, cat
       acao: modelo.acao,
       indicador: modelo.indicador,
       horizonteDias: HORIZONTE[d.alvo] ?? null,
-      porQueAgora: porQueAgora(d, n, { consolidacaoGeral, recuo }),
+      porQueAgora: porQueAgora(d, n, { consolidacaoGeral, recuo, regra }),
       salvaguardas: salvaguardasDa(d.codigo),
     };
   });
 
+  // Média de reserva: com os pesos da regra (na pont-v1 todos valem 1 e a
+  // conta é a média simples de sempre).
   let mediaGeral = numero(media) ? media : null;
   if (mediaGeral === null && avaliadas.length) {
-    mediaGeral = avaliadas.reduce((s, d) => s + d.media, 0) / avaliadas.length;
+    mediaGeral =
+      avaliadas.reduce((s, d) => s + pesoDe(regra, d.codigo) * d.media, 0) /
+      avaliadas.reduce((s, d) => s + pesoDe(regra, d.codigo), 0);
   }
+  const nivelEscopo = Number.isInteger(nivel) && nivel >= 1 && nivel <= 4 ? nivel : nivelDaMedia(mediaGeral, regra);
 
   return {
-    nivel: nivelDaMedia(mediaGeral),
+    nivel: nivelEscopo,
     media: mediaGeral,
     n: Number.isInteger(n) ? n : null,
     prioridades,
@@ -174,4 +190,4 @@ function recomendar({ mediasQ, n, praticasVersao, media, questionarioVersao, cat
 
 // As constantes saem também para o relatório em PDF, que descreve a regra em
 // texto (relatorio/gerador.js, notaAlgoritmo) sem repetir os números.
-module.exports = { RECOMENDACAO_ATUAL, recomendar, formatarDecimal, salvaguardasDa, CORTE_N4, MAX_PRIORIDADES, MAX_CONSOLIDACAO, MAX_PRATICAS_POR_DIMENSAO };
+module.exports = { RECOMENDACAO_ATUAL, recomendar, formatarDecimal, salvaguardasDa, MAX_PRIORIDADES, MAX_CONSOLIDACAO, MAX_PRATICAS_POR_DIMENSAO };

@@ -54,7 +54,7 @@ const { PRATICAS_ATUAL, obterPraticas } = require("./conteudo/praticas");
 const { SEMENTES, validarPercentuais } = require("./conteudo/benchmarks");
 const { SEMENTE_ROI, SEMENTES_ROI, roiNumericoDisponivel } = require("./conteudo/roi");
 const { ESCOLAS_OFICIAIS, VERSAO_LISTA, proximaOrdem, outrasPorUltimo } = require("./conteudo/escolas");
-const { PONTUACAO_ATUAL } = require("./motor/pontuacao");
+const { PONTUACAO_ATUAL, obterRegra } = require("./motor/pontuacao");
 const { RECOMENDACAO_ATUAL } = require("./motor/recomendacoes");
 
 const JA_EXISTE = 6; // código gRPC ALREADY_EXISTS do Firestore
@@ -848,7 +848,10 @@ async function calcularChecklist(sessao) {
 
   const v = sessao.status === "rascunho" ? await versoesAtuais() : sessao.versoes || {};
   add("Versão do questionário", !!conteudoQ.obter(v.questionario), v.questionario || "ausente");
-  add("Versão da pontuação", v.pontuacao === PONTUACAO_ATUAL, v.pontuacao || "ausente");
+  // Pontuação: basta estar REGISTRADA (pontuacao.REGRAS), não ser a atual.
+  // O rascunho abre na atual (versoesAtuais); o item existe para barrar um
+  // id que este código não sabe pontuar.
+  add("Versão da pontuação", !!obterRegra(v.pontuacao), v.pontuacao || "ausente");
   add("Versão das práticas", !!obterPraticas(v.praticas), v.praticas || "ausente");
   add("Versão do algoritmo de recomendação", v.recomendacao === RECOMENDACAO_ATUAL, v.recomendacao || "ausente");
   const bm = v.benchmarks || {};

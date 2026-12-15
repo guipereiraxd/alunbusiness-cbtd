@@ -7,6 +7,12 @@
 // destaques, recomendações e faixas vêm da VISAO; aqui só se escolhe o que
 // mostrar e como escrever.
 //
+// A régua também vem da VISAO: cortes, faixas de média por nível, pesos das
+// dimensões e o limite das recomendações saem de VISAO.escala (a regra de
+// pontuação congelada na sessão) e de VISAO.dimensoes.colunas[].peso. O
+// mesmo modelo de relatório descreve a pont-v1 e a pont-v2 conforme a
+// sessão; nenhum corte fica escrito aqui.
+//
 // Nasceu do mock-up aprovado em 10/12/2026 (mesmo layout, mesmo CSS); a
 // versão do modelo do relatório (VERSAO_RELATORIO) sai na página de notas e
 // na auditoria, para um PDF já entregue poder ser reproduzido.
@@ -30,7 +36,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { mediaExibicao, nivelDaMedia } = require('../motor/pontuacao');
+const { mediaExibicao, nivelDaMedia, obterRegra } = require('../motor/pontuacao');
 const { ESCOLA_OUTRAS_ID } = require('../conteudo/escolas');
 const REC = require('../motor/recomendacoes');
 
@@ -47,7 +53,15 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const finito = (x) => typeof x === 'number' && Number.isFinite(x);
 const dec = (v, c = 2) => (finito(v) ? v.toFixed(c).replace('.', ',') : '—');
 const decSinal = (v, c = 2) => (finito(v) && v < 0 ? `${MENOS}${dec(-v, c)}` : dec(v, c));
-const med = (v) => dec(mediaExibicao(v), 2);
+// "1,5" e "1,75": as casas que o corte tem, no mínimo uma (o mesmo formato de
+// VISAO.escala.cortesTexto).
+const corteTxt = (v) => {
+  if (!finito(v)) return '—';
+  const duas = v.toFixed(2);
+  return (duas.endsWith('0') ? v.toFixed(1) : duas).replace('.', ',');
+};
+// Posição em % para o CSS, com até duas casas ("16.67", "50").
+const pctCss = (p) => String(Math.round(p * 100) / 100);
 // Percentuais como no telão (G.pct): inteiros. Benchmarks podem ter decimais.
 const pctN = (v) => Math.round(v);
 const pct = (v) => `${pctN(v)}%`;
@@ -171,6 +185,9 @@ function pessoasAbaixoDe(limite) {
 }
 const NUM_EXTENSO = ['zero', 'uma', 'duas', 'três', 'quatro', 'cinco'];
 const quantas = (n) => NUM_EXTENSO[n] || String(n);
+// Marca da régua a menos disto (% da largura) de uma ponta fica ancorada
+// pelo lado de dentro, para o rótulo não encostar no da ponta (3,75 e 4).
+const REGUA_PERTO_DA_PONTA = 12;
 
 // ------------------------------------------------------------------ gerador
 
@@ -180,8 +197,27 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
   const marcas = (classe) =>
     `<div class="${classe}">${LOGO_CAIXA ? `<img class="logo-caixa" src="${esc(LOGO_CAIXA)}" alt="Caixa"><i class="sep"></i>` : ''}${
       LOGO_ALUN ? `<img class="logo-alun" src="${esc(LOGO_ALUN)}" alt="Alun Business">` : '<span class="logo-alun-txt">Alun Business</span>'}</div>`;
+  // Escala da regra de pontuação congelada na sessão. Sem ela não há como
+  // classificar nem arredondar sem adivinhar a regra: melhor falhar do que
+  // imprimir um relatório com a régua de outra sessão.
+  const E = V.escala;
+  const REGRA = obterRegra(E && E.pontuacao);
+  if (!REGRA) throw new TypeError('relatório: VISAO sem escala de pontuação registrada (VISAO.escala.pontuacao)');
+  const med = (v) => dec(mediaExibicao(v, REGRA), 2);
+  const ESC_MIN = numFx(E.minimo);
+  const ESC_MAX = numFx(E.maximo);
+  const CORTES_TXT = E.cortes.map(corteTxt);
+  const FAIXA_DO_NIVEL = Object.fromEntries(E.faixas.map((f) => [f.nivel, f.texto]));
+  // Média com pesos entre as dimensões (pont-v2). "Ponderada", neste produto,
+  // já quer dizer "pelo número de respondentes": aqui é sempre "com pesos".
+  const COM_PESOS = E.comPesos === true;
+  // Peso da dimensão na média geral: o da coluna da VISAO (o mesmo de
+  // escala.pesos).
+  const pesoCol = (c) => (finito(c.peso) ? c.peso : (E.pesos || {})[c.codigo]);
+  const pesoTxt = (c) => `peso${NBSP}${numFx(pesoCol(c))}`;
   const N = Object.fromEntries(V.niveis.map((n) => [n.nivel, n]));
   const TITULO_Q = Object.fromEntries(V.dimensoes.colunas.map((c) => [c.codigo, c.titulo]));
+  const COLUNA_Q = Object.fromEntries(V.dimensoes.colunas.map((c) => [c.codigo, c]));
   const CODIGOS = V.dimensoes.colunas.map((c) => c.codigo);
   const ESCOLAS = V.escolas.filter((e) => e.status === 'elegivel');
   const nEscolas = ESCOLAS.length;
@@ -251,18 +287,27 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
     return `${barra}<p class="dist-txt">${texto}</p>`;
   }
 
-  // Média em escala fixa 1–4 com os cortes 1,5 · 2,5 · 3,5.
+  // Média na escala da sessão (do mínimo ao máximo), com as marcas dos
+  // cortes da regra. Serve à média geral e à média de cada dimensão: a régua
+  // é a mesma para as duas.
+  const pos = (v) => ((Math.max(E.minimo, Math.min(E.maximo, v)) - E.minimo) / (E.maximo - E.minimo)) * 100;
+  const CORTES_HTML = E.cortes.map((c) => `<i class="corte" style="left:${pos(c)}%"></i>`).join('');
   function barraMedia(m, { marcador = null, fina = false, neutro = false } = {}) {
-    const pos = (v) => ((Math.max(1, Math.min(4, v)) - 1) / 3) * 100;
-    const nivel = nivelDaMedia(m);
+    const nivel = nivelDaMedia(m, REGRA);
     const marca = marcador == null ? '' : `<i class="marcador" style="left:${pos(marcador)}%"></i>`;
     return `<div class="escala${fina ? ' escala--fina' : ''}">
-    <i class="corte" style="left:${pos(1.5)}%"></i><i class="corte" style="left:${pos(2.5)}%"></i><i class="corte" style="left:${pos(3.5)}%"></i>
+    ${CORTES_HTML}
     <div class="preench${neutro ? ' preench--neutro' : ''}" style="width:${pos(m)}%;${neutro ? '' : `background:${RAMPA[nivel - 1]}`}"></div>${marca}
   </div>`;
   }
-  const reguaEscala = () =>
-    `<div class="regua"><span style="left:0">1</span><span style="left:16.67%">1,5</span><span style="left:50%">2,5</span><span style="left:83.33%">3,5</span><span style="left:100%">4</span></div>`;
+  const REGUA_HTML = `<div class="regua"><span style="left:0">${ESC_MIN}</span>${E.cortes
+    .map((c, i) => {
+      const p = pos(c);
+      const ancora = p > 100 - REGUA_PERTO_DA_PONTA ? ';transform:translateX(-100%)' : p < REGUA_PERTO_DA_PONTA ? ';transform:none' : '';
+      return `<span style="left:${pctCss(p)}%${ancora}">${CORTES_TXT[i]}</span>`;
+    })
+    .join('')}<span style="left:100%">${ESC_MAX}</span></div>`;
+  const reguaEscala = () => REGUA_HTML;
   const legendaNiveis = (pcts = null, compacta = false) =>
     `<div class="legenda${compacta ? ' legenda--compacta' : ''}">${[1, 2, 3, 4]
       .map((n) => `<span><i style="background:${RAMPA[n - 1]}"></i>N${n} ${esc(N[n].nome)}${pcts ? ` <b>${pct(pcts[n - 1])}</b>` : ''}</span>`)
@@ -293,7 +338,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
   const gruposEmpate = (medias, d, prioridades) => [
     empates(medias, d.frageis),
     empates(medias, d.fortes, (c) => !d.frageis.includes(c)),
-    empates(medias, prioridades.map((p) => p.dimensao), (c) => medias[c] < 3.5),
+    empates(medias, prioridades.map((p) => p.dimensao), (c) => medias[c] < E.corteRecomendacao),
   ];
   // Destaques que de fato se distinguem: um "mais forte" com a mesma média de
   // um "mais frágil" (dimensões empatadas) fica sem marca dos dois lados.
@@ -442,7 +487,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
     });
     let amplitude = '';
     if (nEscolas >= 2) {
-      const ms = ESCOLAS.map((e) => ({ e, m: mediaExibicao(e.media) }));
+      const ms = ESCOLAS.map((e) => ({ e, m: mediaExibicao(e.media, REGRA) }));
       const min = Math.min(...ms.map((x) => x.m));
       const max = Math.max(...ms.map((x) => x.m));
       const todasLimitadas = ESCOLAS.every((e) => e.amostraLimitada);
@@ -459,7 +504,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
       if (todasLimitadas) amplitude += ` Todas as escolas têm amostra limitada (menos de ${limiteAmostra} respostas).`;
     }
     const leituras = [
-      `<b>Na percepção dos participantes, a Caixa está no nível ${P.nivel}, ${esc(N[P.nivel].nome)}</b>: média ${med(P.media)} de 4, com ${plural(P.respostas, 'resposta', 'respostas')} de ${plural(nEscolas, 'escola', 'escolas')}. O nível descreve como as pessoas percebem a educação corporativa da Caixa hoje; não é auditoria.`,
+      `<b>Na percepção dos participantes, a Caixa está no nível ${P.nivel}, ${esc(N[P.nivel].nome)}</b>: ${COM_PESOS ? 'média com pesos' : 'média'} ${med(P.media)} de ${ESC_MAX}, com ${plural(P.respostas, 'resposta', 'respostas')} de ${plural(nEscolas, 'escola', 'escolas')}. O nível descreve como as pessoas percebem a educação corporativa da Caixa hoje; não é auditoria.`,
     ];
     if (ag && finito(ag.baixo.caixa)) {
       const refs = [['br', 'na amostra Brasil'], ['eua', 'na referência EUA']]
@@ -485,7 +530,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
       ? `<div class="kpi"><p class="kpi-rot">Média das escolas com respostas</p><p class="kpi-num kpi-num--m">${med(mi.valor)}</p><p class="kpi-nota">Peso igual por escola, em ${plural(mi.escolas, 'escola', 'escolas')}, qualquer que seja o número de respostas.</p></div>`
       : `<div class="kpi"><p class="kpi-rot">Escolas com amostra limitada</p><p class="kpi-num kpi-num--m">${limitadas}</p><p class="kpi-nota">Menos de ${limiteAmostra} respostas.</p></div>`;
     const kpiVar = P.respostas >= 2 && finito(P.desvioPadrao)
-      ? `<p class="kpi-num kpi-num--m">${dec(P.desvioPadrao)}</p><p class="kpi-nota">Desvio padrão das médias individuais, na escala de 1 a 4.</p>`
+      ? `<p class="kpi-num kpi-num--m">${dec(P.desvioPadrao)}</p><p class="kpi-nota">Desvio padrão das médias individuais, na escala de ${ESC_MIN} a ${ESC_MAX}.</p>`
       : '<p class="kpi-num kpi-num--m">—</p><p class="kpi-nota">Precisa de ao menos 2 respostas.</p>';
     const notasPe = [
       temRef('br') || temRef('eua')
@@ -497,10 +542,10 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
     <div class="kpis">
       <div class="kpi kpi--destaque">
         <p class="kpi-rot">Maturidade média da Caixa</p>
-        <p class="kpi-num">${med(P.media)}<small> de 4</small></p>
+        <p class="kpi-num">${med(P.media)}<small> de ${ESC_MAX}</small></p>
         ${nivelChip(P.nivel, ` · ${esc(N[P.nivel].nome)}`)}
         <div class="kpi-escala">${barraMedia(P.media, { neutro: true })}${reguaEscala()}</div>
-        <p class="kpi-nota">Média de todas as respostas (cada pessoa conta uma vez).</p>
+        <p class="kpi-nota">${COM_PESOS ? 'Média com pesos de todas as respostas (cada pessoa conta uma vez). Pesos das dimensões na página 3.' : 'Média de todas as respostas (cada pessoa conta uma vez).'}</p>
       </div>
       <div class="kpi-grade">
         <div class="kpi"><p class="kpi-rot">Respostas válidas</p><p class="kpi-num kpi-num--m">${P.respostas}</p></div>
@@ -522,8 +567,33 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
     return pagina(conteudo, { secao: 'Resumo executivo', titulo: 'Onde os participantes situam a Caixa hoje', subtitulo: 'Percepções dos representantes das escolas temáticas presentes na sessão.', tipo: 'resumo' });
   }
 
+  // "Como a nota é calculada", escrito pela escala da sessão. Com pesos, os
+  // grupos saem das colunas (do maior peso para o menor); o código entre
+  // parênteses separa os títulos que já têm vírgula e "e".
+  function comoCalcula() {
+    const abre = `Cada participante responde a ${nQ} perguntas, uma por dimensão, escolhendo a alternativa que descreve a prática real da sua escola.`;
+    const fecha = 'A média de uma escola considera todas as respostas dela; a da Caixa, todas as respostas da sessão.';
+    if (!COM_PESOS) {
+      return `${abre} Cada alternativa vale de ${ESC_MIN} a ${ESC_MAX} e todas as dimensões têm o mesmo peso. A média de ${ESC_MIN} a ${ESC_MAX} define o nível, com cortes em ${juntarE(CORTES_TXT)}. ${fecha}`;
+    }
+    const porPeso = new Map();
+    for (const c of V.dimensoes.colunas) {
+      const p = pesoCol(c);
+      if (!porPeso.has(p)) porPeso.set(p, []);
+      porPeso.get(p).push(c);
+    }
+    const pesos = [...porPeso.keys()].sort((a, b) => b - a);
+    const extenso = (n) => POR_EXTENSO[n] || String(n);
+    const frases = pesos.map((p, i) => {
+      const cols = porPeso.get(p);
+      if (i > 0 && i === pesos.length - 1) return cols.length === 1 ? `A outra tem peso ${numFx(p)}.` : `As outras ${extenso(cols.length)} têm peso ${numFx(p)}.`;
+      return `${juntarE(cols.map((c) => `${esc(c.titulo)} (${esc(c.codigo)})`))} ${cols.length === 1 ? 'tem' : 'têm'} peso ${numFx(p)}.`;
+    });
+    const inicios = juntarE(E.cortes.map((c, i) => `o nível ${i + 2} ${i === 0 ? 'começa em' : 'em'} ${CORTES_TXT[i]}`));
+    return `${abre} Cada alternativa vale de ${ESC_MIN} a ${ESC_MAX}. A nota geral é a média das ${extenso(nQ)} dimensões com pesos. ${frases.join(' ')} ${inicios.replace(/^./, (c) => c.toUpperCase())}. ${fecha}`;
+  }
+
   function modelo() {
-    const faixas = ['1,00 a 1,49', '1,50 a 2,49', '2,50 a 3,49', '3,50 a 4,00'];
     const degraus = V.niveis
       .map(
         (n) => `<div class="degrau degrau--${n.nivel}">
@@ -531,7 +601,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
       <h3>${esc(n.nome)}</h3>
       <p class="degrau-foco">${esc(n.foco)}</p>
       <p class="degrau-car">${esc(n.caracteristica)}</p>
-      <p class="degrau-faixa">Média de ${faixas[n.nivel - 1]}</p>
+      <p class="degrau-faixa">Média de ${esc(FAIXA_DO_NIVEL[n.nivel])}</p>
     </div>`,
       )
       .join('');
@@ -541,7 +611,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
     <div class="modelo-pe">
       <div class="como">
         <h3>Como a nota é calculada</h3>
-        <p>Cada participante responde a ${nQ} perguntas, uma por dimensão, escolhendo a alternativa que descreve a prática real da sua escola. Cada alternativa vale de 1 a 4 e todas as dimensões têm o mesmo peso. A média de 1 a 4 define o nível, com cortes em 1,5, 2,5 e 3,5. A média de uma escola considera todas as respostas dela; a da Caixa, todas as respostas da sessão.</p>
+        <p>${comoCalcula()}</p>
       </div>
       <div class="dims-lista">
         <h3>As ${nQ} dimensões</h3>
@@ -653,19 +723,19 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
     // O motor põe "Outras" sempre por último (outrasPorUltimo); no anônimo a
     // ordem é só a do código.
     const comOutras = nominal && V.escolas.some((e) => e.chave === ESCOLA_OUTRAS_ID);
-    const nota = `Escolas em ordem de ${nominal ? `nome${comOutras ? ', com “Outras” por último' : ''}` : 'código'}.${mi ? ` Média das escolas com respostas, com peso igual por escola: ${med(mi.valor)}.` : ''} O selo “amostra limitada” marca escolas com menos de ${limiteAmostra} respostas: os números podem refletir a percepção de ${pessoasAbaixoDe(limiteAmostra)}. Diferenças pequenas entre médias não são evidência robusta; considere o número de respostas e a distribuição. Nomes das dimensões na página 3.`;
+    const nota = `Escolas em ordem de ${nominal ? `nome${comOutras ? ', com “Outras” por último' : ''}` : 'código'}.${mi ? ` Média das escolas com respostas, com peso igual por escola: ${med(mi.valor)}.` : ''} O selo “amostra limitada” marca escolas com menos de ${limiteAmostra} respostas: os números podem refletir a percepção de ${pessoasAbaixoDe(limiteAmostra)}. Diferenças pequenas entre médias não são evidência robusta; considere o número de respostas e a distribuição. ${COM_PESOS ? 'Nomes e pesos das dimensões' : 'Nomes das dimensões'} na página 3.`;
     const partes = paginar(V.escolas, pesoTabela, porPagina.escolas);
     return partes.map((parte, i) =>
       pagina(
         `
   <table class="tab-escolas${nominal ? ' tab-escolas--nominal' : ''}">
-    <thead><tr><th>Escola</th><th class="num">Respostas</th><th class="esc-media">Média de 1 a 4 ${legMarcador(`média Caixa ${med(P.media)}`)}</th><th>Nível</th><th>Pessoas por nível</th><th>Mais fortes ${TRI_A} · mais frágeis ${TRI_V}</th></tr>
+    <thead><tr><th>Escola</th><th class="num">Respostas</th><th class="esc-media">Média de ${ESC_MIN} a ${ESC_MAX} ${legMarcador(`média Caixa ${med(P.media)}`)}</th><th>Nível</th><th>Pessoas por nível</th><th>Mais fortes ${TRI_A} · mais frágeis ${TRI_V}</th></tr>
     <tr class="tr-regua"><th></th><th></th><th class="esc-media">${reguaEscala()}</th><th></th><th></th><th></th></tr></thead>
     <tbody>${parte.map(linhaEscola).join('')}${linhaCaixa}</tbody>
   </table>
   ${legendaNiveis()}
   <p class="nota">${nota}</p>`,
-        { secao: 'Maturidade por escola', titulo: `Cada escola na mesma régua${sufixoParte(i, partes.length)}`, subtitulo: 'Média de 1 a 4, nível e distribuição das pessoas por nível.', tipo: 'escolas', ajuste: 'escolas' },
+        { secao: 'Maturidade por escola', titulo: `Cada escola na mesma régua${sufixoParte(i, partes.length)}`, subtitulo: `Média de ${ESC_MIN} a ${ESC_MAX}, nível e distribuição das pessoas por nível.`, tipo: 'escolas', ajuste: 'escolas' },
       ),
     );
   }
@@ -673,7 +743,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
   function dimensoes() {
     const dc = V.dimensoes.caixa;
     const celula = (m) => {
-      const nivel = nivelDaMedia(m);
+      const nivel = nivelDaMedia(m, REGRA);
       return `<td class="hm-cel" style="background:${RAMPA[nivel - 1]};color:${TINTA_SOBRE[nivel - 1]}">${med(m)}</td>`;
     };
     const linha = (e) =>
@@ -688,7 +758,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
       pagina(
         `
   <table class="heatmap${nominal ? ' heatmap--nominal' : ''}">
-    <thead><tr><th></th>${CODIGOS.map((c) => `<th class="hm-q"><b>${esc(c)}</b><span>${esc(TITULO_Q[c])}</span></th>`).join('')}<th class="hm-q hm-q--media"><b>Média</b><span>geral</span></th></tr></thead>
+    <thead><tr><th></th>${CODIGOS.map((c) => `<th class="hm-q"><b>${esc(c)}${COM_PESOS ? ` <i class="hm-peso">${pesoTxt(COLUNA_Q[c])}</i>` : ''}</b><span>${esc(TITULO_Q[c])}</span></th>`).join('')}<th class="hm-q hm-q--media"><b>Média</b><span>${COM_PESOS ? 'geral, com pesos' : 'geral'}</span></th></tr></thead>
     <tbody>${parte.map(linha).join('')}
       <tr class="hm-caixa"><th class="hm-esc">Caixa<small>${plural(P.respostas, 'resposta', 'respostas')}</small></th>${CODIGOS.map((c) => celula(dc[c])).join('')}<td class="hm-media"><b>${med(P.media)}</b></td></tr>
     </tbody>
@@ -697,7 +767,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
   <div class="hm-pe">
     <div class="hm-lado"><h3>${TRI_A} Mais fortes na Caixa</h3><ul class="dest">${lista(dv.fortes)}</ul></div>
     <div class="hm-lado"><h3>${TRI_V} Mais frágeis na Caixa</h3><ul class="dest">${lista(dv.frageis)}</ul></div>
-    <p class="nota">Cada célula é a média da dimensão naquela escola, colorida pelo nível correspondente. Destaques: as duas maiores e as três menores médias da Caixa; em empate, vale a ordem dos códigos (${faixaQ}).${empC ? ` Empate de médias na Caixa: ${empC}.` : ''} Diferenças de poucos centésimos não são evidência robusta. † Amostra limitada (menos de ${limiteAmostra} respostas).</p>
+    <p class="nota">Cada célula é a média da dimensão naquela escola, colorida pelo nível correspondente.${COM_PESOS ? ` A média geral usa o peso indicado em cada dimensão; por isso não é a média simples das ${POR_EXTENSO[nQ] || nQ} células.` : ''} Destaques: as duas maiores e as três menores médias da Caixa; em empate, vale a ordem dos códigos (${faixaQ}).${empC ? ` Empate de médias na Caixa: ${empC}.` : ''} Diferenças de poucos centésimos não são evidência robusta. † Amostra limitada (menos de ${limiteAmostra} respostas).</p>
   </div>`,
         { secao: 'Dimensões', titulo: `Mapa de calor das ${nQ} dimensões${sufixoParte(i, partes.length)}`, subtitulo: 'Onde cada escola é mais forte e mais frágil.', tipo: 'mapa', ajuste: 'mapa' },
       ),
@@ -795,14 +865,15 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
   </article>`;
   }
 
-  // A regra em texto usa as constantes do motor (recomendacoes.js), para não
-  // descrever um algoritmo diferente do que calculou.
+  // A regra em texto usa as constantes do motor (recomendacoes.js) e o limite
+  // "abaixo do nível 4" da escala da sessão, para não descrever um algoritmo
+  // diferente do que calculou.
   const notaAlgoritmo =
-    `Como as prioridades são escolhidas: até ${quantas(REC.MAX_PRIORIDADES)} dimensões com média abaixo de ${dec(REC.CORTE_N4, 1)}, da menor para a maior (em empate, vale a ordem dos códigos), cada uma com até ${quantas(REC.MAX_PRATICAS_POR_DIMENSAO)} práticas do nível seguinte. Se todas as dimensões estiverem no nível 4, entram até ${quantas(REC.MAX_CONSOLIDACAO)}, para consolidar. Quando falta prática do nível seguinte, entram práticas do nível atual. O cálculo segue regras fixas e não usa IA generativa. Códigos das práticas: P = lista de práticas de referência; C = práticas complementares do catálogo.`;
+    `Como as prioridades são escolhidas: até ${quantas(REC.MAX_PRIORIDADES)} dimensões com média abaixo de ${corteTxt(E.corteRecomendacao)}, da menor para a maior (em empate, vale a ordem dos códigos), cada uma com até ${quantas(REC.MAX_PRATICAS_POR_DIMENSAO)} práticas do nível seguinte. Se todas as dimensões estiverem no nível 4, entram até ${quantas(REC.MAX_CONSOLIDACAO)}, para consolidar. Quando falta prática do nível seguinte, entram práticas do nível atual. O cálculo segue regras fixas e não usa IA generativa. Códigos das práticas: P = lista de práticas de referência; C = práticas complementares do catálogo.`;
 
   function proximosPassos() {
     const dc = V.dimensoes.caixa;
-    const empP = empatesTexto([empates(dc, caixaRec.prioridades.map((p) => p.dimensao), (c) => dc[c] < 3.5)]);
+    const empP = empatesTexto([empates(dc, caixaRec.prioridades.map((p) => p.dimensao), (c) => dc[c] < E.corteRecomendacao)]);
     const conteudo = caixaRec.prioridades.length
       ? `
   <div class="prios prios--${caixaRec.prioridades.length}">${caixaRec.prioridades.map((p, i) => cartaoPrioridade(p, i)).join('')}</div>
@@ -827,7 +898,7 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
       const forte = dv.fortes.includes(c);
       const fragil = dv.frageis.includes(c);
       return `<div class="perfil-linha${forte ? ' is-forte' : ''}${fragil ? ' is-fragil' : ''}">
-      <span class="perfil-q"><b>${c}</b> ${esc(TITULO_Q[c])}${forte ? ` ${TRI_A}` : ''}${fragil ? ` ${TRI_V}` : ''}</span>
+      <span class="perfil-q"><b>${c}</b> ${esc(TITULO_Q[c])}${forte ? ` ${TRI_A}` : ''}${fragil ? ` ${TRI_V}` : ''}</span>${COM_PESOS ? `<span class="perfil-peso">${pesoTxt(COLUNA_Q[c])}</span>` : ''}
       ${barraMedia(e.dimensoes[c], { marcador: dc[c], fina: true })}
       <span class="perfil-v">${med(e.dimensoes[c])}</span>
     </div>`;
@@ -864,9 +935,9 @@ function gerarHtml(V, { ajustes = {}, recursos = {}, retratoEm = null } = {}) {
         <div class="ficha-dist"><p class="kpi-rot">Pessoas por nível</p>${barraDistribuicao(e.distribuicao.percentuais)}</div>
       </div>
       ${selo}
-      <div class="perfil">
-        <div class="perfil-cab"><span>Média por dimensão</span>${legMarcador('média Caixa')}</div>
-        <div class="perfil-linha perfil-linha--regua"><span class="perfil-q"></span>${reguaEscala()}<span class="perfil-v"></span></div>
+      <div class="perfil${COM_PESOS ? ' perfil--pesos' : ''}">
+        <div class="perfil-cab"><span>${COM_PESOS ? 'Média por dimensão e peso na média geral' : 'Média por dimensão'}</span>${legMarcador('média Caixa')}</div>
+        <div class="perfil-linha perfil-linha--regua"><span class="perfil-q"></span>${COM_PESOS ? '<span class="perfil-peso"></span>' : ''}${reguaEscala()}<span class="perfil-v"></span></div>
         ${linhasPerfil}
       </div>
       ${legendaNiveis(null, true)}

@@ -153,11 +153,12 @@ async function criarUsuario(uid, email) {
   return j.idToken;
 }
 
-// Seleções com pontuação conhecida: pontos[i] para Q01..Q10.
+// Seleções com pontuação conhecida: pontos[i] para Q01..Q10. O questionário
+// é o atual, a não ser no passo da sessão em q-caixa-v2 (a regra anterior).
 const Q = QUESTIONARIOS[QUESTIONARIO_ATUAL];
-function selecoesPorPontos(pontos) {
+function selecoesPorPontos(pontos, questionario = Q) {
   const out = {};
-  Q.perguntas.forEach((p, i) => {
+  questionario.perguntas.forEach((p, i) => {
     out[p.codigo] = p.opcoes.find((o) => o.pontos === pontos[i]).id;
   });
   return out;
@@ -165,9 +166,9 @@ function selecoesPorPontos(pontos) {
 const unico = () => crypto.randomBytes(4).toString("hex");
 
 /** Jornada completa de um participante; devolve { token, ref }. */
-async function participar(sessaoId, escolaId, { nome, email, pontos, enviarAgora = true }) {
+async function participar(sessaoId, escolaId, { nome, email, pontos, enviarAgora = true, questionario = Q }) {
   const r = await ok("caixaRascunhoCriar", { sessaoId, nome, email, escolaId, avisoVersao: AVISO_VERSAO, ciencia: true });
-  const sel = selecoesPorPontos(pontos);
+  const sel = selecoesPorPontos(pontos, questionario);
   const codigos = Object.keys(sel);
   // Salva em duas partes para exercitar a mescla e o controle de versão.
   const s1 = await ok("caixaRascunhoSalvar", { token: r.token, versao: r.versao, selecoes: Object.fromEntries(codigos.slice(0, 5).map((c) => [c, sel[c]])) });
@@ -328,9 +329,9 @@ await passo("abrir: checklist ok, códigos sorteados, versões congeladas, sess�
   assert.equal(r.status, "aberta");
   const s = r.sessao;
   assert.deepEqual(s.escolas.map((e) => e.codigo).sort(), "ABCDEFGHIJKLMNOPQRSTU".split(""));
-  assert.equal(s.versoes.questionario, "q-caixa-v2");
+  assert.equal(s.versoes.questionario, "q-caixa-v3");
   assert.equal(s.versoes.praticas, "prat-v3");
-  assert.equal(s.versoes.pontuacao, "pont-v1");
+  assert.equal(s.versoes.pontuacao, "pont-v2");
   assert.deepEqual(s.versoes.benchmarks, { br: "br-alun-2026-v2", eua: "eua-bersin-2026-v2" }, "a maior versão publicada; a v3 em rascunho não entra");
   assert.equal(s.versoes.roi, "roi-v1", "sem modelo publicado, congela o qualitativo");
   T.escolas = s.escolas; // com rótulo e código
@@ -355,6 +356,9 @@ await passo("público: landing da sessão padrão e por slug, sem pontos nem pó
       "ordem alfabética, Outras por último"
     );
     assert.deepEqual(r.escolas[r.escolas.length - 1], { id: "esc_outras", rotulo: "Outras" });
+    assert.equal(r.questionario.versao, "q-caixa-v3");
+    assert.equal(r.questionario.instrucao, Q.instrucao, "instrução da versão congelada na sessão");
+    assert.match(r.questionario.instrucao, /^Responda pelo que já é rotina/);
     assert.equal(r.questionario.perguntas.length, 10);
     for (const p of r.questionario.perguntas) for (const o of p.opcoes) assert.deepEqual(Object.keys(o).sort(), ["id", "texto"]);
     const json = JSON.stringify(r).toLowerCase();
@@ -436,7 +440,10 @@ await passo("envio: incompleto não grava; completo é atômico; A19 venceEm = e
   assert.equal(subs.size, 1);
   const sub = subs.docs[0].data();
   assert.equal(sub.total, 22);
-  assert.equal(sub.nivel, 2, "exemplo do PRD: 22 → M 2,2 → N2");
+  // pont-v2: Q10 peso 3; Q01, Q02, Q03, Q06 e Q07 peso 2; demais peso 1.
+  assert.equal(sub.totalPesos, 36, "soma com pesos de 2,2,3,2,3,2,1,3,2,2");
+  assert.equal(sub.pontuacaoVersao, "pont-v2");
+  assert.equal(sub.nivel, 2, "36 ÷ 17 = 2,12 → N2 (de 1,75 a 2,74)");
   assert.equal(sub.valida, true);
   const hmac = cripto.hmacEmail("joao.externo+evento@gmail.com");
   assert.equal(sub.participanteId, hmac);
@@ -530,10 +537,12 @@ await passo("painel (admin): toda escola com respostas aparece, total Caixa com 
   assert.equal(porStatus("sem_respostas").length, 18);
   const [a, b, c] = [0, 1, 2].map((i) => escolaDoCodigo(v, i));
   assert.equal(a.n, 6);
-  // Médias da escola A: (22+30+20+15+40+25)/60 = 152/60
-  perto(a.media, 152 / 60, "média de A");
+  // Médias com pesos (pont-v2, soma dos pesos 17). Escola A: somas com
+  // pesos 36 + 51 + 34 + 26 + 68 + 43 = 258, de 6 pessoas → 258/102.
+  perto(a.media, 258 / 102, "média de A");
   assert.equal(b.n, 4);
-  perto(b.media, 42 / 40, "média de B");
+  // Escola B: 17 + 20 + 19 + 17 = 73, de 4 pessoas → 73/68.
+  perto(b.media, 73 / 68, "média de B");
   assert.equal(c.n, 1);
   assert.equal(c.media, 3);
   // Selo fixo: só 1 ou 2 respostas. B, com 4, levava o selo no padrão antigo (10).
@@ -546,7 +555,10 @@ await passo("painel (admin): toda escola com respostas aparece, total Caixa com 
   assert.equal(v.pulso.respostas, 11);
   assert.equal(v.pulso.rotuloRespostas, "respostas válidas");
   assert.deepEqual(v.pulso.cobertura, { n: 11, escolas: 3 });
-  perto(v.pulso.media, 224 / 110, "média da Caixa");
+  perto(v.pulso.media, 382 / 187, "média da Caixa");
+  assert.equal(v.escala.pontuacao, "pont-v2");
+  assert.deepEqual(v.escala.cortes, [1.75, 2.75, 3.75]);
+  assert.deepEqual(v.dimensoes.colunas.map((c) => c.peso), [2, 2, 2, 1, 1, 2, 2, 1, 1, 3]);
   assert.equal(typeof v.pulso.emAndamento, "number", "admin vê em andamento");
   assert.ok(v.pulso.emAndamento >= 1, "o rascunho incompleto conta");
   assert.deepEqual(Object.keys(v.benchmark.porEscola).sort(), [a.chave, b.chave, c.chave].sort());
@@ -612,7 +624,8 @@ await passo("ROI: publicar a calculadora (confirmação, responsável, data, um 
   assert.equal(r.alterado, true);
   assert.equal(r.de, "roi-v1");
   assert.equal(r.sessao.status, "aberta");
-  assert.equal(r.sessao.versoes.questionario, "q-caixa-v2", "demais versões intactas");
+  assert.equal(r.sessao.versoes.questionario, "q-caixa-v3", "demais versões intactas");
+  assert.equal(r.sessao.versoes.pontuacao, "pont-v2", "demais versões intactas");
   await dormir(1700);
   v = await ok("caixaPainel", { sessaoId: T.sid }, T.admin);
   assert.equal(v.roi.modelo.id, "roi-calculadora-v1");
@@ -791,11 +804,12 @@ await passo("invalidação e exclusão de titular atualizam o painel (A10, LGPD)
   const a = escolaDoCodigo(v, 0);
   assert.equal(a.status, "elegivel");
   assert.equal(a.n, 4);
-  perto(a.media, 102 / 40, "média de A depois da exclusão");
+  // Saíram a Dupla (51) e a A0 (34): 258 − 85 = 173, de 4 pessoas.
+  perto(a.media, 173 / 68, "média de A depois da exclusão");
   // A Caixa soma A 4 + B 4 + C 1 = 9.
   assert.equal(v.pulso.respostas, 9);
   assert.deepEqual(v.pulso.cobertura, { n: 9, escolas: 3 });
-  perto(v.pulso.media, 174 / 90, "média da Caixa depois da exclusão");
+  perto(v.pulso.media, 297 / 153, "média da Caixa depois da exclusão");
   for (const e of v.escolas) assert.equal(e.media === null, e.status === "sem_respostas", e.chave);
   assert.equal((await fsdb.collection("mail").where("envioId", "in", T.subsA).get()).docs.filter((m) => m.get("to")[0] === "a0@x.com").length, 0, "mail do titular apagado");
 });
@@ -814,6 +828,14 @@ await passo("exportação CSV agregada: anônima, sem PII, com a escola de uma r
   assert.ok(r.conteudo.includes("Selo de amostra limitada;escolas com menos de 3 respostas"));
   assert.ok(!/Aguardando respostas suficientes|Limiar de proteção|sem dados pessoais/.test(r.conteudo));
   assert.ok(r.conteudo.includes("sem nome nem e-mail de quem respondeu"));
+  // Sessão pont-v2: o cabeçalho diz os pesos e os cortes, e a nota metodológica explica a média com pesos.
+  assert.ok(
+    r.conteudo.includes(
+      '\r\nQuestionário;q-caixa-v3\r\nPontuação;pont-v2\r\nPesos na média geral;"Q10 peso 3; Q01, Q02, Q03, Q06 e Q07 peso 2; Q04, Q05, Q08 e Q09 peso 1 (média com pesos; soma dos pesos: 17)"\r\n' +
+        'Cortes dos níveis;"nível 2 a partir de 1,75; nível 3 a partir de 2,75; nível 4 a partir de 3,75"\r\nPráticas;'
+    )
+  );
+  assert.ok(r.conteudo.includes("A média de cada resposta é a média com pesos das dez dimensões"));
 });
 
 await passo("relatório PDF: só pela caixaRelatorio, só admin, Chrome de verdade, parcial com a sessão aberta (RF-07)", async () => {
@@ -929,6 +951,93 @@ await passo("demonstração sem a trava do certificado (09/12/2026): abre com o 
   assert.equal((await jobs()).length, 0);
 });
 
+await passo("regra anterior: sessão em q-caixa-v2 e pont-v1 (como a que abriu antes de 14/12/2026) conclui, agrega e exporta pelos números de sempre", async () => {
+  const SLUG = "integracao-regra-anterior";
+  const QV2 = QUESTIONARIOS["q-caixa-v2"];
+  const s = await adm("sessoes.criar", { titulo: "Integração — regra anterior", slug: SLUG, data: "2026-12-11", demo: true }, T.admin);
+  const aberta = await adm("sessoes.transicionar", { sessaoId: s.id, transicao: "abrir" }, T.admin);
+  assert.deepEqual([aberta.sessao.versoes.questionario, aberta.sessao.versoes.pontuacao], ["q-caixa-v3", "pont-v2"]);
+  // Nenhuma sessão nova abre na regra anterior. Para ter no emulador uma
+  // sessão como a de produção, as versões congeladas são regravadas logo
+  // depois de abrir, antes de qualquer leitura pública ou resposta.
+  const ref = fsdb.collection("caixa_sessoes").doc(s.id);
+  await ref.update({ "versoes.questionario": "q-caixa-v2", "versoes.pontuacao": "pont-v1", atualizadoEm: FieldValue.serverTimestamp() });
+  const [e0, e1, e2] = aberta.sessao.escolas;
+
+  // Landing: instrução e alternativas do q-caixa-v2.
+  const pub = await ok("caixaSessaoPublica", { slug: SLUG });
+  assert.equal(pub.questionario.versao, "q-caixa-v2");
+  assert.equal(pub.questionario.instrucao, QV2.instrucao);
+  assert.notEqual(pub.questionario.instrucao, Q.instrucao);
+  const idsPublicos = pub.questionario.perguntas.flatMap((p) => p.opcoes.map((o) => o.id));
+  for (const id of ["ppntb", "axveh", "ieq3m", "fzu5t"]) assert.ok(idsPublicos.includes(id), `${id} (q-caixa-v2) na landing`);
+  for (const id of ["2ijld", "u3uan", "fslak", "zp5m4"]) assert.ok(!idsPublicos.includes(id), `${id} (q-caixa-v3) fora da landing`);
+
+  // As mesmas onze respostas do roteiro principal: A com 6, B com 4, C com 1.
+  const lotes = [
+    ...[[2, 2, 3, 2, 3, 2, 1, 3, 2, 2], [3, 3, 3, 3, 3, 3, 3, 3, 3, 3], [2, 2, 2, 2, 2, 2, 2, 2, 2, 2], [1, 2, 1, 2, 1, 2, 1, 2, 1, 2], [4, 4, 4, 4, 4, 4, 4, 4, 4, 4], [2, 3, 2, 3, 2, 3, 2, 3, 2, 3]].map((p, i) => [e0.id, `v1a${i}@x.com`, p]),
+    ...[[1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1, 1, 1, 2], [1, 1, 2, 1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]].map((p, i) => [e1.id, `v1b${i}@x.com`, p]),
+    [e2.id, "v1c0@x.com", [3, 3, 3, 3, 3, 3, 3, 3, 3, 3]],
+  ];
+  await Promise.all(lotes.map(([esc, email, pontos]) => participar(s.id, esc, { nome: "Pessoa Regra Anterior", email, pontos, questionario: QV2 })));
+  const subs = (await ref.collection("submissoes").get()).docs.map((d) => d.data());
+  assert.equal(subs.length, 11);
+  const CAMPOS = ["atualizadoEm", "enviadoEm", "escolaId", "motivoInvalidacao", "nivel", "participanteId", "pontuacaoVersao", "questionarioVersao", "respostas", "total", "valida"];
+  for (const sub of subs) {
+    assert.deepEqual(Object.keys(sub).sort(), CAMPOS, "submissão com os campos de sempre, sem totalPesos");
+    assert.deepEqual([sub.questionarioVersao, sub.pontuacaoVersao], ["q-caixa-v2", "pont-v1"]);
+  }
+  const doEmail = (email) => subs.find((x) => x.participanteId === cripto.hmacEmail(email));
+  // Exemplo do PRD: 22 → M 2,2 → N2.
+  assert.deepEqual([doEmail("v1a0@x.com").total, doEmail("v1a0@x.com").nivel], [22, 2]);
+  assert.deepEqual(doEmail("v1a0@x.com").respostas.Q07, { opcao: QV2.perguntas[6].opcoes.find((o) => o.pontos === 1).id, pontos: 1 });
+  // 2323232323: soma 25 → N3 pela pont-v1 (pela pont-v2 seria 43 ÷ 17 = 2,53 → N2).
+  assert.deepEqual([doEmail("v1a5@x.com").total, doEmail("v1a5@x.com").nivel], [25, 3]);
+  // Alternativa que só existe no q-caixa-v3 não vale nesta sessão.
+  const fora = await participar(s.id, e2.id, { nome: "Pessoa Fora", email: "v1fora@x.com", pontos: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1], questionario: QV2, enviarAgora: false });
+  await falha("caixaRascunhoSalvar", { token: fora.token, versao: fora.versao, selecoes: { Q10: "zp5m4" } }, null, "INVALID_ARGUMENT");
+
+  // Painel: médias simples e cortes 1,5 · 2,5 · 3,5.
+  const v = await ok("caixaPainel", { sessaoId: s.id }, T.admin);
+  const escola = (e) => v.escolas.find((x) => x.chave === e.codigo);
+  perto(escola(e0).media, 152 / 60, "média de A (pont-v1)");
+  assert.equal(escola(e0).nivel, 3, "2,53 é nível 3 na pont-v1");
+  assert.deepEqual(escola(e0).distribuicao.contagens, [0, 3, 2, 1]);
+  perto(escola(e1).media, 42 / 40, "média de B (pont-v1)");
+  assert.deepEqual(escola(e1).distribuicao.contagens, [4, 0, 0, 0]);
+  assert.equal(escola(e2).media, 3);
+  assert.equal(v.pulso.respostas, 11);
+  perto(v.pulso.media, 224 / 110, "média da Caixa (pont-v1)");
+  assert.equal(v.pulso.nivel, 2);
+  assert.deepEqual([v.escala.pontuacao, v.escala.comPesos, v.escala.cortes, v.escala.cortesTexto], ["pont-v1", false, [1.5, 2.5, 3.5], "1,5 · 2,5 · 3,5"]);
+  assert.ok(v.dimensoes.colunas.every((c) => c.peso === 1));
+  assert.deepEqual([v.versoes.questionario, v.versoes.pontuacao], ["q-caixa-v2", "pont-v1"]);
+  assert.ok(!v.notas.metodologia.some((t) => t.includes("média com pesos")));
+  const blocos = (await fsdb.collection("caixa_agregados").doc(s.id).get()).get("porEscola");
+  for (const b of Object.values(blocos)) assert.deepEqual(Object.keys(b).sort(), ["n", "niveis", "niveisQ", "soma", "somaQ", "somaQuadTotais"], "bloco sem o campo dos pesos");
+
+  // CSV sem as linhas de pesos e de cortes; histórico com a régua antiga.
+  const csv = (await adm("exportar.csv", { sessaoId: s.id }, T.admin)).conteudo;
+  assert.ok(csv.includes("\r\nQuestionário;q-caixa-v2\r\nPontuação;pont-v1\r\nPráticas;"), "nenhuma linha entre Pontuação e Práticas");
+  for (const proibido of ["Pesos na média geral", "Cortes dos níveis", "média com pesos"]) assert.ok(!csv.includes(proibido), proibido);
+  assert.ok(csv.includes(`\r\nEscola ${e0.codigo};${e0.codigo};Com respostas;6;2,53;3 — `), "linha de A com a média simples");
+  const resumo = (await adm("historico.listar", {}, T.admin)).find((x) => x.sessaoId === s.id);
+  perto(resumo.caixa.media, 224 / 110, "histórico (pont-v1)");
+  assert.deepEqual(resumo.escala, { pontuacao: "pont-v1", cortes: [1.5, 2.5, 3.5] });
+  const lado = await adm("historico.comparar", { sessoes: [T.sid, s.id] }, T.admin);
+  assert.deepEqual([lado.compativel, lado.motivo], [false, "versoes_diferentes"], "réguas diferentes: lado a lado, sem variação");
+
+  // Limpeza: os passos seguintes (retenção e exclusão) contam sessões.
+  await adm("sessoes.transicionar", { sessaoId: s.id, transicao: "encerrar" }, T.admin);
+  let ex;
+  let voltas = 0;
+  do {
+    ex = await adm("sessoes.excluir", { sessaoId: s.id, confirmacao: true, motivo: "limpeza do passo da regra anterior", confirmarSlug: SLUG }, T.admin);
+    voltas++;
+  } while (ex.haMais === true && voltas < 10);
+  assert.equal(ex.concluida, true, JSON.stringify(ex));
+});
+
 await passo("escolas fictícias: retirar tira do catálogo as de demonstração, rascunho e real arquivada do rascunho, só desativa a de sessão real que abriu; a demonstração aberta segue no cadastro e no painel", async () => {
   const pontos = [2, 2, 2, 2, 2, 2, 2, 2, 2, 2];
   const MOTIVO_R = "limpeza das escolas de teste";
@@ -1036,6 +1145,8 @@ await passo("duplicar e histórico entre sessões compatíveis (A22)", async () 
   assert.equal(subs.size, 0);
   const h = await adm("historico.listar", {}, T.admin);
   assert.ok(h.some((r) => r.sessaoId === T.sid) && h.some((r) => r.sessaoId === T.sidDemo));
+  // Cada linha do histórico leva a régua da própria sessão (o admin arredonda por ela).
+  assert.deepEqual(h.find((r) => r.sessaoId === T.sid).escala, { pontuacao: "pont-v2", cortes: [1.75, 2.75, 3.75] });
   assert.equal("k" in d.privacidade, false);
   assert.equal("amostraLimitadaAbaixoDe" in d.privacidade, false);
   assert.equal("amostraLimitadaAbaixoDe" in (await fsdb.collection("caixa_sessoes").doc(d.id).get()).get("privacidade"), false);

@@ -10,6 +10,11 @@
 // Os resumos passam pela MESMA regra do painel (protecao.js): toda escola
 // com ao menos uma resposta numa edição tem número no histórico, sem número
 // mínimo (decisão de 09/12/2026).
+//
+// Cada resumo leva a régua da regra de pontuação que leu a sessão (`escala`,
+// só o id e os cortes): o admin arredonda a média de cada linha pela régua
+// da própria sessão, sem ter uma tabela de cortes no navegador. Sem isso,
+// uma média 2,746 de nível 2 numa sessão pont-v2 apareceria como "2,75".
 
 const { protegerAgregado } = require("./protecao");
 
@@ -50,6 +55,10 @@ function resumirSessao({ sessao, agregado }) {
     data: sessao.data ?? null,
     status: sessao.status ?? null,
     versoes: { questionario: v.questionario ?? null, pontuacao: v.pontuacao ?? null },
+    // Régua da regra que calculou as médias e os níveis deste resumo. Na
+    // sessão sem versão registrada é a pont-v1 (pontuacao.regraDaSessao),
+    // mesmo com versoes.pontuacao nulo aí em cima.
+    escala: { pontuacao: prot.regra.id, cortes: prot.regra.cortes.slice() },
     respostas: prot.respostas,
     rotuloRespostas: prot.rotuloRespostas,
     escolasComRespostas: prot.escolasComRespostas,
@@ -70,6 +79,8 @@ function ponto(resumo, escolaId) {
     data: resumo.data,
     status: resumo.status,
     versoes: resumo.versoes,
+    // null em resumo vindo de fonte sem régua; o admin então não ajusta.
+    escala: resumo.escala ?? null,
   };
   let alvo;
   if (escolaId) {
