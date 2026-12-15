@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   build:
+    environment: educacao-pacote
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -47,6 +48,27 @@ jobs:
         with:
           source: ./
           destination: ./_site
+
+      - name: Pacote de /educacao/ (versão fixada, com SHA-256 conferido)
+        env:
+          GH_TOKEN: ${{ secrets.EDUCACAO_PACOTE_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO="$(sed -n 's/^repositorio: *//p' _data/educacao.yml)"
+          VERSAO="$(sed -n 's/^versao: *//p' _data/educacao.yml)"
+          SHA="$(sed -n 's/^sha256: *//p' _data/educacao.yml)"
+          case "$VERSAO" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::versao inválida em _data/educacao.yml"; exit 1;; esac
+          case "$SHA" in *[!0-9a-f]*|"") echo "::error::sha256 inválido em _data/educacao.yml"; exit 1;; esac
+          ARQ="educacao-$VERSAO-producao.tar.gz"
+          gh release download "$VERSAO" --repo "$REPO" --pattern "$ARQ" --dir "$RUNNER_TEMP"
+          echo "$SHA  $RUNNER_TEMP/$ARQ" | sha256sum --check --strict
+          # Só entra o que está sob educacao/: nada de caminho absoluto nem "..".
+          if tar -tzf "$RUNNER_TEMP/$ARQ" | grep -v -E '^educacao/' | grep -q . || tar -tzf "$RUNNER_TEMP/$ARQ" | grep -q -F '..'; then
+            echo "::error::o pacote tem caminho fora de educacao/"; exit 1
+          fi
+          sudo rm -rf _site/educacao
+          sudo tar -xzf "$RUNNER_TEMP/$ARQ" -C _site --no-same-owner
+          test -f _site/educacao/versao.json
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

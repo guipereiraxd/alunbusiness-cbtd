@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-flWVuLbqMamUQ3fnJiQ2aru2s4Fo3uee7oH0Wxgu9TE='; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Página não encontrada · Alun Business</title>
+</head>
+<body>
+  <h1>Página não encontrada</h1>
+  <p>O endereço pode ter mudado. <a href="/">Voltar ao início</a>.</p>
+  <script>(function () {
+  "use strict";
+  var RAIZ = "/educacao/";
+  var p = location.pathname;
+  var i = p.indexOf(RAIZ);
+  if (i < 0 || p.indexOf(RAIZ + "app/") === i) return;
+  var emu = /(?:^|[?&])emu=1(?:&|$)/.test(location.search) ? "&emu=1" : "";
+  location.replace(p.slice(0, i) + RAIZ + "app/?r=" + encodeURIComponent(p.slice(i)) + emu);
+})();</script>
+</body>
+</html>
