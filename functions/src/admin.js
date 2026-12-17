@@ -2806,6 +2806,12 @@ async function exportarCsv(ctx, d) {
 // caixaRelatorio. Sai de sessão que chegou a abrir: aberta (resultados
 // parciais), encerrada ou arquivada. O modo vem do pedido, não do painel:
 // nominal só com nominalPermitido.
+//
+// Com `escolaId`, sai o relatório de UMA escola (pedido de 17/12/2026): a
+// escola ao lado da média das demais escolas juntas, sem nenhuma outra
+// escola por nome, código ou resultado próprio (motor/visao.js,
+// montarVisaoEscola; relatorio/escola.js). Mesmas regras de estado e modo;
+// escola sem resposta válida não tem relatório.
 const ESTADOS_RELATORIO = ["aberta", "encerrada", "arquivada"];
 // O PDF volta em base64 na resposta da callable, que no Cloud Run tem teto
 // de 32 MiB (HTTP/1). 22 MiB de PDF dão ~29,3 MiB em base64. Com as 15
@@ -2813,7 +2819,21 @@ const ESTADOS_RELATORIO = ["aberta", "encerrada", "arquivada"];
 // centenas de escolas.
 const LIMITE_PDF_BYTES = 22 * 1024 * 1024;
 
-function nomeArquivoPdf(sessao, agora, modo) {
+// Pedaço de nome de arquivo: sem acento, minúsculo, só letras, números e hífen.
+function trechoArquivo(texto, max = 60) {
+  return String(texto || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, max)
+    .replace(/-+$/g, "");
+}
+
+// escola (relatório de uma escola): no nominal, o nome dela; no anônimo, só
+// o código, para o nome do arquivo não desfazer o modo.
+function nomeArquivoPdf(sessao, agora, modo, escola = null) {
   const base = String((sessao && (sessao.slug || sessao.id)) || "sessao")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -2827,7 +2847,8 @@ function nomeArquivoPdf(sessao, agora, modo) {
       .map((x) => [x.type, x.value])
   );
   const parcial = sessao && sessao.status === "aberta" ? "-parcial" : "";
-  return `caixa-relatorio-${base}${parcial}-${modo}-${p.year}${p.month}${p.day}-${p.hour}${p.minute}.pdf`;
+  const daEscola = escola ? `-escola-${trechoArquivo(modo === "nominal" ? escola.rotulo : escola.chave, 40) || "sem-nome"}` : "";
+  return `caixa-relatorio-${base}${parcial}${daEscola}-${modo}-${p.year}${p.month}${p.day}-${p.hour}${p.minute}.pdf`;
 }
 
 async function exportarPdf(ctx, d) {
@@ -2843,8 +2864,17 @@ async function exportarPdf(ctx, d) {
   if (d.modo === "nominal" && !nominalPermitido) {
     throw erro("failed-precondition", "Esta sessão não permite o modo nominal (configuração de privacidade).", { motivo: "nominal" });
   }
+  const escolaId = d.escolaId == null || d.escolaId === "" ? null : d.escolaId;
+  if (escolaId !== null && (typeof escolaId !== "string" || !(s.escolas || []).some((e) => e && e.id === escolaId))) {
+    throw erro("invalid-argument", "Escola fora desta sessão.", { campo: "escolaId" });
+  }
   // Exportação nunca leva "em andamento" (dado operacional, não resultado).
-  const visao = await painel.construirVisao(s, { papel: "admin", incluirAndamento: false, modo: d.modo });
+  const visao = escolaId
+    ? await painel.construirVisaoEscola(s, { modo: d.modo, escolaId })
+    : await painel.construirVisao(s, { papel: "admin", incluirAndamento: false, modo: d.modo });
+  if (escolaId && !visao) {
+    throw erro("failed-precondition", "Esta escola não tem respostas válidas nesta sessão, então não há relatório dela.", { motivo: "sem_respostas" });
+  }
   if (!visao.sessao || visao.sessao.modo !== d.modo) throw erro("internal", MSG.interno);
   // "dados até": o encerramento da coleta; aberta, a hora da geração.
   const encerrada = s.status !== "aberta" && ms(s.encerradaEm);
@@ -2859,7 +2889,8 @@ async function exportarPdf(ctx, d) {
   await auditar(ctx, {
     entidade: { tipo: "sessao", id: s.id },
     detalhes: {
-      exportacao: "pdf",
+      exportacao: escolaId ? "pdf-escola" : "pdf",
+      ...(escolaId ? { escolaId, comparacao: visao.comparacao } : {}),
       modo: visao.sessao.modo,
       status: s.status,
       revisao: visao.revisao,
@@ -2870,11 +2901,14 @@ async function exportarPdf(ctx, d) {
   });
   if (r.avisos.length) logger.warn("Relatório PDF com avisos de layout", { sessaoId: s.id, avisos: r.avisos, ajustes: r.ajustes });
   return {
-    nomeArquivo: nomeArquivoPdf(s, new Date(), visao.sessao.modo),
+    nomeArquivo: nomeArquivoPdf(s, new Date(), visao.sessao.modo, escolaId ? visao.escola : null),
     pdfBase64: r.pdf.toString("base64"),
     paginas: r.paginas,
     avisos: r.avisos,
     parcial: s.status === "aberta",
+    // A tela confere: pediu o da escola e veio outro (servidor antigo, que
+    // não conhece escolaId) não é baixado.
+    relatorio: escolaId ? "escola" : "consolidado",
   };
 }
 

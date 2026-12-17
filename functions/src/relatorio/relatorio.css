@@ -361,3 +361,24 @@ ul.dest li.vazio { display: block; color: var(--tx2); font-style: italic; }
 .vd-escada--quali + .valor-pe { margin-top: 8mm; }
 /* continuação da ficha: cartões mais largos que os da p. 8 */
 .prios--cont { grid-template-columns: repeat(2, 1fr); }
+
+/* ---------- relatório da escola (escola.js) */
+.capa-escola { font-size: 24pt; line-height: 1.12; font-weight: 600; color: var(--azul); margin-top: 7mm; }
+.capa-sessao--escola { font-size: 12.5pt; margin-top: 2.5mm; }
+.capa-nota { margin-top: 3mm; font-size: 9pt; color: var(--tx2); max-width: 150mm; }
+.kpi-nota--aviso { color: var(--laranja-txt); }
+.dist-rot { font-size: 7.2pt; text-transform: uppercase; letter-spacing: .04em; color: var(--tx2); font-weight: 500; margin: 1.2mm 0 1mm; }
+.dist-rot--demais { margin-top: 3.5mm; }
+.comp { display: grid; grid-template-columns: 1fr 80mm; gap: 8mm; flex: 1; min-height: 0; }
+.comp-lado { display: flex; flex-direction: column; gap: 3mm; }
+.comp .perfil { gap: 2.2mm; }
+.comp .perfil-q { font-size: 8pt; }
+.comp .perfil-v { font-size: 8.4pt; }
+.perfil--comp .perfil-linha { grid-template-columns: 64mm 1fr 10mm 10mm 11mm; }
+.perfil--comp.perfil--pesos .perfil-linha { grid-template-columns: 64mm 9mm 1fr 10mm 10mm 11mm; }
+.perfil--so .perfil-linha { grid-template-columns: 64mm 1fr 11mm; }
+.perfil--so.perfil--pesos .perfil-linha { grid-template-columns: 64mm 9mm 1fr 11mm; }
+.nota--sem-serie { margin: 0 0 4mm; }
+.perfil--comp .perfil-linha--regua .perfil-v, .perfil--so .perfil-linha--regua .perfil-v { font-size: 6.8pt; font-weight: 500; color: var(--tx2); }
+.perfil-v--demais { font-weight: 400; color: var(--tx2); }
+.perfil-dif { font-weight: 500; }

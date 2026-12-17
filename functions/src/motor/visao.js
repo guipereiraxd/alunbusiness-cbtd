@@ -25,23 +25,30 @@ const { obter, QUESTIONARIO_ATUAL } = require("../conteudo/questionario");
 const { PRATICAS_ATUAL, obterPraticas, COM_SALVAGUARDA, SALVAGUARDA } = require("../conteudo/praticas");
 const { validarPercentuais, sementeDoGrupo, sementePorId, NOTA_MODELO, NOTA_BR, NOTA_EUA } = require("../conteudo/benchmarks");
 const { MATRIZ, SEMENTE_ROI, AVISO, PROXIMO_N4, roiNumericoDisponivel } = require("../conteudo/roi");
-const { mediaIgualitaria } = require("./agregacao");
+const { mediaIgualitaria, combinar, estatisticas } = require("./agregacao");
 const { recomendar, salvaguardasDa } = require("./recomendacoes");
 const { protegerAgregado } = require("./protecao");
 const { escalaDaRegra, pesoDe } = require("./pontuacao");
-const { outrasPorUltimo } = require("../conteudo/escolas");
+const { outrasPorUltimo, ehOutras } = require("../conteudo/escolas");
 
 const ROTULO_CAIXA = "Caixa — percepções de participantes";
 const AVISO_ROI_NUMERICO =
   "Faixas de referência do modelo publicado, com as premissas indicadas; não são ROI efetivamente obtido pela Caixa nem resultado garantido.";
 
+const NOTA_COMPARACAO_CONTEXTUAL =
+  "Comparação contextual e exploratória entre instrumentos potencialmente distintos; diferenças em pontos percentuais, sem significância estatística nem relação causal.";
 const NOTAS_BENCHMARK = Object.freeze([
   NOTA_BR,
   NOTA_EUA,
   NOTA_MODELO,
   "Caixa: percepções de participantes desta sessão; cada pessoa é uma observação.",
-  "Comparação contextual e exploratória entre instrumentos potencialmente distintos; diferenças em pontos percentuais, sem significância estatística nem relação causal.",
+  NOTA_COMPARACAO_CONTEXTUAL,
 ]);
+// Relatório de uma escola: a série da Caixa dá lugar à escola e às demais.
+// Sem comparação (uma ou nenhuma outra escola), a nota fala só da escola.
+const NOTA_ESCOLA_E_DEMAIS = "Escola e demais escolas: percepções de participantes desta sessão; cada pessoa é uma observação.";
+const NOTA_ESCOLA_SEM_DEMAIS = "Escola: percepções de participantes desta sessão; cada pessoa é uma observação.";
+const NOTAS_BENCHMARK_ESCOLA = Object.freeze([NOTA_BR, NOTA_EUA, NOTA_MODELO, NOTA_ESCOLA_E_DEMAIS, NOTA_COMPARACAO_CONTEXTUAL]);
 
 /**
  * Salvaguarda própria da prática no catálogo (VISAO.catalogo[i].salvaguarda):
@@ -78,6 +85,34 @@ function notasMetodologia(limiteAmostra, escala) {
     "Média Caixa ponderada pelo número de respondentes (equivale à média de todas as respostas válidas); a média das escolas com peso igual, quando exibida, é rotulada à parte.",
     ...(comPesos
       ? [`A média de cada resposta é a média com pesos das dez dimensões (${escala.pesosTexto}); a média de uma escola ou da Caixa é a média dessas médias. A média de cada dimensão não tem peso.`]
+      : []),
+    "Percentuais inteiros calculados pelo método dos maiores restos para somarem 100.",
+  ];
+}
+
+// Notas do relatório de UMA escola: as do consolidado, sem as que falam da
+// lista de escolas e dos totais da Caixa, e com a que explica a comparação.
+// `comparacao`: "disponivel", "uma_escola" ou "sem_demais" (montarVisaoEscola).
+const TEXTO_COMPARACAO = Object.freeze({
+  disponivel:
+    "A média das demais escolas junta todas as respostas válidas da sessão que não são desta escola (cada pessoa conta uma vez; escolas com mais respostas pesam mais). Ela não identifica nenhuma escola e não é a média da Caixa, porque a escola deste relatório fica de fora.",
+  uma_escola:
+    "Só uma outra escola respondeu nesta sessão: a média das demais seria a dessa escola. Por isso este relatório não traz a comparação.",
+  sem_demais: "Nenhuma outra escola respondeu nesta sessão, então não há média das demais escolas para comparar.",
+});
+
+function notasMetodologiaEscola(limiteAmostra, escala, comparacao) {
+  const comPesos = escala && escala.comPesos === true && escala.pesosTexto;
+  return [
+    "Os resultados expressam percepções de participantes presentes, sujeitas a seleção e autoavaliação; não são auditoria de maturidade institucional nem medida de desempenho individual.",
+    "Não há amostragem representativa: os resultados não devem ser extrapolados para toda a escola nem para toda a Caixa.",
+    "Os benchmarks vêm de outras unidades, amostras e instrumentos; a comparação é contextual e exploratória.",
+    NOTA_EUA,
+    NOTA_BR,
+    `Em escola com poucas respostas, os números podem refletir as percepções de uma única pessoa. Escolas com menos de ${limiteAmostra} respostas levam o selo “amostra limitada”, que só pede cautela.`,
+    TEXTO_COMPARACAO[comparacao],
+    ...(comPesos
+      ? [`A média de cada resposta é a média com pesos das dez dimensões (${escala.pesosTexto}); ${comparacao === "disponivel" ? "a média da escola ou das demais escolas" : "a média da escola"} é a média dessas médias. A média de cada dimensão não tem peso.`]
       : []),
     "Percentuais inteiros calculados pelo método dos maiores restos para somarem 100.",
   ];
@@ -517,4 +552,111 @@ function montarVisao({ sessao, agregado, benchmarks, roiModelo, papel, emAndamen
   };
 }
 
-module.exports = { montarVisao, destacar, codigoPorIndice, paraISO };
+/**
+ * montarVisaoEscola({ ...as entradas de montarVisao, escolaId })
+ *
+ * VISAO de UMA escola, para o relatório que vai para ela: os números dela e
+ * os das DEMAIS escolas juntas (todas as outras respostas válidas da sessão,
+ * cada pessoa contando uma vez). Nenhuma outra escola entra: o objeto não
+ * tem lista de escolas nem rótulo, código, contagem, nível, médias ou
+ * posição de outra escola, e o ROI por nível vem sem a lista de escolas de
+ * cada nível. Assim um descuido no modelo do relatório não tem o que vazar.
+ *
+ * A comparação só existe com DUAS ou mais outras escolas com respostas: com
+ * uma só, "as demais" seriam exatamente ela.
+ *
+ * O modo segue montarVisao (nominal só com nominalPermitido). No anônimo a
+ * escola sai como "Escola " + código, e nada diz se ela é "Outras".
+ * → null quando a escola não está na sessão ou não tem resposta válida.
+ */
+function montarVisaoEscola({ escolaId, ...entrada } = {}) {
+  const V = montarVisao({ ...entrada, papel: "admin", emAndamento: null, ritmo: null });
+  const prot = protegerAgregado({ sessao: entrada.sessao, agregado: entrada.agregado });
+  const regra = prot.regra;
+  const { itens } = identificarEscolas(prot.escolas, V.sessao.modo, entrada.sessao.status);
+  const foco = itens.find((x) => x.escola.id === escolaId);
+  if (!foco || foco.status !== "elegivel") return null;
+  const daVisao = V.escolas.find((e) => e.chave === foco.chave);
+
+  const outras = prot.escolas.filter((x) => x.escola.id !== escolaId && x.bloco.n > 0);
+  let demais = null;
+  let comparacao = "disponivel";
+  if (outras.length >= 2) {
+    const d = estatisticas(combinar(outras.map((x) => x.bloco), regra), regra);
+    demais = {
+      n: d.n,
+      escolas: outras.length,
+      media: d.media,
+      nivel: d.nivel,
+      distribuicao: { contagens: d.distribuicao.contagens, percentuais: d.distribuicao.percentuais },
+      dimensoes: { ...d.mediasQ },
+      destaques: destacar(d.mediasQ),
+      desvioPadrao: d.desvioPadrao,
+    };
+  } else {
+    comparacao = outras.length === 1 ? "uma_escola" : "sem_demais";
+  }
+
+  const est = foco.est;
+  const escola = {
+    chave: foco.chave,
+    rotulo: foco.rotulo,
+    // Só no nominal: no anônimo, dizer que o código é o grupo "Outras"
+    // revelaria o que o código esconde.
+    grupoOutras: V.sessao.modo === "nominal" && ehOutras(foco.escola),
+    n: est.n,
+    media: est.media,
+    nivel: est.nivel,
+    distribuicao: { contagens: est.distribuicao.contagens, percentuais: est.distribuicao.percentuais },
+    amostraLimitada: foco.amostraLimitada,
+    dimensoes: { ...est.mediasQ },
+    destaques: daVisao.destaques,
+    amplitudeQ: est.amplitudeQ,
+    desvioPadrao: est.desvioPadrao,
+  };
+
+  const referencias = V.benchmark.series.filter((s) => s.id === "br" || s.id === "eua");
+  const agrupado = { baixo: {}, alto: {} };
+  for (const [id, p] of [
+    ...referencias.map((s) => [s.id, s.percentuais]),
+    ["escola", escola.distribuicao.percentuais],
+    ["demais", demais ? demais.distribuicao.percentuais : null],
+  ]) {
+    const g = agrupar(p);
+    agrupado.baixo[id] = g.baixo;
+    agrupado.alto[id] = g.alto;
+  }
+
+  const { amostraLimitadaAbaixoDe, id, titulo, data, status, demo, modo } = V.sessao;
+  return {
+    tipo: "escola",
+    sessao: { id, titulo, data, status, demo, modo, amostraLimitadaAbaixoDe },
+    revisao: V.revisao,
+    atualizadoEm: V.atualizadoEm,
+    niveis: V.niveis,
+    modeloMaturidade: V.modeloMaturidade,
+    escala: V.escala,
+    escola,
+    demais,
+    comparacao,
+    dimensoes: { colunas: V.dimensoes.colunas },
+    benchmark: {
+      series: referencias,
+      agrupado,
+      notaModelo: V.benchmark.notaModelo,
+      notas: demais ? NOTAS_BENCHMARK_ESCOLA.slice() : NOTAS_BENCHMARK_ESCOLA.map((t) => (t === NOTA_ESCOLA_E_DEMAIS ? NOTA_ESCOLA_SEM_DEMAIS : t)),
+    },
+    roi: {
+      modelo: V.roi.modelo,
+      // Sem `escolas`: a lista de quem está em cada nível é das outras escolas.
+      estagios: V.roi.estagios.map(({ escolas, ...s }) => s), // eslint-disable-line no-unused-vars
+      escola: V.roi.porEscola[foco.chave],
+    },
+    recomendacoes: { escola: V.recomendacoes.porEscola[foco.chave] },
+    catalogo: V.catalogo,
+    notas: { metodologia: notasMetodologiaEscola(prot.limiteAmostra, V.escala, comparacao), interpretacao: INTERPRETACAO },
+    versoes: V.versoes,
+  };
+}
+
+module.exports = { montarVisao, montarVisaoEscola, destacar, codigoPorIndice, paraISO };

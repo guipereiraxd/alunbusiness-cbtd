@@ -54,7 +54,7 @@ test("admin.js: invalidar por período lista em ordem alfabética com Outras por
   assert.deepEqual(ordenada.slice(0, -1), ESCOLAS_OFICIAIS.filter((e) => e.nome !== "Outras").map((e) => e.nome).sort((a, b) => a.localeCompare(b, "pt-BR")));
 });
 
-test("admin.js: as três listas de escolas usam os comparadores", () => {
+test("admin.js: as listas de escolas usam os comparadores", () => {
   assert.equal((fonte.match(/\.sort\(compararCatalogo\)/g) || []).length, 2, "aba Escolas e seletor da sessão");
-  assert.equal((fonte.match(/\.sort\(compararPorRotulo\)/g) || []).length, 1, "invalidar por período");
+  assert.equal((fonte.match(/\.sort\(compararPorRotulo\)/g) || []).length, 2, "invalidar por período e escolas do relatório em PDF");
 });

@@ -291,6 +291,30 @@ async function construirVisao(sessao, { papel, modo, incluirAndamento } = {}) {
   });
 }
 
+// Relatório de UMA escola (exportar.pdf com escolaId, só admin): os mesmos
+// insumos da exportação, montados pela VISAO da escola (motor/visao.js,
+// montarVisaoEscola), que não leva nada das outras escolas além da média
+// delas juntas. → null se a escola não tem resposta válida na sessão.
+async function construirVisaoEscola(sessao, { modo, escolaId } = {}) {
+  const { montarVisaoEscola } = require("./motor/visao");
+  const bm = (sessao.versoes || {}).benchmarks || {};
+  const [agregado, br, eua, roiModelo] = await Promise.all([
+    obterAgregado(sessao),
+    lerBenchmark(bm.br),
+    lerBenchmark(bm.eua),
+    modeloRoiDaSessao(sessao),
+  ]);
+  return montarVisaoEscola({
+    sessao,
+    modo: modo || undefined,
+    agregado,
+    benchmarks: { br, eua },
+    roiModelo,
+    agora: new Date(),
+    escolaId,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // caixaPainel({ sessaoId, token? })
 // ---------------------------------------------------------------------------
@@ -376,6 +400,7 @@ async function painel(request) {
 module.exports = {
   painel,
   construirVisao,
+  construirVisaoEscola,
   versoesPrevistas,
   avaliarRitmo,
   contarUltimoMinuto,

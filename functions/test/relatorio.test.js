@@ -10,7 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const AG = require("../src/motor/agregacao");
-const { montarVisao } = require("../src/motor/visao");
+const { montarVisao, montarVisaoEscola } = require("../src/motor/visao");
 const { pontuar, obterRegra } = require("../src/motor/pontuacao");
 const REC = require("../src/motor/recomendacoes");
 const Q = require("../src/conteudo/questionario");
@@ -19,6 +19,7 @@ const { SEMENTES, NOTA_BR, NOTA_EUA, NOTA_MODELO } = require("../src/conteudo/be
 const ROI = require("../src/conteudo/roi");
 const { ESCOLAS_OFICIAIS, ESCOLA_OUTRAS_ID } = require("../src/conteudo/escolas");
 const { gerarHtml, pessoasAbaixoDe, VERSAO_RELATORIO } = require("../src/relatorio/gerador");
+const { gerarHtmlEscola, VERSAO_RELATORIO_ESCOLA } = require("../src/relatorio/escola");
 const { proximosAjustes, descreverProblemas } = require("../src/relatorio/medicao");
 const { recursosDoDocumento } = require("../src/relatorio/pdf");
 
@@ -78,9 +79,9 @@ function roiPublicado(extra = {}) {
   return { ...structuredClone(ROI.SEMENTE_CALCULADORA), status: "publicado", responsavel: "uid-teste", aprovadoEm: "2026-12-08T12:00:00Z", ...extra };
 }
 
-function visao({ ref = REF_V1, status = "encerrada", modo = "anonimo", titulo = "Qual é o próximo nível da educação corporativa da Caixa?", rotulos = {}, roiModelo = roiPublicado(), subs = submissoesOficiais(7, ref), bm = [SEMENTES[0], SEMENTES[1]] } = {}) {
+function entradaVisao({ ref = REF_V1, status = "encerrada", modo = "anonimo", titulo = "Qual é o próximo nível da educação corporativa da Caixa?", rotulos = {}, roiModelo = roiPublicado(), subs = submissoesOficiais(7, ref), bm = [SEMENTES[0], SEMENTES[1]] } = {}) {
   const escolas = ESCOLAS_OFICIAIS.map((e, i) => ({ id: e.id, rotulo: rotulos[e.id] || e.nome, codigo: String.fromCharCode(65 + ((i * 7) % 15)), ordem: e.ordem }));
-  return montarVisao({
+  return {
     sessao: {
       id: "ses_relatorio1",
       titulo,
@@ -104,8 +105,11 @@ function visao({ ref = REF_V1, status = "encerrada", modo = "anonimo", titulo = 
     roiModelo,
     papel: "admin",
     agora: new Date("2026-12-01T21:30:00Z"),
-  });
+  };
 }
+const visao = (o) => montarVisao(entradaVisao(o));
+// Relatório de uma escola: mesmas entradas, mais a escola.
+const visaoEscola = (escolaId, o) => montarVisaoEscola({ ...entradaVisao(o), escolaId });
 
 const fichas = (html) => [...html.matchAll(/data-ajuste="ficha:([^"]+)"/g)].map((m) => m[1]);
 // Texto visível: sem o <head> (CSS e título) e sem as tags.
@@ -419,6 +423,268 @@ test("relatório: laço de ajuste reduz escolas por página e adensa a ficha at�
   assert.deepEqual(descreverProblemas([{ p: 2, t: "corte" }, { p: 2, t: "baixo" }, { p: 7, t: "corte" }]), ["página 2: corte, baixo", "página 7: corte"]);
 });
 
+// ---------------------------------------------------------------- relatório da escola
+
+// Código da escola na fixture (mesma conta de entradaVisao).
+const codigoDe = (id) => String.fromCharCode(65 + ((ESCOLAS_OFICIAIS.findIndex((e) => e.id === id) * 7) % 15));
+const COM_RESPOSTAS = ESCOLAS_OFICIAIS.filter((_, i) => i !== 3).map((e) => e.id);
+const CAMPOS_VISAO_ESCOLA = ["atualizadoEm", "benchmark", "catalogo", "comparacao", "demais", "dimensoes", "escala", "escola", "modeloMaturidade", "niveis", "notas", "recomendacoes", "revisao", "roi", "sessao", "tipo", "versoes"];
+// A forma inteira do que a VISAO da escola leva por dentro: um campo novo com
+// dados de outras escolas (por código, num nível mais fundo) quebra o teste.
+const FORMA_VISAO_ESCOLA = {
+  sessao: ["amostraLimitadaAbaixoDe", "data", "demo", "id", "modo", "status", "titulo"],
+  escola: ["amostraLimitada", "amplitudeQ", "chave", "destaques", "desvioPadrao", "dimensoes", "distribuicao", "grupoOutras", "media", "n", "nivel", "rotulo"],
+  demais: ["destaques", "desvioPadrao", "dimensoes", "distribuicao", "escolas", "media", "n", "nivel"],
+  benchmark: ["agrupado", "notaModelo", "notas", "series"],
+  roi: ["escola", "estagios", "modelo"],
+  "roi.escola": ["dimensoesAEvoluir", "faixaAtual", "faixaProxima", "nivel", "praticas", "proximo", "valorAtual"],
+  recomendacoes: ["escola"],
+  "recomendacoes.escola": ["media", "n", "nivel", "prioridades", "salvaguarda", "versoes"],
+  dimensoes: ["colunas"],
+  notas: ["interpretacao", "metodologia"],
+  "benchmark.agrupado": ["alto", "baixo"],
+  "escola.distribuicao": ["contagens", "percentuais"],
+  "escola.destaques": ["fortes", "frageis"],
+  "demais.distribuicao": ["contagens", "percentuais"],
+  "demais.destaques": ["fortes", "frageis"],
+};
+// E a de cada item das listas.
+const FORMA_ITENS_ESCOLA = {
+  "roi.estagios": ["evidencias", "faixa", "foco", "nivel", "nome", "original", "potencial"],
+  "recomendacoes.escola.prioridades": ["acao", "alvo", "consolidacao", "dimensao", "horizonteDias", "indicador", "media", "nivelDimensao", "porQueAgora", "praticas", "salvaguardas", "titulo"],
+  "benchmark.series": ["id", "modeloOrigem", "n", "nota", "origem", "percentuais", "rotulo", "verificacao", "versao"],
+  "dimensoes.colunas": ["codigo", "peso", "titulo"],
+};
+const CODIGOS_Q = ["Q01", "Q02", "Q03", "Q04", "Q05", "Q06", "Q07", "Q08", "Q09", "Q10"];
+// A forma inteira da VISAO da escola, com ou sem as demais: um campo a mais,
+// em qualquer nível (contagem por nível, mapa por escola), quebra o teste.
+function conferirFormaEscola(VE, caso, modo, id) {
+  assert.deepEqual(Object.keys(VE).sort(), CAMPOS_VISAO_ESCOLA, caso);
+  for (const [cam, chaves] of Object.entries(FORMA_VISAO_ESCOLA)) {
+    if (cam.startsWith("demais") && VE.demais === null) continue;
+    assert.deepEqual(Object.keys(pegar(VE, cam)).sort(), chaves, `${caso}: forma de ${cam}`);
+  }
+  for (const [cam, chaves] of Object.entries(FORMA_ITENS_ESCOLA)) {
+    for (const item of pegar(VE, cam)) assert.deepEqual(Object.keys(item).sort(), chaves, `${caso}: forma de ${cam}[]`);
+  }
+  for (const lado of ["baixo", "alto"]) {
+    assert.deepEqual(Object.keys(VE.benchmark.agrupado[lado]).sort(), ["br", "demais", "escola", "eua"], `${caso}: agrupado.${lado}`);
+    if (VE.demais === null) assert.equal(VE.benchmark.agrupado[lado].demais, null, `${caso}: agrupado.${lado} sem as demais`);
+  }
+  assert.deepEqual(VE.benchmark.series.map((x) => x.id).sort(), ["br", "eua"], `${caso}: só as referências`);
+  for (const lado of VE.demais === null ? ["escola"] : ["escola", "demais"]) {
+    assert.deepEqual(Object.keys(VE[lado].dimensoes).sort(), CODIGOS_Q, `${caso}: ${lado}.dimensoes`);
+    assert.ok(Object.values(VE[lado].dimensoes).every((v) => typeof v === "number"), `${caso}: ${lado}.dimensoes só com médias`);
+    for (const k of ["contagens", "percentuais"]) {
+      const l = VE[lado].distribuicao[k];
+      assert.ok(Array.isArray(l) && l.length === 4 && l.every((v) => typeof v === "number"), `${caso}: ${lado}.distribuicao.${k}`);
+    }
+  }
+  if (VE.demais !== null) assert.equal(typeof VE.demais.escolas, "number", `${caso}: demais.escolas é só a contagem`);
+  // Recomendações e ROI são os da própria escola, não os de outra.
+  assert.equal(VE.recomendacoes.escola.n, VE.escola.n, `${caso}: recomendações da escola (n)`);
+  assert.equal(VE.recomendacoes.escola.nivel, VE.escola.nivel, `${caso}: recomendações da escola (nível)`);
+  assert.equal(VE.roi.escola.nivel, VE.escola.nivel, `${caso}: ROI da escola (nível)`);
+  // Códigos: no anônimo só o da própria escola; no nominal, nenhum.
+  assert.deepEqual([...letrasSoltas(VE)], modo === "anonimo" ? [codigoDe(id)] : [], `${caso}: códigos de escola na VISAO`);
+}
+const pegar = (o, cam) => cam.split(".").reduce((x, k) => (x == null ? x : x[k]), o);
+// Toda chave ou texto de uma letra só (o formato dos códigos de escola) na VISAO.
+function letrasSoltas(o, achadas = new Set()) {
+  if (Array.isArray(o)) o.forEach((x) => letrasSoltas(x, achadas));
+  else if (o && typeof o === "object") {
+    for (const [k, v] of Object.entries(o)) {
+      if (/^[A-Z]$/.test(k)) achadas.add(k);
+      letrasSoltas(v, achadas);
+    }
+  } else if (typeof o === "string" && /^[A-Z]$/.test(o)) achadas.add(o);
+  return achadas;
+}
+
+test("relatório da escola: nenhuma outra escola por nome, código, id ou resultado (VISAO e HTML, nos dois modos e nas duas regras)", () => {
+  for (const ref of [REF_V1, REF_V2]) {
+    for (const modo of ["nominal", "anonimo"]) {
+      for (const id of COM_RESPOSTAS) {
+        const VE = visaoEscola(id, { ref, modo });
+        const caso = `${ref.pontuacao} ${modo} ${id}`;
+        assert.ok(VE, caso);
+        // Só os campos previstos: nada de lista de escolas, mapa ou ranking.
+        conferirFormaEscola(VE, caso, modo, id);
+        const j = JSON.stringify(VE);
+        const html = gerarHtmlEscola(VE).html;
+        const txt = semTags(html).replace(/\s+/g, " ");
+        for (const outra of ESCOLAS_OFICIAIS.filter((e) => e.id !== id)) {
+          assert.ok(!j.includes(outra.id) && !html.includes(outra.id), `${caso}: sem o id de ${outra.id}`);
+          if (outra.id !== ESCOLA_OUTRAS_ID) assert.doesNotMatch(txt, new RegExp(`\\b${outra.nome}\\b`), `${caso}: sem o nome ${outra.nome}`);
+        }
+        const propria = ESCOLAS_OFICIAIS.find((e) => e.id === id);
+        const codigos = [...new Set([...txt.matchAll(/\bEscola ([A-Z])\b/g)].map((m) => m[1]))];
+        if (modo === "anonimo") {
+          assert.ok(!j.includes(id), `${caso}: anônimo sem o id real`);
+          assert.equal(VE.escola.rotulo, `Escola ${codigoDe(id)}`, caso);
+          assert.deepEqual(codigos, [codigoDe(id)], `${caso}: só o próprio código`);
+          assert.doesNotMatch(txt, new RegExp(`\\b${propria.nome}\\b`), `${caso}: anônimo sem o próprio nome`);
+          assert.equal(VE.escola.grupoOutras, false, `${caso}: o anônimo não diz se é "Outras"`);
+        } else {
+          assert.equal(VE.escola.rotulo, propria.nome, caso);
+          assert.deepEqual(codigos, [], `${caso}: nominal sem códigos de escola`);
+        }
+        // Tudo o que o HTML diz das outras escolas é a média delas juntas.
+        assert.match(txt, /demais escolas/, caso);
+        assert.doesNotMatch(txt, /Relatório consolidado|Média da Caixa|Escolas neste nível|Escolas por nível/, caso);
+      }
+    }
+  }
+});
+
+test("relatório da escola: a média das demais junta as pessoas das outras escolas, cada uma uma vez", () => {
+  for (const ref of [REF_V1, REF_V2]) {
+    const subs = submissoesOficiais(7, ref);
+    const somaPesos = obterRegra(ref.pontuacao).comPesos ? Object.values(visao({ ref }).escala.pesos).reduce((a, b) => a + b, 0) : 10;
+    const mediaPessoa = (x) => (x.totalPesos != null ? x.totalPesos : x.total) / somaPesos;
+    for (const id of ["esc_cored", "esc_vicor", ESCOLA_OUTRAS_ID]) {
+      const VE = visaoEscola(id, { ref, subs });
+      const delas = subs.filter((x) => x.escolaId !== id);
+      const minhas = subs.filter((x) => x.escolaId === id);
+      assert.equal(VE.comparacao, "disponivel");
+      assert.equal(VE.demais.n, delas.length, `${ref.pontuacao} ${id}`);
+      assert.equal(VE.demais.escolas, new Set(delas.map((x) => x.escolaId)).size);
+      assert.ok(Math.abs(VE.demais.media - delas.reduce((a, x) => a + mediaPessoa(x), 0) / delas.length) < 1e-9, `${ref.pontuacao} ${id}: média das pessoas`);
+      assert.equal(VE.escola.n, minhas.length);
+      assert.ok(Math.abs(VE.escola.media - minhas.reduce((a, x) => a + mediaPessoa(x), 0) / minhas.length) < 1e-9);
+      assert.equal(VE.demais.distribuicao.percentuais.reduce((a, b) => a + b, 0), 100);
+      assert.equal(VE.benchmark.agrupado.alto.demais, VE.demais.distribuicao.percentuais[2] + VE.demais.distribuicao.percentuais[3]);
+    }
+  }
+  // Escola sem resposta (ou fora da sessão): sem relatório.
+  assert.equal(visaoEscola(ESCOLAS_OFICIAIS[3].id), null);
+  assert.equal(visaoEscola("esc_naoexiste"), null);
+});
+
+test("relatório da escola: com uma outra escola só, ou nenhuma, sai sem a média das demais", () => {
+  const subs = submissoesOficiais(7, REF_V2);
+  const so = (ids) => subs.filter((x) => ids.includes(x.escolaId));
+  const uma = visaoEscola("esc_vicor", { ref: REF_V2, subs: so(["esc_vicor", "esc_cored"]) });
+  assert.equal(uma.comparacao, "uma_escola");
+  assert.equal(uma.demais, null);
+  // Sem as demais, nada da outra escola em parte alguma (nem contagem por nível).
+  for (const modo of ["nominal", "anonimo"]) {
+    for (const ref of [REF_V1, REF_V2]) {
+      const sub = submissoesOficiais(7, ref).filter((x) => ["esc_vicor", "esc_cored"].includes(x.escolaId));
+      conferirFormaEscola(visaoEscola("esc_vicor", { ref, modo, subs: sub }), `uma_escola ${ref.pontuacao} ${modo}`, modo, "esc_vicor");
+      conferirFormaEscola(visaoEscola("esc_vicor", { ref, modo, subs: sub.filter((x) => x.escolaId === "esc_vicor") }), `sem_demais ${ref.pontuacao} ${modo}`, modo, "esc_vicor");
+    }
+  }
+  const t1 = semTags(gerarHtmlEscola(uma).html).replace(/\s+/g, " ");
+  assert.match(t1, /Só uma outra escola respondeu nesta sessão/);
+  assert.doesNotMatch(t1, /Demais escolas \(\d+ pessoas?\)|Dif\.|Maiores diferenças|acima d[ao]s? demais|abaixo d[ao]s? demais|Escola e demais escolas:/);
+  assert.match(t1, /Diferença para as demais — Sem comparação nesta sessão\./);
+  const nenhuma = visaoEscola("esc_vicor", { ref: REF_V2, subs: so(["esc_vicor"]) });
+  assert.equal(nenhuma.comparacao, "sem_demais");
+  assert.match(semTags(gerarHtmlEscola(nenhuma).html).replace(/\s+/g, " "), /Nenhuma outra escola respondeu nesta sessão/);
+  // Duas outras escolas já bastam para a comparação.
+  assert.equal(visaoEscola("esc_vicor", { ref: REF_V2, subs: so(["esc_vicor", "esc_cored", "esc_dijur"]) }).comparacao, "disponivel");
+});
+
+test("relatório da escola: 'Outras' no nominal diz que é o grupo; no anônimo é só um código", () => {
+  const nom = gerarHtmlEscola(visaoEscola(ESCOLA_OUTRAS_ID, { modo: "nominal" })).html;
+  assert.match(semTags(nom), /O grupo “Outras” reúne quem não encontrou a própria escola na lista\./);
+  const ano = semTags(gerarHtmlEscola(visaoEscola(ESCOLA_OUTRAS_ID, { modo: "anonimo" })).html).replace(/\s+/g, " ");
+  assert.doesNotMatch(ano, /Outras|não encontrou a própria escola/);
+  assert.match(ano, new RegExp(`Escola ${codigoDe(ESCOLA_OUTRAS_ID)}\\b`));
+  // Escola comum, no nominal, sem a nota do grupo.
+  assert.doesNotMatch(semTags(gerarHtmlEscola(visaoEscola("esc_vicor", { modo: "nominal" })).html), /não encontrou a própria escola/);
+});
+
+test("relatório da escola: maiores diferenças com empate no corte declarado, e a maior de cada lado no resumo", () => {
+  // Fixture padrão, pont-v1: VIMAR tem Q05, Q07 e Q09 com +1,61 depois de Q03 (+1,63).
+  const t = semTags(gerarHtmlEscola(visaoEscola("esc_vimar", { modo: "nominal" })).html).replace(/\s+/g, " ");
+  assert.match(t, /a maior diferença acima é em Q03 Aprendizagem no fluxo de trabalho \(\+1,63\)/);
+  assert.match(t, /Acima das demais Q03 Aprendizagem no fluxo de trabalho \+1,63 Q05 [^+]+\+1,61 Empate: Q05, Q07 e Q09 \(\+1,61\); vale a ordem dos códigos\./);
+  assert.match(t, /maiores diferenças: até duas acima e duas abaixo das demais; em empate, vale a ordem dos códigos/);
+  // Empate na maior: o resumo cita todas, pelo código.
+  assert.match(semTags(gerarHtmlEscola(visaoEscola("esc_vihab", { modo: "nominal" })).html).replace(/\s+/g, " "), /a maior diferença acima, \+0,25, é em Q05 e Q07/);
+  // Tudo igual: a escola com 4 em tudo, as demais com 2 e 3 em tudo (média 2,50).
+  const subs = [
+    submissao("esc_vicor", Array(10).fill(4)),
+    submissao("esc_cored", Array(10).fill(2)),
+    submissao("esc_dijur", Array(10).fill(3)),
+  ];
+  const tt = semTags(gerarHtmlEscola(visaoEscola("esc_vicor", { modo: "nominal", subs })).html).replace(/\s+/g, " ");
+  assert.match(tt, /a diferença é a mesma em todas as dimensões \(\+1,50\)/);
+  assert.match(tt, /Mesma diferença em todas as dimensões \(\+1,50\)\./);
+  assert.doesNotMatch(tt, /Abaixo das demais|Empate: Q01/);
+  // Todas acima, mas não iguais: nove com +1,50 e uma com +0,50.
+  const subs9 = [
+    submissao("esc_vicor", [...Array(9).fill(4), 3]),
+    submissao("esc_cored", Array(10).fill(2)),
+    submissao("esc_dijur", Array(10).fill(3)),
+  ];
+  const t9 = semTags(gerarHtmlEscola(visaoEscola("esc_vicor", { modo: "nominal", subs: subs9 })).html).replace(/\s+/g, " ");
+  assert.match(t9, /a maior diferença acima, \+1,50, é em Q01, Q02, Q03, Q04, Q05, Q06, Q07, Q08 e Q09/);
+  assert.match(t9, /Empate: Q01, Q02, Q03, Q04, Q05, Q06, Q07, Q08 e Q09 \(\+1,50\); vale a ordem dos códigos\./);
+  assert.doesNotMatch(t9, /mesma em todas as dimensões|Mesma diferença em todas/);
+});
+
+test("relatório da escola: textos de comparação e notas seguem o caso (distribuição, sem demais, sem revisão do agregado)", () => {
+  const com = semTags(gerarHtmlEscola(visaoEscola("esc_vicor", { ref: REF_V2, modo: "nominal" })).html).replace(/\s+/g, " ");
+  assert.match(com, /Distribuição das pessoas da escola por nível, comparada com a das demais escolas da sessão \(todas juntas\) e com as referências do Brasil e dos EUA\./);
+  assert.match(com, /a média da escola ou das demais escolas é a média dessas médias/);
+  // A revisão do agregado conta recálculos da sessão inteira: fica só na auditoria.
+  assert.doesNotMatch(com, /revisão \d|agregado na revisão/);
+  const subs = submissoesOficiais(7, REF_V2).filter((x) => ["esc_vicor", "esc_cored"].includes(x.escolaId));
+  const sem = semTags(gerarHtmlEscola(visaoEscola("esc_vicor", { ref: REF_V2, modo: "nominal", subs })).html).replace(/\s+/g, " ");
+  assert.match(sem, /a média da escola é a média dessas médias/);
+  assert.doesNotMatch(sem, /revisão \d|agregado na revisão/);
+  const nenhuma = semTags(gerarHtmlEscola(visaoEscola("esc_vicor", { ref: REF_V2, modo: "nominal", subs: subs.filter((x) => x.escolaId === "esc_vicor") })).html);
+  assert.doesNotMatch(nenhuma, /revisão \d|agregado na revisão/);
+  assert.doesNotMatch(sem, /ou das demais escolas é a média|Escola e demais escolas:/);
+  assert.match(sem, /Escola: percepções de participantes desta sessão/);
+});
+
+test("relatório da escola: nome longo inteiro na capa e encurtado no rodapé", () => {
+  const longo = "Escola de Formação Continuada, Desenvolvimento de Lideranças e Gestão Estratégica de Pessoas da Vice-Presidência de Habitação e Sustentabilidade";
+  const html = gerarHtmlEscola(visaoEscola("esc_vicor", { modo: "nominal", rotulos: { esc_vicor: longo } })).html;
+  assert.ok(html.includes(`<p class="capa-escola">${longo}</p>`), "capa com o nome inteiro");
+  const rodapes = [...html.matchAll(/<footer class="rodape"><span>([^<]*)<\/span>/g)].map((m) => m[1]);
+  assert.equal(rodapes.length, 7);
+  for (const r of rodapes) {
+    const nome = r.split(" · ")[2];
+    assert.ok(nome.endsWith("…") && nome.length <= 60, nome);
+    assert.ok(longo.startsWith(nome.slice(0, -1)), nome);
+  }
+  // Nome curto passa inteiro.
+  assert.match(gerarHtmlEscola(visaoEscola("esc_vicor", { modo: "nominal" })).html, /Relatório da escola · VICOR · Sessão/);
+});
+
+test("relatório da escola: HTML sem script e sem rede, e texto digitado sai escapado", () => {
+  const X = `"><img src=x onerror=alert(1)><script>alert(2)</script>`;
+  const VE = visaoEscola("esc_vicor", { modo: "nominal", titulo: `Título ${X}`, rotulos: { esc_vicor: `VICOR ${X}`, esc_cored: `CORED ${X}` } });
+  const r = gerarHtmlEscola(VE, { recursos: { fontes: { 400: "data:font/ttf;base64,AAAA", 500: "data:font/ttf;base64,AAAA", 600: "data:font/ttf;base64,AAAA", 700: "data:font/ttf;base64,AAAA" }, logoAlun: "data:image/png;base64,AAAA", logoCaixa: "data:image/svg+xml;base64,AAAA" } });
+  assert.match(r.html, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:">/);
+  assert.ok(!/<script|<img src=x/i.test(r.html));
+  assert.ok(!/<[^>]*\son[a-z]+\s*=/i.test(r.html), "sem atributos de evento");
+  for (const m of r.html.matchAll(/<[^>]*\b(?:src|href)\s*=\s*"([^"]*)"/gi)) assert.ok(m[1].startsWith("data:"), m[0].slice(0, 60));
+  assert.ok(r.html.includes("VICOR &quot;&gt;&lt;img src=x onerror=alert(1)&gt;"), "nome da escola escapado");
+  assert.ok(!r.html.includes("CORED"), "a outra escola com texto malicioso nem aparece");
+  assert.equal(r.versao, VERSAO_RELATORIO_ESCOLA);
+  assert.equal(r.paginas, (r.html.match(/<section class="pag/g) || []).length);
+  assert.ok(!r.html.includes("\u0000"), "marcas de página substituídas");
+  // Referência de página aponta para uma página que existe.
+  for (const m of semTags(r.html).matchAll(/página (\d+)/g)) assert.ok(Number(m[1]) >= 1 && Number(m[1]) <= r.paginas, m[0]);
+});
+
+test("relatório da escola: amostra limitada, uma pessoa só e sessão aberta", () => {
+  const umaPessoa = visaoEscola("esc_cored", { status: "aberta" });
+  assert.equal(umaPessoa.escola.n, 1);
+  assert.equal(umaPessoa.escola.amostraLimitada, true);
+  const t = semTags(gerarHtmlEscola(umaPessoa).html).replace(/\s+/g, " ");
+  assert.match(t, /Amostra limitada/);
+  assert.match(t, /Resultados parciais/);
+  assert.match(t, /1 resposta válida da escola/);
+  assert.match(t, /Precisa de ao menos 2 respostas/);
+});
+
 // ---------------------------------------------------------------- Chrome
 
 function chromeInstalado() {
@@ -451,6 +717,40 @@ for (const ref of [REF_V1, REF_V2]) {
     }
   });
 }
+
+test("relatório da escola: PDF de verdade (Chrome), só Fira Sans, 8 páginas sem estouro", { skip: !chromeInstalado() && "Chrome do Puppeteer não instalado", timeout: 240000 }, async () => {
+  const { gerarPdf, fecharNavegador } = require("../src/relatorio/pdf");
+  const subsV2 = submissoesOficiais(7, REF_V2);
+  const casos = [
+    ["esc_vicor", { ref: REF_V2, modo: "nominal" }],
+    ["esc_cored", { ref: REF_V1, modo: "anonimo", status: "aberta" }],
+    [ESCOLA_OUTRAS_ID, { ref: REF_V2, modo: "nominal" }],
+    ["esc_vicor", { ref: REF_V2, modo: "anonimo", subs: subsV2.filter((x) => ["esc_vicor", "esc_cored"].includes(x.escolaId)) }],
+    // Os que estouravam o resumo (revisão de 17/12/2026): diferenças acima e
+    // abaixo com empates.
+    ["esc_vihab", { ref: REF_V1, modo: "nominal" }],
+    ["esc_vihab", { ref: REF_V2, modo: "nominal", status: "aberta" }],
+    ["esc_visuc", { ref: REF_V2, modo: "nominal", subs: submissoesOficiais(21, REF_V2) }],
+    ["esc_vinat", { ref: REF_V2, modo: "nominal", subs: submissoesOficiais(17, REF_V2) }],
+    // Nome longo: rodapé numa linha só.
+    ["esc_vicor", { ref: REF_V2, modo: "nominal", status: "aberta", rotulos: { esc_vicor: "Escola de Formação Continuada, Desenvolvimento de Lideranças e Gestão Estratégica de Pessoas da Vice-Presidência de Habitação e Sustentabilidade" } }],
+  ];
+  try {
+    for (const [id, o] of casos) {
+      const caso = `${id} ${o.ref.pontuacao} ${o.modo}${o.status ? ` ${o.status}` : ""}${o.subs ? " (outras respostas)" : ""}${o.rotulos ? " nome longo" : ""}`;
+      const r = await gerarPdf(visaoEscola(id, o), { logoCaixa: true, retratoEm: "2026-12-01T21:05:00Z" });
+      assert.equal(r.pdf.subarray(0, 5).toString(), "%PDF-", caso);
+      assert.deepEqual(r.avisos, [], `${caso}: medição sem problemas`);
+      assert.equal(r.paginas, 8, caso);
+      assert.equal(r.versao, VERSAO_RELATORIO_ESCOLA, caso);
+      const fontes = new Set([...r.pdf.toString("latin1").matchAll(/\/BaseFont\s*\/[A-Z]{6}\+([A-Za-z0-9-]+)/g)].map((m) => m[1]));
+      assert.ok(fontes.size > 0, caso);
+      for (const f of fontes) assert.match(f, /^FiraSans-/, `${caso}: fonte ${f}`);
+    }
+  } finally {
+    await fecharNavegador();
+  }
+});
 
 test("relatório: fontes dos benchmarks nomeadas (pesquisas de 2026), sem asterisco nem modelo anterior", () => {
   const v2 = [SEMENTES.find((x) => x.id === "br-alun-2026-v2"), SEMENTES.find((x) => x.id === "eua-bersin-2026-v2")];

@@ -1389,6 +1389,130 @@ test("admin: exportar.pdf sai só pela caixaRelatorio, de sessão que abriu, no 
   );
 });
 
+test("admin: exportar.pdf com escolaId sai só a escola e a média das demais juntas, com recusas claras e auditoria", async () => {
+  const agora = Date.now();
+  const escolas = [
+    { id: "esc_aaaa1111", rotulo: "Escola Ária", codigo: "A", ordem: 1 },
+    { id: "esc_bbbb2222", rotulo: "Escola Bê", codigo: "B", ordem: 2 },
+    { id: "esc_cccc3333", rotulo: "Escola Cê", codigo: "C", ordem: 3 },
+    { id: "esc_dddd4444", rotulo: "Escola Dê", codigo: "D", ordem: 4 },
+  ];
+  const sessao = (extra = {}) =>
+    sessaoDeTeste("encerrada", {
+      abertaEm: util.ts(agora - 3600000),
+      encerradaEm: util.ts(agora - 600000),
+      escolas,
+      escolaIds: escolas.map((e) => e.id),
+      privacidade: { modo: "anonimo", nominalPermitido: true },
+      certificado: { marcaAprovada: true },
+      ...extra,
+    });
+  const dez = (p) => Array(10).fill(p);
+  await comMemDb(
+    {
+      "caixa_sessoes/ses_tresescola": sessao(),
+      "caixa_sessoes/ses_tresescola/submissoes/sub_a1aaaaaa": submissaoCompleta("esc_aaaa1111", dez(3), agora - 900000),
+      "caixa_sessoes/ses_tresescola/submissoes/sub_a2aaaaaa": submissaoCompleta("esc_aaaa1111", dez(4), agora - 900000),
+      "caixa_sessoes/ses_tresescola/submissoes/sub_b1bbbbbb": submissaoCompleta("esc_bbbb2222", dez(2), agora - 900000),
+      "caixa_sessoes/ses_tresescola/submissoes/sub_c1cccccc": submissaoCompleta("esc_cccc3333", dez(1), agora - 900000),
+      "caixa_sessoes/ses_tresescola/submissoes/sub_c2cccccc": submissaoCompleta("esc_cccc3333", dez(1), agora - 900000),
+      // Só uma outra escola respondeu: sem comparação (as "demais" seriam ela).
+      "caixa_sessoes/ses_duasescola": sessao({ slug: "sessao-duas" }),
+      "caixa_sessoes/ses_duasescola/submissoes/sub_a1aaaaaa": submissaoCompleta("esc_aaaa1111", dez(3), agora - 900000),
+      "caixa_sessoes/ses_duasescola/submissoes/sub_b1bbbbbb": submissaoCompleta("esc_bbbb2222", dez(2), agora - 900000),
+      // Nominal não permitido: o relatório da escola também só sai anônimo.
+      "caixa_sessoes/ses_semnomina": sessao({ slug: "sessao-sem-nominal", privacidade: { modo: "anonimo", nominalPermitido: false } }),
+      "caixa_sessoes/ses_semnomina/submissoes/sub_a1aaaaaa": submissaoCompleta("esc_aaaa1111", dez(3), agora - 900000),
+      "caixa_papeis/uid-pal": { papel: "palestrante", sessoes: ["ses_tresescola"], ativo: true },
+    },
+    async (banco) => {
+      await chamarAdmin("sementes.garantir", {});
+      await comPdfFalso(async (chamadas) => {
+        const pedir = (dados) => chamarRelatorio("exportar.pdf", { sessaoId: "ses_tresescola", modo: "nominal", ...dados });
+        // Escola fora da sessão, id que não é texto e escola sem resposta.
+        await assert.rejects(pedir({ escolaId: "esc_zzzz9999" }), (e) => recusa(null, "invalid-argument")(e) && /fora desta sessão/.test(e.message));
+        await assert.rejects(pedir({ escolaId: 7 }), recusa(null, "invalid-argument"));
+        await assert.rejects(pedir({ escolaId: ["esc_aaaa1111"] }), recusa(null, "invalid-argument"));
+        await assert.rejects(pedir({ escolaId: "esc_dddd4444" }), (e) => recusa("sem_respostas")(e) && /não tem respostas válidas/.test(e.message));
+        // As regras do consolidado continuam: só admin e nominal só se permitido.
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_tresescola", modo: "nominal", escolaId: "esc_aaaa1111" }, null), recusa(null, "unauthenticated"));
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_tresescola", modo: "anonimo", escolaId: "esc_aaaa1111" }, "uid-pal"), recusa(null, "permission-denied"));
+        await assert.rejects(chamarRelatorio("exportar.pdf", { sessaoId: "ses_semnomina", modo: "nominal", escolaId: "esc_aaaa1111" }), recusa("nominal"));
+        assert.equal(chamadas.length, 0, "nenhuma recusa chega ao Chrome");
+
+        // Nominal: a escola pelo nome; das outras, só a média delas juntas.
+        const r1 = await pedir({ escolaId: "esc_aaaa1111" });
+        assert.equal(r1.parcial, false);
+        assert.equal(r1.relatorio, "escola", "a tela confere o tipo antes de baixar");
+        assert.match(r1.nomeArquivo, /^caixa-relatorio-sessao-encerrada-escola-escola-aria-nominal-\d{8}-\d{4}\.pdf$/);
+        const V1 = chamadas.at(-1).V;
+        assert.equal(V1.tipo, "escola");
+        assert.equal(V1.sessao.modo, "nominal");
+        assert.equal(V1.escola.rotulo, "Escola Ária");
+        assert.equal(V1.escola.n, 2);
+        assert.equal(V1.comparacao, "disponivel");
+        assert.equal(V1.demais.n, 3, "as 3 respostas de B e C, juntas");
+        assert.equal(V1.demais.escolas, 2);
+        assert.ok(Math.abs(V1.demais.media - 4 / 3) < 1e-9, "cada pessoa conta uma vez: (2 + 1 + 1) / 3");
+        assert.equal(chamadas.at(-1).opcoes.logoCaixa, true);
+        const j1 = JSON.stringify(V1);
+        for (const vazado of ["esc_bbbb2222", "esc_cccc3333", "esc_dddd4444", "Escola Bê", "Escola Cê", "Escola Dê"]) {
+          assert.ok(!j1.includes(vazado), `a VISAO da escola não leva ${vazado}`);
+        }
+        assert.ok(!("escolas" in V1), "sem lista de escolas");
+
+        // Anônimo: só o código, nem o id real nem o nome no arquivo.
+        const r2 = await chamarRelatorio("exportar.pdf", { sessaoId: "ses_tresescola", modo: "anonimo", escolaId: "esc_cccc3333" });
+        assert.match(r2.nomeArquivo, /^caixa-relatorio-sessao-encerrada-escola-c-anonimo-\d{8}-\d{4}\.pdf$/);
+        const V2 = chamadas.at(-1).V;
+        assert.equal(V2.escola.rotulo, "Escola C");
+        assert.equal(V2.demais.n, 3);
+        const j2 = JSON.stringify(V2);
+        for (const vazado of ["esc_aaaa1111", "esc_bbbb2222", "esc_cccc3333", "Escola Ária", "Escola Bê", "Escola Cê"]) {
+          assert.ok(!j2.includes(vazado), `anônimo: a VISAO não leva ${vazado}`);
+        }
+        // Nem o código de outra escola, em chave ou valor, em qualquer nível.
+        const letras = new Set();
+        JSON.parse(j2, (k, v) => {
+          if (/^[A-Z]$/.test(k)) letras.add(k);
+          if (typeof v === "string" && /^[A-Z]$/.test(v)) letras.add(v);
+          return v;
+        });
+        assert.deepEqual([...letras], ["C"], "anônimo: só o código da própria escola");
+        // Recomendações e ROI da própria escola, e as demais só como contagem.
+        assert.equal(V2.recomendacoes.escola.n, V2.escola.n);
+        assert.equal(V2.roi.escola.nivel, V2.escola.nivel);
+        assert.ok(V2.roi.estagios.every((e) => !("escolas" in e)));
+        assert.equal(typeof V2.demais.escolas, "number");
+
+        // Uma outra escola só: relatório sai, sem a média das demais.
+        const r3 = await chamarRelatorio("exportar.pdf", { sessaoId: "ses_duasescola", modo: "anonimo", escolaId: "esc_aaaa1111" });
+        assert.match(r3.nomeArquivo, /^caixa-relatorio-sessao-duas-escola-a-anonimo-/);
+        const V3 = chamadas.at(-1).V;
+        assert.equal(V3.comparacao, "uma_escola");
+        assert.equal(V3.demais, null);
+        assert.equal(V3.benchmark.agrupado.alto.demais, null);
+
+        // Sem escolaId (ou vazio), sai o consolidado de sempre.
+        const r4 = await chamarRelatorio("exportar.pdf", { sessaoId: "ses_tresescola", modo: "anonimo", escolaId: "" });
+        assert.equal(r4.relatorio, "consolidado");
+        assert.ok(!("tipo" in chamadas.at(-1).V) && Array.isArray(chamadas.at(-1).V.escolas), "escolaId vazio = consolidado");
+
+        const aud = auditoriaDe(banco).filter((a) => a.acao === "exportar.pdf" && a.detalhes && a.detalhes.exportacao);
+        assert.deepEqual(
+          aud.map((a) => [a.entidade.id, a.detalhes.exportacao, a.detalhes.escolaId || null, a.detalhes.comparacao || null, a.detalhes.modo]),
+          [
+            ["ses_tresescola", "pdf-escola", "esc_aaaa1111", "disponivel", "nominal"],
+            ["ses_tresescola", "pdf-escola", "esc_cccc3333", "disponivel", "anonimo"],
+            ["ses_duasescola", "pdf-escola", "esc_aaaa1111", "uma_escola", "anonimo"],
+            ["ses_tresescola", "pdf", null, null, "anonimo"],
+          ]
+        );
+      });
+    }
+  );
+});
+
 function submissaoCompleta(escolaId, pts, atualizadoEmMs) {
   const { pontuar } = require("../src/motor/pontuacao");
   const q = conteudoQ.QUESTIONARIOS[VERSAO_Q];

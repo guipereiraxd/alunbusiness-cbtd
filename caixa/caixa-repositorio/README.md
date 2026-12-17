@@ -69,7 +69,7 @@ participante não mostram nível, pontuação, benchmark nem resultado individua
 | `caixaEnviar` | callable pública | conclusão idempotente, uma resposta por e-mail por sessão |
 | `caixaPainel` | callable com login ou token de projeção | visão agregada (painel e telão) |
 | `caixaAdmin` | callable com login | administração (`{ acao, dados }`, permissões por papel em `src/seguranca.js`) |
-| `caixaRelatorio` | callable com login (admin) | relatório consolidado em PDF (`exportar.pdf`), impresso por um Chrome headless; 2 GiB, uma geração por vez (ver Operação) |
+| `caixaRelatorio` | callable com login (admin) | relatórios em PDF (`exportar.pdf`): o consolidado da sessão ou o de uma escola (`escolaId`), impressos por um Chrome headless; 2 GiB, uma geração por vez (ver Operação) |
 | `caixaWorkerEnvios` | agendada, a cada minuto | ver Operação |
 | `caixaManutencao` | agendada, 03:00 de Brasília | limpa rascunhos expirados e cópias antigas em `mail` e exclui os dados pessoais das sessões encerradas há mais de 90 dias (ver Operação) |
 
@@ -303,7 +303,9 @@ node --test test/          # ou: npm test
 
 Os testes do relatório em PDF (`test/relatorio.test.js`) conferem o HTML
 sempre (sem script, sem rede, texto do admin escapado, regras de parcial e
-de "Outras") e, com o Chrome do Puppeteer instalado em
+de "Outras"; no relatório de uma escola, que nenhuma outra escola aparece
+por nome, código ou id e que a média das demais é a das pessoas) e, com o
+Chrome do Puppeteer instalado em
 `functions/node_modules/.puppeteer_cache` (vem com o `npm install`), também
 imprimem o PDF e conferem a medição das páginas e as fontes embutidas.
 
@@ -922,6 +924,38 @@ página do aviso e no `AVISO_PADRAO` do diagnóstico.
   escala congelada nela (`pont-v1` ou `pont-v2`). Cada geração vai para a
   auditoria (`exportar.pdf`: modo, status, revisão, páginas, versão do
   modelo do relatório).
+- **Relatório de uma escola em PDF** (só admin, desde 17/12/2026): no mesmo
+  botão, o campo **Relatório** escolhe o consolidado, uma escola ou **Um PDF
+  para cada escola** (um por vez, em sequência; o navegador pode pedir para
+  permitir vários downloads; um lote por vez, com o progresso no botão, e
+  escola que falhar não para as outras). Aberto pelo Painel, o diálogo
+  busca a sessão (`sessoes.obter`) para listar as escolas, que a lista de
+  sessões traz só como contagem. É o relatório para entregar à escola: os
+  resultados dela (média, distribuição por nível, as 10 dimensões,
+  destaques, potencial de valor e prioridades) ao lado da **média das
+  demais escolas juntas** (todas as outras respostas válidas da sessão, cada
+  pessoa contando uma vez) e das referências Brasil e EUA. Nenhuma outra
+  escola aparece por nome, código, contagem ou resultado próprio, e a média
+  da Caixa também não (seria outra conta). A garantia está na VISAO, não só
+  no modelo: `montarVisaoEscola` (`src/motor/visao.js`) não leva lista de
+  escolas, mapa, ranking nem quem está em cada nível do ROI, e
+  `src/relatorio/escola.js` só desenha o que recebe. Se só **uma** outra
+  escola respondeu, a média das demais seria a dela: o relatório sai sem a
+  comparação e diz por quê. Escola sem resposta válida não tem relatório
+  (`failed-precondition`, motivo `sem_respostas`; o lote pula e conta).
+  Modo, estados da sessão, "dados até" e logo seguem as regras do
+  consolidado. No anônimo a escola sai como "Escola X" e nada diz que é
+  "Outras"; no nominal, o relatório de "Outras" explica que o grupo reúne
+  quem não achou a própria escola na lista. As maiores diferenças para as
+  demais seguem a regra dos destaques (até duas acima e duas abaixo, empate
+  declarado). O texto não traz a revisão do agregado (ela conta recálculos
+  da sessão inteira e fica só na auditoria), e o rodapé encurta nomes de
+  escola longos (o nome inteiro vai na capa). O arquivo leva a escola no nome
+  (`-escola-<nome>` no nominal, `-escola-<código>` no anônimo). A resposta
+  traz `relatorio: "escola"`, e a tela não baixa nada se pediu o de uma
+  escola e veio outro (servidor ainda sem esta versão). Na auditoria,
+  `exportacao: "pdf-escola"`, com `escolaId` e `comparacao`. Versão do
+  modelo: `rel-escola-v1`.
 - **Lote falso no telão (robô, QR vazado)**: não há App Check; a defesa é
   operacional, em dois passos.
   - *Alerta*: na aba Painel do admin, o Pulso traz `ritmo`, com as

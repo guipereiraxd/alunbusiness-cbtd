@@ -1,7 +1,9 @@
 'use strict';
 
-// Relatório consolidado em PDF: VISAO → HTML (gerador.js) → Chrome headless
-// (Puppeteer) → medição e ajuste das páginas (medicao.js) → PDF.
+// Relatórios em PDF: VISAO → HTML → Chrome headless (Puppeteer) → medição e
+// ajuste das páginas (medicao.js) → PDF. O HTML sai de gerador.js (relatório
+// consolidado da sessão) ou de escola.js (relatório de uma escola, quando a
+// VISAO é a da escola: V.tipo === 'escola').
 //
 // Roda na função caixaRelatorio (index.js), separada do caixaAdmin porque o
 // Chrome pede memória (2 GiB) e uma página por vez (concorrência 1). O
@@ -14,6 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const { gerarHtml } = require('./gerador');
+const { gerarHtmlEscola } = require('./escola');
 const { medirPaginas, conferirFontes, proximosAjustes, descreverProblemas, MAX_VOLTAS } = require('./medicao');
 
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
@@ -105,6 +108,7 @@ async function fecharNavegador() {
  */
 async function gerarPdf(V, { logoCaixa = false, retratoEm = null, ajustesIniciais = null } = {}) {
   const recursosDoc = recursosDoDocumento(logoCaixa);
+  const gerar = V && V.tipo === 'escola' ? gerarHtmlEscola : gerarHtml;
   const b = await navegador();
   const contexto = await b.createBrowserContext();
   try {
@@ -122,7 +126,7 @@ async function gerarPdf(V, { logoCaixa = false, retratoEm = null, ajustesIniciai
     ajustes.fichas = ajustes.fichas || {};
     let ult = null;
     for (let volta = 1; volta <= MAX_VOLTAS; volta += 1) {
-      const r = gerarHtml(V, { ajustes, recursos: recursosDoc, retratoEm });
+      const r = gerar(V, { ajustes, recursos: recursosDoc, retratoEm });
       await page.setContent(r.html, { waitUntil: 'load', timeout: TIMEOUT_MS });
       const faltam = await page.evaluate(conferirFontes, PESOS);
       if (faltam.length) throw new Error(`Fonte do relatório não carregou (Fira Sans ${faltam.join(', ')}).`);

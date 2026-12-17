@@ -41,6 +41,7 @@
      Estado em memória. Nada daqui é persistido: recarregar zera tudo.
      --------------------------------------------------------------------- */
   var ST = {
+    loteRelatorio: null,   // lote "Um PDF para cada escola" em andamento: { sessaoId, i, n }
     usuario: null,
     eu: null,
     saindo: false,
@@ -1199,10 +1200,14 @@
       .then(function () { ocupado(el, false); });
   };
 
-  /* Relatório consolidado em PDF: gerado no servidor pela função
-     caixaRelatorio (Chrome headless) e baixado direto. Sai de sessão que
-     chegou a abrir: aberta (resultados parciais), encerrada ou arquivada.
-     Mesmas regras no servidor (admin.js, exportarPdf). */
+  /* Relatórios em PDF: gerados no servidor pela função caixaRelatorio
+     (Chrome headless) e baixados direto. Saem de sessão que chegou a abrir:
+     aberta (resultados parciais), encerrada ou arquivada. Mesmas regras no
+     servidor (admin.js, exportarPdf).
+     Dois tipos: o consolidado da sessão (todas as escolas) e o de UMA
+     escola, que mostra só ela ao lado da média das demais escolas juntas,
+     sem nenhuma outra escola por nome, código ou resultado próprio. "Um PDF
+     por escola" pede um de cada vez, em sequência. */
   function podeRelatorio(s) {
     return !!s && !!s.abertaEm && ["aberta", "encerrada", "arquivada"].indexOf(s.status) >= 0;
   }
@@ -1214,9 +1219,19 @@
     for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     return u8;
   }
-  function chamarRelatorio(sessaoId, modo) {
+  function chamarRelatorio(sessaoId, modo, escolaId) {
     if (!API || typeof API.chamar !== "function") return Promise.reject({ codigo: "unavailable", mensagem: "Ponte com o servidor não carregou." });
-    return API.chamar("caixaRelatorio", { acao: "exportar.pdf", dados: { sessaoId: sessaoId, modo: modo } }, { timeoutMs: 300000 })
+    var dados = { sessaoId: sessaoId, modo: modo };
+    if (escolaId) dados.escolaId = escolaId;
+    return API.chamar("caixaRelatorio", { acao: "exportar.pdf", dados: dados }, { timeoutMs: 300000 })
+      .then(function (res) {
+        // Servidor publicado antes do relatório por escola ignora escolaId e
+        // devolve o consolidado, com TODAS as escolas: esse não é baixado.
+        if (escolaId && (!res || res.relatorio !== "escola")) {
+          throw { codigo: "failed-precondition", mensagem: "O servidor ainda não gera o relatório por escola: publique as funções da Caixa (deploy) e tente de novo. Nada foi baixado.", detalhes: { motivo: "servidor_antigo" } };
+        }
+        return res;
+      })
       .catch(function (e) {
         // O caixa-api já normalizou: sem resposta do servidor (função ainda
         // não publicada, instância que caiu por memória, CORS) chega como
@@ -1236,38 +1251,142 @@
         throw e;
       });
   }
+  function baixarRelatorio(res, padrao) {
+    if (!res || !res.pdfBase64) throw { codigo: "internal", mensagem: "O servidor devolveu um PDF vazio." };
+    var nome = nomeArquivo(res.nomeArquivo || padrao, "pdf");
+    baixar(nome, bytesDeBase64(res.pdfBase64), "application/pdf");
+    return { nome: nome, avisos: Array.isArray(res.avisos) ? res.avisos : [], paginas: res.paginas };
+  }
+  /* Escolas da sessão na ordem do cadastro do participante ("Outras" por
+     último). Na lista de sessões (sessoes.listar) `escolas` é só a contagem:
+     sem o array, nenhuma escola (o diálogo busca a sessão antes). */
+  function escolasDoRelatorio(s) {
+    return (s && Array.isArray(s.escolas) ? s.escolas : []).slice().sort(compararPorRotulo);
+  }
+  function rotuloEscolaRelatorio(e) {
+    return (e.rotulo || e.id) + (e.codigo ? " (código " + e.codigo + ")" : "");
+  }
+  /* Um PDF por escola, em sequência (o gerador atende um por vez). Escola sem
+     resposta válida fica de fora; erro que vale para todas (servidor antigo,
+     login, rede) para o lote. Um lote por vez (ST.loteRelatorio): o progresso
+     vai para todo botão de relatório na tela, inclusive os redesenhados
+     quando o admin troca de aba, e um segundo clique é recusado. */
+  function marcarLote(texto) {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-acao="relatorioPdf"]'), function (b) { ocupado(b, !!texto, texto); });
+  }
+  function relatoriosPorEscola(id, s, modo) {
+    var escolas = escolasDoRelatorio(s);
+    var feitos = [], semRespostas = [], falhas = [], comAvisos = [];
+    var PARA_TUDO = ["unauthenticated", "permission-denied", "unavailable", "deadline-exceeded"];
+    var cadeia = Promise.resolve(), parou = null;
+    ST.loteRelatorio = { sessaoId: id, i: 0, n: escolas.length };
+    escolas.forEach(function (e, i) {
+      cadeia = cadeia.then(function () {
+        if (parou) return;
+        ST.loteRelatorio.i = i + 1;
+        marcarLote("Gerando " + (i + 1) + " de " + escolas.length + "…");
+        // .then(ok).catch(falha): erro ao baixar (PDF vazio, base64 ruim)
+        // também é falha desta escola, e o lote segue.
+        return chamarRelatorio(id, modo, e.id).then(function (res) {
+          var b = baixarRelatorio(res, "caixa-relatorio-" + id + "-escola-" + (modo === "nominal" ? e.rotulo : e.codigo));
+          feitos.push(e);
+          if (b.avisos.length) comAvisos.push(rotuloEscolaRelatorio(e));
+        }).catch(function (err) {
+          err = normalizarErro(err);
+          if (err.detalhes && err.detalhes.motivo === "sem_respostas") { semRespostas.push(e); return; }
+          if (PARA_TUDO.indexOf(err.codigo) >= 0 || (err.detalhes && err.detalhes.motivo === "servidor_antigo")) { parou = err; return; }
+          falhas.push(rotuloEscolaRelatorio(e) + ": " + textoErro(err));
+        });
+      });
+    });
+    return cadeia.catch(function (e) { parou = parou || normalizarErro(e); }).then(function () {
+      ST.loteRelatorio = null;
+      marcarLote(null);
+      var partes = [feitos.length + " relatório(s) de escola baixado(s)"];
+      if (semRespostas.length) partes.push(semRespostas.length + " escola(s) sem respostas válidas ficaram de fora");
+      if (comAvisos.length) partes.push("Layout a conferir em: " + comAvisos.join(", "));
+      if (falhas.length) partes.push("Falharam: " + falhas.join("; "));
+      if (parou) partes.push("O lote parou: " + textoErro(parou));
+      anunciar(partes.join(". ") + ".", parou || falhas.length || comAvisos.length ? "erro" : undefined);
+    });
+  }
   ACOES.relatorioPdf = function (el) {
     var id = el.getAttribute("data-sessao") || (ST.sessaoAtual && ST.sessaoAtual.id); if (!id) return;
+    if (ST.loteRelatorio) {
+      anunciar("Já há um lote de relatórios por escola em andamento (" + ST.loteRelatorio.i + " de " + ST.loteRelatorio.n + "). Espere ele terminar.", "erro");
+      return;
+    }
     var s = (ST.sessaoAtual && ST.sessaoAtual.id === id ? ST.sessaoAtual : null) || sessaoDaLista(id);
+    // Vinda da lista (aba Painel), a sessão traz `escolas` só como contagem:
+    // busca a sessão inteira para oferecer o relatório de cada escola.
+    if (s && Array.isArray(s.escolas)) { dialogoRelatorio(id, s); return; }
+    ocupado(el, true, "Carregando…");
+    // Enquanto a sessão carrega, o admin pode ter saído, trocado de tela ou
+    // começado um lote: aí o diálogo não abre.
+    var ainda = function () { return !ST.saindo && !ST.loteRelatorio && document.body.contains(el); };
+    admin("sessoes.obter", { sessaoId: id }).then(function (r) {
+      ocupado(el, false);
+      if (!ainda()) return;
+      var c = normSessao((r && r.sessao) || r);
+      dialogoRelatorio(id, c && c.id === id ? c : s);
+    }, function (e) {
+      ocupado(el, false);
+      if (!ainda()) return;
+      dialogoRelatorio(id, s, "Não deu para carregar as escolas da sessão (" + textoErro(e) + "): por enquanto, só o consolidado. Feche e tente de novo para ter o relatório de cada escola.");
+    });
+  };
+  function dialogoRelatorio(id, s, aviso) {
     var nominalOk = !!(s && s.privacidade && s.privacidade.nominalPermitido === true);
-    var opcoes = nominalOk
+    var opcoesModo = nominalOk
       ? [["nominal", "Pelo nome (modo nominal)"], ["anonimo", "Por código (modo anônimo)"]]
       : [["anonimo", "Por código (modo anônimo)"]];
+    var escolas = escolasDoRelatorio(s);
+    var opcoesQual = [["consolidado", "Consolidado da sessão (todas as escolas)"]]
+      .concat(escolas.length > 1 ? [["todas", "Um PDF para cada escola (" + escolas.length + " escolas)"]] : [])
+      .concat(escolas.map(function (e) { return ["escola:" + e.id, "Só da escola " + rotuloEscolaRelatorio(e)]; }));
+    var modoDe = function (v) { return v.modo === "nominal" && nominalOk ? "nominal" : "anonimo"; };
     dialogo({
-      titulo: "Baixar o relatório consolidado (PDF)",
+      titulo: "Baixar relatório (PDF)",
       texto: [
+        aviso || null,
         s && s.status === "aberta"
           ? "A coleta ainda está aberta: o relatório sai marcado como resultados parciais, com os dados deste momento."
           : "O relatório traz os resultados da sessão até o encerramento da coleta.",
+        escolas.length
+          ? "O consolidado mostra todas as escolas. O de uma escola, para entregar a ela, mostra só os resultados dela ao lado da média das demais escolas juntas, sem nenhuma outra escola por nome, código ou resultado próprio. Se só uma outra escola respondeu, essa média não aparece (seria a dela)."
+          : "O consolidado mostra todas as escolas.",
         nominalOk
           ? "No modo nominal as escolas aparecem pelo nome. Nenhum nome ou e-mail de participante aparece em nenhum modo, mas, em escolas com poucas respostas, os números podem refletir as percepções de uma única pessoa."
           : "Esta sessão não permite o modo nominal: as escolas aparecem por código.",
-        "A geração leva de alguns segundos a cerca de um minuto."
+        "Cada PDF leva de alguns segundos a cerca de um minuto." + (escolas.length > 1 ? " Um PDF para cada escola baixa vários arquivos em sequência: se o navegador perguntar, permita os downloads deste site." : "")
+      ].filter(Boolean),
+      campos: [
+        { nome: "qual", rotulo: "Relatório", tipo: "select", valor: "consolidado", opcoes: opcoesQual, obrig: true },
+        { nome: "modo", rotulo: "Escolas no relatório", tipo: "select", valor: nominalOk ? "nominal" : "anonimo", opcoes: opcoesModo, obrig: true }
       ],
-      campos: [{ nome: "modo", rotulo: "Escolas no relatório", tipo: "select", valor: nominalOk ? "nominal" : "anonimo", opcoes: opcoes, obrig: true }],
       rotuloOk: "Gerar PDF",
-      executar: function (v) { return chamarRelatorio(id, v.modo === "nominal" && nominalOk ? "nominal" : "anonimo"); }
+      executar: function (v) {
+        // Um lote começado enquanto este diálogo estava aberto: nada em paralelo.
+        if (ST.loteRelatorio) return Promise.reject({ codigo: "failed-precondition", mensagem: "Já há um lote de relatórios por escola em andamento (" + ST.loteRelatorio.i + " de " + ST.loteRelatorio.n + "). Espere ele terminar." });
+        // O lote fecha o diálogo e segue com o progresso nos botões.
+        if (v.qual === "todas") return undefined;
+        var escolaId = v.qual.indexOf("escola:") === 0 ? v.qual.slice(7) : null;
+        return chamarRelatorio(id, modoDe(v), escolaId);
+      }
     }).then(function (r) {
-      if (!r || !r.resposta) return;
-      var res = r.resposta;
-      if (!res.pdfBase64) { anunciar("O servidor devolveu um PDF vazio.", "erro"); return; }
-      var nome = nomeArquivo(res.nomeArquivo || ("caixa-relatorio-" + id), "pdf");
-      baixar(nome, bytesDeBase64(res.pdfBase64), "application/pdf");
-      var avisos = Array.isArray(res.avisos) ? res.avisos : [];
-      if (avisos.length) anunciar("Relatório baixado (" + nome + "), mas o layout acusou: " + avisos.join("; ") + ". Confira essas páginas.", "erro");
-      else anunciar("Relatório baixado: " + nome + (res.paginas ? " (" + res.paginas + " páginas)." : "."));
+      if (!r) return;
+      if (r.qual === "todas") {
+        if (ST.loteRelatorio) { anunciar("Já há um lote de relatórios por escola em andamento. Espere ele terminar.", "erro"); return; }
+        relatoriosPorEscola(id, s, modoDe(r));
+        return;
+      }
+      if (!r.resposta) return;
+      var b;
+      try { b = baixarRelatorio(r.resposta, "caixa-relatorio-" + id); } catch (e) { anunciar(textoErro(e), "erro"); return; }
+      if (b.avisos.length) anunciar("Relatório baixado (" + b.nome + "), mas o layout acusou: " + b.avisos.join("; ") + ". Confira essas páginas.", "erro");
+      else anunciar("Relatório baixado: " + b.nome + (b.paginas ? " (" + b.paginas + " páginas)." : "."));
     });
-  };
+  }
 
   /* Ação nova do servidor: Cloud Functions publicadas antes dela respondem
      "Ação desconhecida", que sozinha não diz ao admin o que fazer. */
